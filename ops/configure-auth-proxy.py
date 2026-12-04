@@ -70,6 +70,26 @@ def nginx_ingress(values):
     return "listen 443 ssl;\n    listen [::]:443 ssl;", "$realip_remote_addr"
 
 
+def download_location(values, host):
+    download_port = int(values.get('HILL175_STUDENT_DOWNLOAD_PORT', '8791'))
+    return f'''
+    location ^~ /student-map/ {{
+        proxy_pass http://127.0.0.1:{download_port};
+        proxy_http_version 1.1;
+        proxy_set_header Host {host};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_connect_timeout 3s;
+        proxy_read_timeout 45s;
+        add_header Cache-Control "no-store" always;
+        add_header Referrer-Policy "no-referrer" always;
+        access_log off;
+    }}
+    location = /downloads/hill-campus.zip {{ return 404; }}
+'''
+
+
 def render(values, ranges):
     _, port = CONFIG.validate(values, "microsoft")
     host = urlsplit(values["HILL175_AUTH_PUBLIC_URL"]).hostname.lower()
@@ -88,7 +108,11 @@ def render(values, ranges):
     peers = f"geo {peer} $hill175_cloudflare_peer {{\n    default 0;\n"
     peers += "".join(f"    {network} 1;\n" for network in ranges)
     peers += "}\n\n"
-    template = template.replace("    location / {", "    if ($hill175_cloudflare_peer = 0) { return 444; }\n\n    location / {")
+    routes = "    if ($hill175_cloudflare_peer = 0) { return 444; }\n\n"
+    download = urlsplit(CONFIG.download_url(values))
+    if download.hostname == host:
+        routes += download_location(values, host) + "\n"
+    template = template.replace("    location / {", routes + "    location / {")
     return MARKER + peers + template
 
 

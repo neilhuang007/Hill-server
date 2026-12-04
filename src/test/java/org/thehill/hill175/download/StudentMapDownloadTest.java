@@ -199,14 +199,15 @@ class StudentMapDownloadTest {
         var accept = ArgumentCaptor.forClass(java.util.function.IntConsumer.class);
         when(forms.show(eq(player), anyString(), anyString(), eq(java.util.List.of("Accept", "Decline")), accept.capture(), any()))
                 .thenReturn(true);
-        try (var service = new StudentMapDownloadService(temp.resolve("state"),
-                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, source(campus))) {
+        var environment = java.util.Map.of("HILL175_AUTH_MODE", "microsoft",
+                "HILL175_AUTH_PUBLIC_URL", "https://school.example.test", "HILL175_STUDENT_DOWNLOAD_PORT", "0");
+        try (var service = StudentMapDownloadService.fromEnvironment(environment, temp, ignored -> true, source(campus)).orElseThrow()) {
             service.bedrockForms(forms);
             service.start();
             service.onCommand(player, null, "download", new String[0]);
             accept.getValue().accept(0);
             verify(forms).showText(eq(player), eq("Personal campus download"), anyString(), argThat(fields ->
-                    fields.size() == 1 && fields.getFirst().initial().matches("https://downloads\\.example\\.test/student-map/[A-Za-z0-9_-]{43}")),
+                    fields.size() == 1 && fields.getFirst().initial().matches("https://school\\.example\\.test/student-map/[A-Za-z0-9_-]{43}")),
                     any(), any());
         }
     }

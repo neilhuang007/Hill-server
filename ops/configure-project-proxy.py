@@ -13,6 +13,7 @@ auth = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(auth)
 MARKER = '# Managed by Hill175 configure-project-proxy.py.\n'
 TARGET = Path('/etc/nginx/conf.d/hill175-projects.conf')
+BACKUPS = Path('/var/backups')
 
 
 def sites(values):
@@ -25,7 +26,8 @@ def sites(values):
         if key in values:
             result.append((urlsplit(values[key]).hostname.lower(), port, signaling))
     download_host = urlsplit(values.get('HILL175_STUDENT_DOWNLOAD_URL', '')).hostname
-    if download_host and all(host != download_host for host, _, _ in result):
+    auth_host = urlsplit(values.get('HILL175_AUTH_PUBLIC_URL', '')).hostname
+    if download_host and download_host != auth_host and all(host != download_host for host, _, _ in result):
         result.append((download_host, None, False))
     return result
 
@@ -74,23 +76,7 @@ server {{
         if signaling or port is None:
             content += '    location / { return 404; }\n'
         if host == download_host:
-            download_port = int(values.get('HILL175_STUDENT_DOWNLOAD_PORT', '8791'))
-            content += f'''
-    location ^~ /student-map/ {{
-        proxy_pass http://127.0.0.1:{download_port};
-        proxy_http_version 1.1;
-        proxy_set_header Host {host};
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_buffering off;
-        proxy_cache off;
-        proxy_connect_timeout 3s;
-        proxy_read_timeout 45s;
-        add_header Cache-Control "no-store" always;
-        add_header Referrer-Policy "no-referrer" always;
-        access_log off;
-    }}
-    location = /downloads/hill-campus.zip {{ return 404; }}
-'''
+            content += auth.download_location(values, host)
         content += '}\n'
     return content
 
@@ -98,16 +84,14 @@ server {{
 def configure(values, install):
     selected = sites(values)
     managed_hosts = {host for host, _, _ in selected}
-    if not selected:
-        if TARGET.exists():
-            raise ValueError('Existing project proxy needs its public URLs preserved')
-        print('Project proxy is not configured.')
-        return
     if TARGET.is_symlink() or (TARGET.exists() and not TARGET.read_text().startswith(MARKER)):
         raise ValueError('Refusing to replace an unmanaged nginx site')
+    if not selected and not TARGET.exists():
+        print('Project proxy is not configured.')
+        return
     for host, _, _ in selected:
         auth.validate_certificates(values | {'HILL175_AUTH_PUBLIC_URL': 'https://' + host})
-    content = render(values, auth.trusted_ranges(values))
+    content = render(values, auth.trusted_ranges(values)) if selected else MARKER
     with tempfile.TemporaryDirectory(prefix='hill175-proxy-') as directory:
         staged = Path(directory) / 'projects.conf'
         staged.write_text(content)
@@ -117,7 +101,7 @@ def configure(values, install):
         if not install:
             return
         previous = TARGET.read_bytes() if TARGET.exists() else None
-        backup = Path(tempfile.mkdtemp(prefix='hill175-project-proxy-', dir='/var/backups'))
+        backup = Path(tempfile.mkdtemp(prefix='hill175-project-proxy-', dir=BACKUPS))
         if previous is not None:
             (backup / TARGET.name).write_bytes(previous)
         try:

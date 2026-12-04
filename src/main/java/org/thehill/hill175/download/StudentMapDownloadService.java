@@ -70,15 +70,24 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     private Instant nextSnapshot = Instant.MIN;
 
     public static Optional<StudentMapDownloadService> fromEnvironment(Path pluginData, Predicate<Player> authenticated, CampusSource campuses) {
-        if (System.getenv("HILL175_STUDENT_DOWNLOAD_EXPORT") != null)
+        return fromEnvironment(System.getenv(), pluginData, authenticated, campuses);
+    }
+
+    static Optional<StudentMapDownloadService> fromEnvironment(Map<String, String> env, Path pluginData,
+                                                               Predicate<Player> authenticated, CampusSource campuses) {
+        if (env.get("HILL175_STUDENT_DOWNLOAD_EXPORT") != null)
             throw new IllegalArgumentException("Remove HILL175_STUDENT_DOWNLOAD_EXPORT; only owned personal campuses can be downloaded.");
-        String url = System.getenv("HILL175_STUDENT_DOWNLOAD_URL");
+        String url = env.get("HILL175_STUDENT_DOWNLOAD_URL");
+        if (url == null && "microsoft".equals(env.get("HILL175_AUTH_MODE"))) {
+            String origin = env.get("HILL175_AUTH_PUBLIC_URL");
+            if (origin != null) url = URI.create(origin).resolve(ROUTE).toString();
+        }
         if (url == null || url.isBlank()) {
-            if (System.getenv("HILL175_STUDENT_DOWNLOAD_PORT") != null)
+            if (env.get("HILL175_STUDENT_DOWNLOAD_PORT") != null)
                 throw new IllegalArgumentException("Configure HILL175_STUDENT_DOWNLOAD_URL before setting a download port.");
             return Optional.empty();
         }
-        int port = Integer.parseInt(System.getenv().getOrDefault("HILL175_STUDENT_DOWNLOAD_PORT", "8791"));
+        int port = Integer.parseInt(env.getOrDefault("HILL175_STUDENT_DOWNLOAD_PORT", "8791"));
         return Optional.of(new StudentMapDownloadService(pluginData.resolve("student-downloads"), URI.create(url), port, authenticated, campuses));
     }
 

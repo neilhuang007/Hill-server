@@ -58,6 +58,13 @@ def custom_proxy_ranges(values):
     return networks, len(networks) != len(entries)
 
 
+def download_url(values):
+    if "HILL175_STUDENT_DOWNLOAD_URL" in values:
+        return values["HILL175_STUDENT_DOWNLOAD_URL"]
+    origin = values.get("HILL175_AUTH_PUBLIC_URL")
+    return origin.rstrip("/") + "/student-map/" if origin and values.get("HILL175_AUTH_MODE") == "microsoft" else ""
+
+
 def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[str, int]:
     mode = values.get("HILL175_AUTH_MODE", "")
     if mode not in {"development", "microsoft"}:
@@ -100,17 +107,16 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
             raise ValueError("Use different hostnames for gallery and Bedrock signaling")
         project_hosts.add(url.hostname)
     download_keys = {key for key in values if key.startswith("HILL175_STUDENT_DOWNLOAD_")}
-    if download_keys:
+    if download_keys or download_url(values):
         if "HILL175_STUDENT_DOWNLOAD_EXPORT" in values:
             raise ValueError("Remove the obsolete shared student export setting for personal downloads")
-        download = urlsplit(values.get("HILL175_STUDENT_DOWNLOAD_URL", ""))
+        download = urlsplit(download_url(values))
         if (download.scheme != "https" or not DNS_HOST.fullmatch(download.hostname or "")
                 or download.port not in (None, 443) or download.username is not None or download.password is not None
                 or download.path != "/student-map/" or download.query or download.fragment):
             raise ValueError("Personal campus downloads require an HTTPS hostname on port 443 with path /student-map/")
         if download.hostname == urlsplit(values.get("HILL175_BEDROCK_PUBLIC_URL", "")).hostname:
             raise ValueError("Use different hostnames for personal downloads and Bedrock signaling")
-        project_hosts.add(download.hostname)
         download_port = int(values.get("HILL175_STUDENT_DOWNLOAD_PORT", "8791"))
         reserved_ports = {8788, int(values.get("HILL175_AUTH_PORT", "8087")),
                           int(values.get("HILL175_BEDROCK_PORT", "19132"))}

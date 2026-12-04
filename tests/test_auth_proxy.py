@@ -41,6 +41,15 @@ class AuthProxyTest(unittest.TestCase):
         self.assertNotIn("test-only-value", content)
         self.assertNotIn("auth.example.org", content)
 
+    def test_paper_downloads_share_auth_host_by_default(self):
+        values = self.config() | {"HILL175_STUDENT_DOWNLOAD_PORT": "9876"}
+        self.assertEqual(proxy.CONFIG.download_url(values), "https://school.example.org/student-map/")
+        content = proxy.render(values, self.ranges())
+        self.assertIn("location ^~ /student-map/", content)
+        self.assertIn("proxy_pass http://127.0.0.1:9876;", content)
+        custom = values | {"HILL175_STUDENT_DOWNLOAD_URL": "https://downloads.example.org/student-map/"}
+        self.assertNotIn("location ^~ /student-map/", proxy.render(custom, self.ranges()))
+
     def test_stream_backend_uses_loopback_and_original_proxy_peer(self):
         content = proxy.render(self.config() | {"HILL175_NGINX_PROXY_PROTOCOL_PORT": "8444"}, self.ranges())
         self.assertIn("listen 127.0.0.1:8444 ssl proxy_protocol;", content)

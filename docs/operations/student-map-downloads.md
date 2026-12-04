@@ -1,6 +1,6 @@
 # Personal campus downloads
 
-For current students and employees, `/download` offers an offline **Java Edition** copy of the signed-in player's own edited campus. Bedrock players can request the same Java ZIP; it is not a Bedrock `.mcworld`. The public website is a browser tour, not a download portal. Publish school joining and personal-copy instructions only within Veracross. Do not publish shared ZIPs, temporary links, or the old gallery download form. The January alumni Google Workspace request and email delivery process requires separate school approval; do not enable it for launch.
+For current students and employees, `/download` offers an offline **Java Edition** copy of the signed-in player's own edited campus. Bedrock players can request the same Java ZIP and copy the private browser link from a native form. The public website is a browser tour, not a download portal. Publish school joining and personal-copy instructions only within Veracross. Do not publish shared ZIPs, temporary links, or the old gallery download form. The January alumni Google Workspace request and email delivery process requires separate school approval; do not enable it for launch.
 
 ## Player flow
 
@@ -13,14 +13,9 @@ The draft policy text and its version are in `DownloadTerms.java`. It permits pr
 
 ## Deployment
 
-Enable personal campus mode. Configure the download URL in the environment loaded by the Paper service and use the same values for the nginx installer. The packaged service reads `/etc/hill175/hill175.env`. Replace the example hostname with the school's actual download hostname. Leave `HILL175_GALLERY_PUBLIC_URL` unset and set `gallery.enabled` to `false` for the school VM.
+Enable personal campus mode. Paper creates the expiring link, builds the ZIP and serves both the landing page and archive. In Microsoft mode it uses the existing `HILL175_AUTH_PUBLIC_URL` hostname. Leave `HILL175_STUDENT_DOWNLOAD_URL` unset and apply the auth proxy configuration using the same environment as the Paper service. The packaged service reads `/etc/hill175/hill175.env`. The default listener is `127.0.0.1:8791`. An optional `HILL175_STUDENT_DOWNLOAD_PORT` overrides the port. Leave `HILL175_GALLERY_PUBLIC_URL` unset and set `gallery.enabled` to `false` for the school VM.
 
-```text
-HILL175_STUDENT_DOWNLOAD_URL=https://downloads.example.org/student-map/
-HILL175_STUDENT_DOWNLOAD_PORT=8791
-```
-
-The port defaults to `8791`. Setting the URL enables this HTTPS route. **Remove `HILL175_STUDENT_DOWNLOAD_EXPORT` from old deployments**. It is rejected, not used as a fallback. Do not expose the port directly. Deployment configures nginx to proxy the bearer route to loopback with no access logs, proxy buffering or caching. Use origin TLS and restrict ingress to the trusted proxy source IPs as described in [Deployment](deployment.md#network-and-microsoft-sso). At the CDN, bypass caching, request-path logging, tracing and analytics for `/student-map/*`; purge any old static download and cached private routes. Configure game access only from ITS-approved Hill networks. For a school release, use Microsoft mode with the Hill tenant and pilot both Java and Bedrock. Development login does not verify Hill membership.
+For a dedicated HTTPS hostname or a development server, set `HILL175_STUDENT_DOWNLOAD_URL` to its HTTPS origin followed by `/student-map/` and install the matching proxy configuration. Remove the obsolete `HILL175_STUDENT_DOWNLOAD_EXPORT` setting before upgrading. Keep the Paper HTTP port on loopback. Deployment configures nginx to proxy the bearer route to loopback with no access logs, proxy buffering or caching. Use origin TLS and restrict ingress to the trusted proxy source IPs as described in [Deployment](deployment.md#network-and-microsoft-sso). At the CDN, bypass caching, request-path logging, tracing and analytics for `/student-map/*`; purge any old static download and cached private routes. Configure game access only from ITS-approved Hill networks. For a school release, use Microsoft mode with the Hill tenant and pilot both Java and Bedrock. Development login does not verify Hill membership.
 
 Replacing a staged template seeds **new** installations; it must not be installed over a running blueprint or a personal save. An established server needs an approved blueprint update and the normal personal-campus sync to receive the V79 garden changes. Downloads always use the player's actual saved version.
 

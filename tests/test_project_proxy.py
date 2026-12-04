@@ -2,7 +2,9 @@
 import importlib.util
 import ipaddress
 from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('project_proxy', Path(__file__).resolve().parents[1] / 'ops/configure-project-proxy.py')
 proxy = importlib.util.module_from_spec(spec)
@@ -41,6 +43,14 @@ class ProjectProxyTest(unittest.TestCase):
         self.assertIn('proxy_pass http://127.0.0.1:8791;', content)
         self.assertIn('location / { return 404; }', content)
         self.assertNotIn('127.0.0.1:8788', content)
+
+    def test_disabling_last_site_withdraws_old_gallery_from_managed_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / 'projects.conf'
+            target.write_text(proxy.MARKER + 'server { server_name builds.example.org; }\n')
+            with patch.object(proxy, 'TARGET', target), patch.object(proxy, 'BACKUPS', Path(tmp)), patch.object(proxy.auth, 'run'):
+                proxy.configure({'HILL175_AUTH_MODE': 'development'}, True)
+            self.assertEqual(proxy.MARKER, target.read_text())
 
     def test_stream_backend_restricts_original_peer(self):
         content = proxy.render(self.config() | {'HILL175_NGINX_PROXY_PROTOCOL_PORT': '8444'},

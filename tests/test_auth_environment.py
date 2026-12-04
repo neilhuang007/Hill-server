@@ -79,7 +79,6 @@ class AuthEnvironmentTest(unittest.TestCase):
         self.assertEqual(("microsoft", 8087), auth_config.validate(values))
         for key, value in [
             ("HILL175_STUDENT_DOWNLOAD_EXPORT", "/opt/hill175/exports/student-campus"),
-            ("HILL175_STUDENT_DOWNLOAD_URL", "https://auth.example.org/student-map/"),
             ("HILL175_STUDENT_DOWNLOAD_URL", "https://invalid;host.org/student-map/"),
             ("HILL175_STUDENT_DOWNLOAD_URL", "http://builds.example.org/student-map/"),
             ("HILL175_STUDENT_DOWNLOAD_URL", "https://builds.example.org/student-map/?token=x"),
@@ -88,8 +87,9 @@ class AuthEnvironmentTest(unittest.TestCase):
         ]:
             with self.subTest(key=key, value=value), self.assertRaises(ValueError):
                 auth_config.validate(values | {key: value})
-        with self.assertRaises(ValueError):
-            auth_config.validate(self.config() | {"HILL175_STUDENT_DOWNLOAD_PORT": "8791"})
+        for settings in ({"HILL175_STUDENT_DOWNLOAD_PORT": "8791"},
+                         {"HILL175_STUDENT_DOWNLOAD_URL": "https://auth.example.org/student-map/"}):
+            self.assertEqual(("microsoft", 8087), auth_config.validate(self.config() | settings))
 
     def test_reads_literals_without_shell_expansion(self):
         with tempfile.TemporaryDirectory() as directory:
