@@ -193,12 +193,21 @@ public final class SsoPlayerSessions implements AutoCloseable {
         sendLink(player, connection, heading);
     }
 
+    public Optional<String> bedrockSignInLink(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (connection == null || !connection.gameIdentity.startsWith("bedrock:") || !connection.awaitingCode
+                || connection.linkUrl == null || !clock.instant().isBefore(connection.linkExpiresAt)) return Optional.empty();
+        return Optional.of(connection.linkUrl);
+    }
+
     private void sendLink(Player player, Connection connection, String heading) {
         player.sendMessage(Component.empty());
         if (connection.gameIdentity.startsWith("bedrock:")) {
-            // Bedrock chat cannot open links, so show the address itself.
-            player.sendMessage(Component.text(heading + " open this link in your browser:", NamedTextColor.GOLD));
-            player.sendMessage(Component.text(connection.linkUrl, NamedTextColor.AQUA));
+            player.sendMessage(Component.text(heading + (connection.awaitingCode
+                    ? " Copy your link from the sign-in form. Type /hillmenu to reopen it."
+                    : " Open this link in your browser:"), NamedTextColor.GOLD));
+            player.sendMessage(Component.text(connection.linkUrl, NamedTextColor.AQUA)
+                    .clickEvent(ClickEvent.openUrl(connection.linkUrl)));
         } else {
             player.sendMessage(Component.text(heading + " ", NamedTextColor.GOLD)
                     .append(Component.text("[Click here]", NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
@@ -251,6 +260,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
                     .append(Component.text(" or type /verify <code> in Minecraft.", NamedTextColor.WHITE)));
             if (connection.enrolled) player.sendMessage(Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
             player.sendMessage(Component.text("Your school name will be visible to other verified participants. Never enter a code supplied by someone else.", NamedTextColor.GRAY));
+            if (connection.gameIdentity.startsWith("bedrock:")) openSetup.accept(player);
         } catch (SsoException exception) {
             player.sendMessage(Component.text(exception.getMessage(), NamedTextColor.RED));
         }

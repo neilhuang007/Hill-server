@@ -369,6 +369,10 @@ public final class CompetitionModule {
         return schoolSessions.step(player);
     }
 
+    public Optional<String> bedrockSignInLink(Player player) {
+        return schoolSessions == null ? Optional.empty() : schoolSessions.bedrockSignInLink(player);
+    }
+
     public void openSchoolPasswordForm(Player player) {
         if (schoolSessions != null) schoolSessions.openPasswordForm(player);
     }

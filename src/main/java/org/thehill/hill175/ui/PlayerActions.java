@@ -215,9 +215,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
     private void authentication(Player p) {
         if (competition.usesMicrosoftAuthentication()) {
             switch (competition.schoolSignInStep(p)) {
-                case VERIFY_SCHOOL -> fields(p, "Enter Browser Code",
-                        "Sign in using the Hill link in chat, then enter the code from your own browser. Need a new link? Close this form and type /verify.",
-                        List.of(field("Code", "", 32)), values -> competition.verify(p, values.getFirst()));
+                case VERIFY_SCHOOL -> enterBrowserCode(p);
                 case CREATE_PASSWORD -> fields(p, "Create server password",
                         "Choose a unique password for this Minecraft server, not your Hill/Microsoft password. Do not use spaces.",
                         List.of(field("Password", "", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH),
@@ -234,6 +232,27 @@ public final class PlayerActions implements Listener, AutoCloseable {
                             List.of(field("Password", "", 128), field("Repeat password", "", 128)),
                             v -> competition.register(p, v.get(0), v.get(1))))));
         }
+    }
+
+    private void enterBrowserCode(Player player) {
+        var link = competition.bedrockSignInLink(player);
+        if (link.isPresent()) {
+            String url = link.orElseThrow();
+            View view = begin(player);
+            if (forms.showText(player, "Hill Microsoft Sign In",
+                    "Tap the link field, select all and copy it into your browser. Stay connected to Minecraft. "
+                            + "After signing in, enter the code from your own browser below and choose Submit.",
+                    List.of(field("Private sign-in link", url, url.length()), field("Browser code", "", 32)),
+                    values -> respond(player, view, () -> {
+                        String code = values.get(1).strip();
+                        if (!code.isEmpty()) competition.verify(player, code);
+                        else player.sendMessage("Return after signing in. Type /hillmenu to enter your browser code.");
+                    }), () -> active.remove(player.getUniqueId(), view))) return;
+            active.remove(player.getUniqueId(), view);
+        }
+        fields(player, "Enter Browser Code",
+                "Sign in using the Hill link in chat, then enter the code from your own browser. Need a new link? Close this form and type /verify.",
+                List.of(field("Code", "", 32)), values -> competition.verify(player, values.getFirst()));
     }
 
     public void visitBlueprint(Player player) {
