@@ -1,6 +1,8 @@
 package org.thehill.hill175.auth;
 
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextComponent;
+import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.Server;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
@@ -30,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
@@ -41,6 +44,21 @@ import static org.mockito.Mockito.when;
 
 class SsoPlayerSessionsTest {
     private static final String PARTICIPANT = "entra:tenant:student";
+
+    @Test
+    void javaSignInLinkShowsAButtonAndOpensTheIssuedTicket() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        String url = "https://school.example/auth/start?ticket=test";
+        when(f.backend.begin(any(), anyString(), eq("Builder"))).thenReturn(url);
+        f.sessions.requestLink(player, false);
+        verify(player).sendMessage(argThat((Component message) ->
+                message.children().stream().anyMatch(child ->
+                        child instanceof TextComponent label
+                                && label.content().equals("[Sign in with Microsoft]")
+                                && ClickEvent.openUrl(url).equals(child.clickEvent()))));
+    }
 
     @Test
     void firstConnectionWaitsForPasswordSetupAndReturningConnectionOnlyNeedsPassword() {

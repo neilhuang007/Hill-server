@@ -191,7 +191,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
             connection.resetPassword |= resetPassword && connection.enrolled;
             connection.proof = null;
             player.sendMessage(Component.text(connection.resetPassword ? "Verify your Hill account to reset your server password: " : "Sign in with your Hill Microsoft account: ", NamedTextColor.GOLD)
-                    .append(Component.text(url, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
+                    .append(Component.text(connection.gameIdentity.startsWith("bedrock:") ? url : "[Sign in with Microsoft]", NamedTextColor.AQUA)
+                            .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
             player.sendMessage(Component.text("[Enter Browser Code]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu"))
                     .append(Component.text(" or type /verify <code> in Minecraft.", NamedTextColor.WHITE)));
             if (connection.enrolled) player.sendMessage(Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
