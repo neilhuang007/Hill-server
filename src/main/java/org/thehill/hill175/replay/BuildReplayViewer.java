@@ -145,10 +145,35 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
     }
 
+    /**
+     * The tape is loaded. Before entering, the first scene's terrain loads asynchronously; the request stays
+     * in {@code loading} (with its timeout and stay-in-place rules) and tick() retries until it is ready.
+     */
     private void loaded(Request request, BuildTape tape, Throwable error) {
+        if (loading.get(request.viewer.getUniqueId()) != request) return;
+        if (error == null && tape != null && !tape.segments().isEmpty()) {
+            try {
+                if (request.stage == null) {
+                    request.tape = tape;
+                    request.stage = new ReplayStage(plugin, request.viewer.getUniqueId(), tape);
+                }
+                if (!request.stage.prepare(0L)) return;
+            } catch (IOException | RuntimeException failure) {
+                error = failure;
+            }
+        }
+        enter(request, tape, error);
+    }
+
+    private void enter(Request request, BuildTape tape, Throwable error) {
         Player viewer = request.viewer;
         UUID id = viewer.getUniqueId();
-        if (!loading.remove(id, request)) return;
+        ReplayStage prepared = request.stage;
+        request.stage = null;
+        if (!loading.remove(id, request)) {
+            if (prepared != null) prepared.close();
+            return;
+        }
         try {
             if (closed || !hasAccess(viewer) || Bukkit.getPlayer(id) != viewer
                     || !sameIdentity(viewer, request.identity) || !sameBlock(request.origin, viewer.getLocation())
@@ -169,7 +194,8 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
             RecoveryPlayerState state = RecoveryPlayerState.capture(viewer);
             state.values().setProperty(STATE_IDENTITY, request.identity);
             state.values().setProperty(STATE_RESTORE_TOKEN, UUID.randomUUID().toString());
-            ReplayStage stage = new ReplayStage(plugin, id, tape);
+            ReplayStage stage = prepared != null ? prepared : new ReplayStage(plugin, id, tape);
+            prepared = null;
             try {
                 state.save(stateFile(viewer));
             } catch (IOException | RuntimeException failure) {
@@ -200,6 +226,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         } catch (IOException | RuntimeException failure) {
             loadFailed(viewer, failure);
         } finally {
+            if (prepared != null) prepared.close();
             releaseRequest(request);
         }
     }
@@ -291,9 +318,28 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
         long time = edge + consumed;
         try {
+            visit.incoming = new ReplayStage(plugin, id, tape);
+            visit.pendingTape = tape;
+            visit.pendingTime = time;
+        } catch (RuntimeException failure) {
+            loadFailed(player, failure);
+            leave(player, visit, true, false);
+            return;
+        }
+        finishChapter(player, visit);
+    }
+
+    /** Enters a loaded replay part once its first scene's terrain is ready; tick() retries until then. */
+    private void finishChapter(Player player, Visit visit) {
+        ReplayStage next = visit.incoming;
+        BuildTape tape = visit.pendingTape;
+        if (next == null || tape == null) return;
+        UUID id = player.getUniqueId();
+        long time = visit.pendingTime;
+        try {
+            if (!next.prepare(time)) return;
+            visit.pendingTape = null;
             ReplayStage previous = visit.stage;
-            ReplayStage next = new ReplayStage(plugin, id, tape);
-            visit.incoming = next;
             previous.withdrawActor();
             show(player, visit, next, time);
             if (visits.get(id) != visit || visit.leaving) return;
@@ -313,7 +359,17 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
     }
 
+    /** Drops a replay part that finished loading from disk but is still waiting for its terrain. */
+    private void abandonPendingPart(Visit visit) {
+        if (visit.pendingTape == null) return;
+        visit.pendingTape = null;
+        ReplayStage unused = visit.incoming;
+        visit.incoming = null;
+        closeStage(unused);
+    }
+
     private void chapterFailed(Player player, Visit visit, Throwable failure) {
+        abandonPendingPart(visit);
         visit.chapter = null;
         visit.direction = 0;
         visit.halfMillis = 0;
@@ -327,6 +383,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         for (Request request : List.copyOf(loading.values())) {
             if (tick - request.started >= PREPARE_TIMEOUT_TICKS || !hasAccess(request.viewer)
                     || !sameIdentity(request.viewer, request.identity) || !canOpenHere(request.viewer)) cancel(request, true);
+            else if (request.stage != null) loaded(request, request.tape, null);
         }
         for (UUID id : List.copyOf(recovering)) {
             Player player = Bukkit.getPlayer(id);
@@ -356,6 +413,8 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
                 continue;
             }
             if (visit.chapter != null) {
+                if (visit.pendingTape != null) finishChapter(player, visit);
+                if (visit.chapter == null || visits.get(entry.getKey()) != visit) continue;
                 if (tick - visit.chapter.started() >= PREPARE_TIMEOUT_TICKS) {
                     chapterFailed(player, visit, new IOException("Timed out loading a replay part."));
                 } else if (tick % 5 == 0) status(player, visit);
@@ -365,11 +424,39 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
                 if (tick % 5 == 0) status(player, visit);
                 continue;
             }
+            if (visit.seekTarget != null) {
+                try {
+                    long target = visit.seekTarget;
+                    if (visit.stage.prepare(target)) {
+                        visit.seekTarget = null;
+                        show(player, visit, target);
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    loadFailed(player, failure);
+                    leave(player, visit, true, false);
+                    continue;
+                }
+                if (tick % 5 == 0) status(player, visit);
+                continue;
+            }
             long duration = visit.tape.duration();
             int halfMillis = (int) (100 * SPEEDS[visit.speed]) * visit.direction + visit.halfMillis;
             long elapsed = Math.floorDiv(halfMillis, 2);
             long bounded = Math.clamp(elapsed, -visit.time, duration - visit.time);
             long next = visit.time + bounded;
+            if (next != visit.time) {
+                // Playback pauses until the next frame's terrain is loaded instead of freezing the server.
+                try {
+                    if (!visit.stage.prepare(next)) {
+                        if (tick % 5 == 0) status(player, visit);
+                        continue;
+                    }
+                } catch (IOException | RuntimeException failure) {
+                    loadFailed(player, failure);
+                    leave(player, visit, true, false);
+                    continue;
+                }
+            }
             visit.halfMillis = elapsed == bounded ? Math.floorMod(halfMillis, 2) : 0;
             if (next != visit.time) {
                 try {
@@ -390,6 +477,9 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
 
     private void cancel(Request request, boolean notify) {
         if (!loading.remove(request.viewer.getUniqueId(), request)) return;
+        ReplayStage prepared = request.stage;
+        request.stage = null;
+        if (prepared != null) prepared.close();
         releaseRequest(request);
         if (notify && request.viewer.isOnline()) tell(request.viewer, "Replay loading was canceled. Open it again when you're ready.", NamedTextColor.YELLOW);
     }
@@ -662,13 +752,20 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         long consumed = Math.clamp(delta, -visit.time, visit.tape.duration() - visit.time);
         long remaining = delta - consumed;
         visit.halfMillis = 0;
+        abandonPendingPart(visit);
         visit.chapter = null;
+        visit.seekTarget = null;
         if (remaining != 0 && moveChapter(player, visit, Long.signum(remaining), ChapterMove.SEEK, remaining)) return;
-        if (consumed != 0) show(player, visit, visit.time + consumed);
+        if (consumed != 0) {
+            long target = visit.time + consumed;
+            if (visit.stage.prepare(target)) show(player, visit, target);
+            else visit.seekTarget = target;
+        }
     }
 
     private static void direction(Visit visit, int direction) {
-        if (visit.chapter != null && visit.chapter.move() == ChapterMove.PLAY && visit.chapter.step() != direction) visit.chapter = null;
+        if (visit.chapter != null && visit.pendingTape == null && visit.chapter.move() == ChapterMove.PLAY
+                && visit.chapter.step() != direction) visit.chapter = null;
         visit.direction = direction;
     }
 
@@ -680,7 +777,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
     private void status(Player player, Visit visit) {
         String phase;
         if (visit.chapter != null) phase = "Loading part " + (visit.chapter.index() + 1) + "…";
-        else if (!visit.stage.ready()) phase = "Rendering…";
+        else if (!visit.stage.ready() || visit.stage.loadingArea()) phase = "Rendering…";
         else phase = (visit.direction > 0 ? "Playing" : visit.direction < 0 ? "Reversing" : "Paused") + " " + speed(visit);
         String part = visit.tape.windowCount() > 1 ? "  •  " + part(visit.tape) : "";
         player.sendActionBar(Component.text(visit.tape.name() + part + "  •  " + timestamp(visit.time) + " / "
@@ -911,6 +1008,9 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         final Location origin;
         final int started = Bukkit.getCurrentTick();
         boolean pinned;
+        /** Set once the tape is loaded, while its first scene's terrain loads. */
+        BuildTape tape;
+        ReplayStage stage;
 
         Request(Player viewer, UUID profile, String identity, Location origin) {
             this.viewer = viewer;
@@ -941,6 +1041,11 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         int lastLeftTick = Bukkit.getCurrentTick() - 2;
         int lastRightTick = Bukkit.getCurrentTick() - 2;
         long time;
+        /** A loaded replay part waiting for its terrain; {@code incoming} holds its stage. */
+        BuildTape pendingTape;
+        long pendingTime;
+        /** A skip target waiting for its terrain. */
+        Long seekTarget;
         boolean swingQueued;
         boolean leaving;
 

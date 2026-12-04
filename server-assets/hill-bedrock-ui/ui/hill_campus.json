@@ -78,6 +78,7 @@
               "background": {
                 "type": "image",
                 "texture": "textures/hill175/screen_background",
+                "keep_ratio": false,
                 "size": ["100%", "100%"]
               }
             },
@@ -111,6 +112,7 @@
         "background": {
           "type": "image",
           "texture": "textures/hill175/screen_background",
+          "keep_ratio": false,
           "size": ["100%", "100%"]
         }
       },
@@ -205,14 +207,23 @@
         }
       },
       {
-        "back@hill_campus.form_button": {
+        "back_slot": {
+          "type": "panel",
+          "collection_name": "form_buttons",
           "anchor_from": "bottom_left",
           "anchor_to": "bottom_left",
           "offset": [9, -7],
           "size": [74, 24],
-          "$focus_id": "hillBack",
-          "$focus_override_up": "hillList0",
-          "layer": 3
+          "layer": 3,
+          "controls": [
+            {
+              "back@hill_campus.form_button": {
+                "size": ["100%", "100%"],
+                "$focus_id": "hillBack",
+                "$focus_override_up": "hillList0"
+              }
+            }
+          ]
         }
       },
       {

@@ -154,7 +154,8 @@ def pinTexture(isHover: bool) -> bytes:
 
 
 def mapControls(view: dict, positions: dict, indexes: dict[str, int]) -> dict:
-    controls = [{"chart": {"type": "image", "size": ["100%", "100%"],
+    # keep_ratio false: the chart fills its panel on every screen shape, so percent-placed pins stay on their buildings.
+    controls = [{"chart": {"type": "image", "size": ["100%", "100%"], "keep_ratio": False,
                             "texture": f"textures/hill175/{view['name']}_map", "layer": 1}}]
     for building in view["buildings"]:
         index, point = indexes[building.id], positions[building.id]
@@ -199,7 +200,9 @@ def buildFiles(catalogPath: Path) -> tuple[dict[str, bytes], dict, dict]:
         screen[f"{view['name']}_map"] = mapControls(view, positions, indexes)
         locations.extend(locationRows(view, positions, indexes))
     screen["building_list"] = listControls(buildings)
-    screen["map_screen"]["controls"][-2]["back@hill_campus.form_button"]["collection_index"] = len(buildings)
+    # The Back button must sit in a form_buttons collection panel, or Bedrock ignores its index and shows button 0.
+    backSlot = screen["map_screen"]["controls"][-2]["back_slot"]
+    backSlot["controls"][0]["back@hill_campus.form_button"]["collection_index"] = len(buildings)
     files["ui/hill_campus.json"] = jsonBytes(screen)
     files["textures/hill175/map_pin.png"] = pinTexture(False)
     files["textures/hill175/map_pin_hover.png"] = pinTexture(True)
