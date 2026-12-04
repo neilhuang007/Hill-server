@@ -13,6 +13,7 @@ from uuid import UUID
 
 
 ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(?:'([^'\\\r\n]*)'|\"([^\"\\\r\n]*)\"|([^\s'\"\\]+))")
+DNS_HOST = re.compile(r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]{0,62}")
 SUPPORTED = {
     "HILL175_AUTH_MODE", "HILL175_ENTRA_TENANT_ID", "HILL175_ENTRA_CLIENT_ID",
     "HILL175_ENTRA_CLIENT_SECRET", "HILL175_ENTRA_REQUIRED_ROLE",
@@ -91,7 +92,7 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
             continue
         if (url.scheme != "https" or not url.hostname or url.username or url.password
                 or url.port not in (None, 443) or url.path not in ("", "/") or url.query or url.fragment
-                or not re.fullmatch(r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]{0,62}", url.hostname)):
+                or not DNS_HOST.fullmatch(url.hostname)):
             raise ValueError(f"{key} must be an HTTPS origin on port 443 with a DNS hostname")
         if key == "HILL175_CAMPUS_PACK_PUBLIC_URL":
             continue
@@ -103,11 +104,13 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
         if "HILL175_STUDENT_DOWNLOAD_EXPORT" in values:
             raise ValueError("Remove the obsolete shared student export setting for personal downloads")
         download = urlsplit(values.get("HILL175_STUDENT_DOWNLOAD_URL", ""))
-        gallery = urlsplit(values.get("HILL175_GALLERY_PUBLIC_URL", ""))
-        if (download.scheme != "https" or not gallery.hostname
-                or download.netloc != gallery.netloc or download.username or download.password
+        if (download.scheme != "https" or not DNS_HOST.fullmatch(download.hostname or "")
+                or download.port not in (None, 443) or download.username is not None or download.password is not None
                 or download.path != "/student-map/" or download.query or download.fragment):
-            raise ValueError("Personal campus downloads require the gallery HTTPS origin with /student-map/ path")
+            raise ValueError("Personal campus downloads require an HTTPS hostname on port 443 with path /student-map/")
+        if download.hostname == urlsplit(values.get("HILL175_BEDROCK_PUBLIC_URL", "")).hostname:
+            raise ValueError("Use different hostnames for personal downloads and Bedrock signaling")
+        project_hosts.add(download.hostname)
         download_port = int(values.get("HILL175_STUDENT_DOWNLOAD_PORT", "8791"))
         reserved_ports = {8788, int(values.get("HILL175_AUTH_PORT", "8087")),
                           int(values.get("HILL175_BEDROCK_PORT", "19132"))}

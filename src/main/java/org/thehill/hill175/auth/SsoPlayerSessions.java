@@ -180,8 +180,9 @@ public final class SsoPlayerSessions implements AutoCloseable {
         try {
             if (isLinkOnlyPreview()) {
                 String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
-                player.sendMessage(Component.text("Link preview: ", NamedTextColor.GOLD)
-                        .append(Component.text("[Open Microsoft sign-in]", NamedTextColor.AQUA)
+                boolean bedrock = connection.gameIdentity.startsWith("bedrock:");
+                player.sendMessage(Component.text(bedrock ? "Open this Microsoft link in your browser: " : "Link preview: ", NamedTextColor.GOLD)
+                        .append(Component.text(bedrock ? url : "[Open Microsoft sign-in]", NamedTextColor.AQUA)
                                 .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
                 return;
             }
@@ -339,6 +340,14 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
     }
 
+    public void displayRoleName(Player player, Component name) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (connection == null || session(player).isEmpty()) return;
+        Component previous = connection.displayName;
+        connection.displayName = name;
+        if (previous != null && !previous.equals(name)) updateSubject(player);
+    }
+
     private void synchronizeViewer(Player viewer) {
         ViewerBoard board = viewerBoards.get(viewer.getUniqueId());
         if (board == null) {
@@ -382,8 +391,9 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (visible) {
             Team team = board.subjectTeams.computeIfAbsent(subject.getUniqueId(),
                     ignored -> board.scoreboard.registerNewTeam("h175p" + board.nextTeam++));
-            team.prefix(Component.text(identity.orElseThrow().displayName(), NamedTextColor.GOLD)
-                    .append(Component.text(" · ", NamedTextColor.GRAY)));
+            Component name = connections.get(subject.getUniqueId()).displayName;
+            if (name == null) name = Component.text(identity.orElseThrow().displayName());
+            team.prefix(name.color(NamedTextColor.GOLD).append(Component.text(" · ", NamedTextColor.GRAY)));
             team.addEntry(subject.getName());
         } else {
             Team removed = board.subjectTeams.remove(subject.getUniqueId());
@@ -409,6 +419,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     private static final class Connection {
         private final UUID id = UUID.randomUUID();
         private final String gameIdentity;
+        private Component displayName;
         private boolean enrolled;
         private boolean awaitingCode;
         private boolean resetPassword;

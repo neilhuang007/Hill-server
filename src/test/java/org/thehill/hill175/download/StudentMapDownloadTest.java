@@ -131,7 +131,15 @@ class StudentMapDownloadTest {
             service.onCommand(player, null, "download", new String[]{"accept", declined});
             assertFalse(Files.exists(state.resolve("fingerprints.tsv")));
             String accepted = prompt(service, player);
-            Files.writeString(source.resolve("region/r.0.0.mca"), "my-new-build");
+            // One allocated Anvil sector with an uncompressed payload and room for a copy marker.
+            byte[] edit = "my-new-build".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+            byte[] region = new byte[3 * 4096];
+            var chunk = java.nio.ByteBuffer.wrap(region);
+            chunk.putInt(0, (2 << 8) | 1);
+            chunk.position(8192);
+            chunk.putInt(1 + edit.length).put((byte) 3).put(edit);
+            Path savedRegion = source.resolve("region/r.0.0.mca");
+            Files.write(savedRegion, region);
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
             ArgumentCaptor<Component> issued = ArgumentCaptor.forClass(Component.class);
             verify(player).sendMessage(issued.capture());
@@ -151,17 +159,23 @@ class StudentMapDownloadTest {
             assertNotNull(response);
             assertEquals(200, response.statusCode());
             Path archiveFile = Files.write(temp.resolve("personal.zip"), response.body());
+            String fingerprint = Files.readString(state.resolve("fingerprints.tsv")).trim().split("\\t")[2];
             try (ZipFile zip = new ZipFile(archiveFile.toFile())) {
-                assertEquals("my-new-build", new String(zip.getInputStream(zip.getEntry("world/region/r.0.0.mca")).readAllBytes()));
+                byte[] exported = zip.getInputStream(zip.getEntry("world/region/r.0.0.mca")).readAllBytes();
+                assertArrayEquals(edit, java.util.Arrays.copyOfRange(exported, 8197, 8197 + edit.length));
+                byte[] mark = ("HILL175-COPY-V1:" + fingerprint).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                assertArrayEquals(mark, java.util.Arrays.copyOfRange(exported, exported.length - mark.length, exported.length));
+                assertTrue(zip.getComment().contains(fingerprint));
+                assertTrue(new String(zip.getInputStream(zip.getEntry("world/.hill175-copy.txt")).readAllBytes()).contains(fingerprint));
                 assertNotNull(zip.getEntry("Hill-175-terms.txt"));
             }
+            assertArrayEquals(region, Files.readAllBytes(savedRegion));
             assertEquals("no-store, max-age=0", response.headers().firstValue("cache-control").orElseThrow());
             String audit = Files.readString(state.resolve("transfers.tsv"));
             for (int attempt = 0; attempt < 100 && !audit.contains("\tCOMPLETED\t"); attempt++) {
                 Thread.sleep(10);
                 audit = Files.readString(state.resolve("transfers.tsv"));
             }
-            String fingerprint = Files.readString(state.resolve("fingerprints.tsv")).trim().split("\\t")[2];
             assertTrue(audit.contains("\t" + DownloadTerms.ACCEPT_EVENT + "\t" + uuid + "\t" + fingerprint));
             assertTrue(audit.contains("\tISSUED\t" + uuid + "\t" + fingerprint + "\tPENDING\t0"));
             assertTrue(audit.contains("\tREADY\t" + uuid + "\t" + fingerprint));

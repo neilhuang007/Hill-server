@@ -49,7 +49,7 @@ class BedrockDeploymentTest(unittest.TestCase):
             self.assertNotIn("latest", artifact["url"])
             self.assertEqual(64, len(artifact["sha256"]))
         self.assertEqual("26.2", manifest["java_minecraft"])
-        self.assertEqual("26.40-26.60", manifest["bedrock_minecraft"])
+        self.assertEqual("26.40-26.66", manifest["bedrock_minecraft"])
         geyser = next(artifact for artifact in manifest["artifacts"] if artifact["project"] == "geyser")
         self.assertEqual("2.12.1", geyser["version"])
         self.assertIn(f"https://github.com/GeyserMC/Geyser/commit/{geyser['source_commit']}", manifest["sources"])

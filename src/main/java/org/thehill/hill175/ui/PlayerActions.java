@@ -116,7 +116,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
                     .withColor(net.kyori.adventure.text.format.NamedTextColor.RED).withClick("Click to reset!"));
         } else {
             screen.add(command(p, Material.CLOCK, "Undo Recent Build", "Undo your last 15 seconds of building.", "campus undo").withClick("Click to undo!"));
-            screen.add(new Icon(Material.NETHER_STAR, "Competition Projects", "Your entries, camera and gallery.", () -> projects(p)));
+            screen.add(new Icon(Material.NETHER_STAR, "Competition Projects", "Your entries and camera.", () -> projects(p)));
         }
         screen.add(new Icon(Material.BOOK, "Help", "Rules, how to play and the campus map download.", () -> help(p)));
         if (canReviewBuilds(p)) screen.add(replays(p));
@@ -249,11 +249,11 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 new Icon(Material.CHEST, "My Entries", "Your entries and categories.", () -> menus.openCompetition(p)),
                 new Icon(Material.CRAFTING_TABLE, "Current Build", "Options for the build you are in.", () -> menus.openCurrentEntry(p)),
                 command(p, Material.OAK_DOOR, "Visit Builds", "Visit other entries.", "entry visit"),
-                command(p, Material.PAINTING, "Gallery Preview", "See your gallery page.", "entry website"),
                 input(p, Material.NAME_TAG, "Edit Title", "entry title", field("Title", "", Entry.MAX_TITLE_LENGTH)),
                 input(p, Material.WRITABLE_BOOK, "Edit Description", "entry description", field("Description", "", Entry.MAX_DESCRIPTION_LENGTH)),
                 command(p, Material.ENDER_EYE, "Camera Controls", "Save camera views.", "camera"),
                 command(p, Material.BARRIER, "Exit Camera Preview", "Leave the camera view.", "camera exit")));
+        if (competition.galleryEnabled()) screen.add(command(p, Material.PAINTING, "Gallery Preview", "See your gallery page.", "entry website"));
         back(screen, p);
         screen.show(p);
     }

@@ -72,15 +72,16 @@ class AuthEnvironmentTest(unittest.TestCase):
                 with self.subTest(key=key), self.assertRaises(ValueError):
                     auth_config.validate(self.config() | {key: value})
 
-    def test_personal_downloads_require_gallery_route_and_reject_shared_source(self):
+    def test_personal_downloads_accept_a_dedicated_https_route_and_reject_shared_source(self):
         values = self.config() | {
-            "HILL175_GALLERY_PUBLIC_URL": "https://builds.example.org",
             "HILL175_STUDENT_DOWNLOAD_URL": "https://builds.example.org/student-map/",
         }
         self.assertEqual(("microsoft", 8087), auth_config.validate(values))
         for key, value in [
             ("HILL175_STUDENT_DOWNLOAD_EXPORT", "/opt/hill175/exports/student-campus"),
-            ("HILL175_STUDENT_DOWNLOAD_URL", "https://other.example.org/student-map/"),
+            ("HILL175_STUDENT_DOWNLOAD_URL", "https://auth.example.org/student-map/"),
+            ("HILL175_STUDENT_DOWNLOAD_URL", "https://invalid;host.org/student-map/"),
+            ("HILL175_STUDENT_DOWNLOAD_URL", "http://builds.example.org/student-map/"),
             ("HILL175_STUDENT_DOWNLOAD_URL", "https://builds.example.org/student-map/?token=x"),
             ("HILL175_STUDENT_DOWNLOAD_PORT", "8788"),
             ("HILL175_STUDENT_DOWNLOAD_PORT", "0"),

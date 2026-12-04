@@ -203,9 +203,11 @@ public final class MenuModule implements Listener {
                 List.of("Open this entry in Visitor Mode."), NamedTextColor.YELLOW));
         session.actions.put(16, new MenuAction(ActionType.VISIT_ENTRY, entry.id(), null, 0));
 
-        inventory.setItem(18, item(Material.PAINTING, "Website Preview",
-                List.of("See your camera images on the website.", "Draft previews use a private link."), NamedTextColor.AQUA));
-        session.actions.put(18, new MenuAction(ActionType.OPEN_WEBSITE, entry.id(), null, 0));
+        if (competition.galleryEnabled()) {
+            inventory.setItem(18, item(Material.PAINTING, "Website Preview",
+                    List.of("See your camera images on the website.", "Draft previews use a private link."), NamedTextColor.AQUA));
+            session.actions.put(18, new MenuAction(ActionType.OPEN_WEBSITE, entry.id(), null, 0));
+        }
 
         inventory.setItem(19, item(Material.ENDER_EYE, "Camera Views",
                 List.of("Save, preview, replace or remove a view.", "Save at least one view before submitting."), NamedTextColor.AQUA));

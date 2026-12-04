@@ -124,6 +124,7 @@ public final class Hill175Plugin extends JavaPlugin {
         } catch (IOException exception) {
             throw new UncheckedIOException("Cannot start staff roles and moderation safely.", exception);
         }
+        access.displayNameChanged(competition::displayRoleName);
         competition.admission(access::authenticated);
         competition.accessAllowed(access::allowed);
         if (schoolIdentity != null) schoolIdentity.admissionGuard(access::requireSchoolAdmission);
@@ -151,7 +152,7 @@ public final class Hill175Plugin extends JavaPlugin {
                 throw new UncheckedIOException("Cannot open Microsoft school verification safely.", exception);
             }
         }
-        if (getConfig().getBoolean("gallery.enabled", true)) {
+        if (competition.galleryEnabled()) {
             java.nio.file.Path assets = java.nio.file.Path.of(getConfig().getString(
                     "gallery.asset-directory", "plugins/Hill175/gallery-assets"));
             if (!assets.isAbsolute()) assets = getServer().getWorldContainer().toPath().resolve(assets);

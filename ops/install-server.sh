@@ -522,8 +522,8 @@ install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
 install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
   "${REPO_DIR}/src/main/resources/config.yml" \
   "${RUNTIME_DIR}/plugins/Hill175/config.yml"
-if [[ "${GALLERY_ENABLED}" != true ]]; then
-  sed -i '/^gallery:$/,/^[^[:space:]]/s/^  enabled: true$/  enabled: false/' "${RUNTIME_DIR}/plugins/Hill175/config.yml"
+if [[ "${GALLERY_ENABLED}" == true ]]; then
+  sed -i '/^gallery:$/,/^[^[:space:]]/s/^  enabled: false$/  enabled: true/' "${RUNTIME_DIR}/plugins/Hill175/config.yml"
 fi
 printf 'eula=true\n' > "${RUNTIME_DIR}/eula.txt"
 

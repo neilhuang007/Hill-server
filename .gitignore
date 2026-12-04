@@ -51,6 +51,8 @@ school-identities.json.*
 moderation.json
 moderation.json.*
 admin-unlock-key.txt
+preview-operator.properties
+.preview-operator-*.tmp
 download-password.properties
 hill175.env
 *.log
@@ -82,7 +84,6 @@ crash-reports/
 Thumbs.db
 
 # Local campus authoring and agent work; not part of the deployment branch.
-/AGENTS.md
 /scripts/
 /Open-Hill-*.cmd
 /Open-Hill-*.ps1

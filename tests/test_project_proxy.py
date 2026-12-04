@@ -32,6 +32,16 @@ class ProjectProxyTest(unittest.TestCase):
         self.assertNotIn('add_header Cache-Control', campus)
         self.assertIn('add_header Cache-Control "no-store" always;', bedrock)
 
+    def test_download_host_exposes_only_the_private_route_without_gallery(self):
+        values = {'HILL175_AUTH_MODE': 'development',
+                  'HILL175_STUDENT_DOWNLOAD_URL': 'https://downloads.example.org/student-map/'}
+        content = proxy.render(values, [ipaddress.ip_network('173.245.48.0/20')])
+        self.assertIn('server_name downloads.example.org;', content)
+        self.assertIn('location ^~ /student-map/', content)
+        self.assertIn('proxy_pass http://127.0.0.1:8791;', content)
+        self.assertIn('location / { return 404; }', content)
+        self.assertNotIn('127.0.0.1:8788', content)
+
     def test_stream_backend_restricts_original_peer(self):
         content = proxy.render(self.config() | {'HILL175_NGINX_PROXY_PROTOCOL_PORT': '8444'},
                                [ipaddress.ip_network('173.245.48.0/20')])

@@ -104,9 +104,9 @@ privacy:
   # Purge this audit data 30 days after the event; the exact event-end timestamp is not configured yet.
   connection-audit-retention-days-after-event: 30
 
-# Local preview first. Public hosting needs a Cloudflare-protected nginx origin.
+# Enable the gallery only on installations that publish it.
 gallery:
-  enabled: true
+  enabled: false
   port: 8788
   public-base-url: http://localhost:8788
   asset-directory: plugins/Hill175/gallery-assets

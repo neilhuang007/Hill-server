@@ -1,13 +1,13 @@
 {
   "schema": 1,
-  "checked_on": "2026-11-05",
+  "checked_on": "2026-12-03",
   "java_minecraft": "26.2",
-  "bedrock_minecraft": "26.40-26.60",
+  "bedrock_minecraft": "26.40-26.66",
   "sources": [
     "https://geysermc.org/wiki/geyser/supported-versions/",
     "https://geysermc.org/wiki/floodgate/setup/",
-    "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1289",
-    "https://github.com/GeyserMC/Geyser/commit/3a1ebeb51901ddcbadb7d90c6bd9150053571ed6",
+    "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1318",
+    "https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2",
     "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2"
   ],
   "artifacts": [
@@ -15,11 +15,11 @@
       "project": "geyser",
       "plugin_name": "Geyser-Spigot",
       "version": "2.12.1",
-      "build": 1289,
-      "source_commit": "3a1ebeb51901ddcbadb7d90c6bd9150053571ed6",
+      "build": 1318,
+      "source_commit": "dad26db885a0a5ef53f244a4e1b635b5f275d7a2",
       "filename": "Geyser-Spigot.jar",
-      "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1289/downloads/spigot",
-      "sha256": "e6a1b21c79a57e551402955f7a7b58a9c75a2dfeefd0665ed4d3d1ba9437fa53"
+      "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1318/downloads/spigot",
+      "sha256": "665869e0b9d0a039a2610f5173b80a6ce44e4e1cf7277d9e90e083729d3dc7f8"
     },
     {
       "project": "floodgate",

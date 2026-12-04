@@ -217,6 +217,10 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         String url = publicBase.resolve(ticket.token()).toString();
         player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
         player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
+        if (bedrock != null && bedrock.isBedrock(player)) {
+            bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",
+                    java.util.List.of(new BedrockForms.Field("url", "Download link", url, url.length())), ignored -> { }, () -> { });
+        }
     }
 
     private static void deleteSnapshot(Path directory) throws IOException {

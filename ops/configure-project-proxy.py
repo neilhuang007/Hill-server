@@ -1,4 +1,4 @@
-"""Publish the gallery and Bedrock signaling through trusted proxies and nginx."""
+"""Publish configured campus downloads, gallery and Bedrock signaling through nginx."""
 import argparse
 import importlib.util
 import os
@@ -24,6 +24,9 @@ def sites(values):
     ):
         if key in values:
             result.append((urlsplit(values[key]).hostname.lower(), port, signaling))
+    download_host = urlsplit(values.get('HILL175_STUDENT_DOWNLOAD_URL', '')).hostname
+    if download_host and all(host != download_host for host, _, _ in result):
+        result.append((download_host, None, False))
     return result
 
 
@@ -32,6 +35,7 @@ def render(values, ranges):
     listeners, peer = auth.nginx_ingress(values)
     content = MARKER + f'geo {peer} $hill175_project_cloudflare {{\n    default 0;\n'
     content += ''.join(f'    {network} 1;\n' for network in ranges) + '}\n'
+    download_host = urlsplit(values.get('HILL175_STUDENT_DOWNLOAD_URL', '')).hostname
     for host, port, signaling in sites(values):
         location = '/v1/join' if signaling else '/'
         # The campus handler caches only public map exports. Preserve its policy
@@ -51,6 +55,9 @@ server {{
     if ($host != {host}) {{ return 444; }}
     if ($ssl_server_name != {host}) {{ return 444; }}
     if ($hill175_project_cloudflare = 0) {{ return 444; }}
+'''
+        if port is not None:
+            content += f'''
     location {location} {{
         proxy_pass http://127.0.0.1:{port};
         proxy_http_version 1.1;
@@ -64,9 +71,9 @@ server {{
 {cache_header.rstrip()}
     }}
 '''
-        if signaling:
+        if signaling or port is None:
             content += '    location / { return 404; }\n'
-        elif 'HILL175_STUDENT_DOWNLOAD_URL' in values:
+        if host == download_host:
             download_port = int(values.get('HILL175_STUDENT_DOWNLOAD_PORT', '8791'))
             content += f'''
     location ^~ /student-map/ {{

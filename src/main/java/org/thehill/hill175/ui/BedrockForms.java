@@ -57,6 +57,18 @@ public final class BedrockForms implements AutoCloseable {
     /** Native CustomForm inputs use Bedrock's Submit action; supplied limits are enforced on the server. */
     public boolean showFields(Player player, String title, String content, List<Field> fields,
                               Consumer<List<String>> response, Runnable close) {
+        return fields(player, title, Objects.requireNonNullElse(content, "") + "\nChoose Submit to save your changes.",
+                fields, response, close);
+    }
+
+    /** Like {@link #showFields} without the save hint, for copyable text such as a sign-in link. */
+    public boolean showText(Player player, String title, String content, List<Field> fields,
+                            Consumer<List<String>> response, Runnable close) {
+        return fields(player, title, Objects.requireNonNullElse(content, ""), fields, response, close);
+    }
+
+    private boolean fields(Player player, String title, String instructions, List<Field> fields,
+                           Consumer<List<String>> response, Runnable close) {
         requireTitle(title);
         List<Field> inputs = List.copyOf(fields);
         Objects.requireNonNull(response, "response");
@@ -66,7 +78,6 @@ public final class BedrockForms implements AutoCloseable {
         }
         PendingForm pending = begin(player);
         if (pending == null) return false;
-        String instructions = Objects.requireNonNullElse(content, "") + "\nChoose Submit to save your changes.";
         return send(pending, () -> transport.showFields(player.getUniqueId(), title, instructions, inputs,
                 values -> dispatch(pending, () -> acceptFields(player, inputs, values, response, close)),
                 () -> dispatch(pending, close)));

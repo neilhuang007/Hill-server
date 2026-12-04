@@ -80,7 +80,6 @@ Compare the result to the matching entry in SHA256SUMS.
 Server source, configuration examples and deployment notes remain at:
   https://github.com/neilhuang007/Hill-server
 The Linux/systemd installer and updater are not Windows service installers.
-AGENTS.md repeats the placement steps for the Linux server. No internal research,
-construction notes, credentials or player
+No internal research, construction notes, credentials or player
 account files are added to this packet. Paper, Java and third-party plugin binaries
 are obtained separately through the deployment process, not redistributed here.

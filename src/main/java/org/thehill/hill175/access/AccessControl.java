@@ -2,6 +2,7 @@ package org.thehill.hill175.access;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -40,10 +41,15 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 /** Canonical account moderation shared by Java, Bedrock, school admission, chat and recovery. */
 public final class AccessControl implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
+    private static final Component ADMIN_BADGE = Component.text("[Admin] ", NamedTextColor.RED);
+    private BiConsumer<Player, Component> displayNameChanged = (player, name) -> { };
+
+    public void displayNameChanged(BiConsumer<Player, Component> action) { displayNameChanged = action; }
     public static final int MAX_REASON_LENGTH = 240;
     private static final int MAX_SUGGESTIONS = 20;
     private static final List<String> DURATIONS = List.of("10m", "2h", "7d", "permanent");
@@ -175,6 +181,11 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         PermissionAttachment previous = permissions.remove(player.getUniqueId());
         if (previous != null) player.removeAttachment(previous);
         ServerRole role = role(player);
+        Session session = sessions.get(player.getUniqueId());
+        if (session != null && authenticated.test(player)) {
+            Component name = Component.text(session.displayName());
+            displayNameChanged.accept(player, role == ServerRole.ADMINISTRATOR ? Component.empty().append(ADMIN_BADGE).append(name) : name);
+        }
         if (role == ServerRole.PLAYER) return;
         PermissionAttachment attachment = player.addAttachment(plugin);
         attachment.setPermission("hill175.staff", true);
