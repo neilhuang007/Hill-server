@@ -59,13 +59,15 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         HELP(ServerRole.PLAYER, ""), WHOAMI(ServerRole.PLAYER, ""), INFO(ServerRole.STAFF, "<target>"),
         BAN(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNBAN(ServerRole.MODERATOR, "<target>"),
         MUTE(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNMUTE(ServerRole.MODERATOR, "<target>"),
+        GIVE(ServerRole.ADMINISTRATOR, "<target>"), REVOKE(ServerRole.ADMINISTRATOR, "<target>"),
         KICK(ServerRole.MODERATOR, "<target> <reason>"), ROLE(ServerRole.ADMINISTRATOR, "<target> <player|staff|moderator|administrator>");
 
         private final ServerRole minimum;
         private final String arguments;
         StaffAction(ServerRole minimum, String arguments) { this.minimum = minimum; this.arguments = arguments; }
         String verb() { return name().toLowerCase(Locale.ROOT); }
-        String usage() { return "/hillstaff " + verb() + (arguments.isEmpty() ? "" : " " + arguments); }
+        boolean staffGrant() { return this == GIVE || this == REVOKE; }
+        String usage() { return (staffGrant() ? "/staff " : "/hillstaff ") + verb() + (arguments.isEmpty() ? "" : " " + arguments); }
         boolean hasTarget() { return !arguments.isEmpty(); }
         boolean mutates() { return hasTarget() && this != INFO; }
         boolean timed() { return this == BAN || this == MUTE; }
@@ -74,7 +76,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         }
     }
     private static final Set<String> MUTED_COMMANDS = Set.of("admin", "hillmenu", "verify", "login", "register", "help", "rules",
-            "campus", "campusbackup", "hill175", "h175", "competition", "hub", "lobby", "camera", "entry", "hillstaff",
+            "campus", "campusbackup", "hill175", "h175", "competition", "hub", "lobby", "camera", "entry", "hillstaff", "staff",
             "download", "hillreplay", "party", "invite", "blueprint", "review");
     private final JavaPlugin plugin;
     private final AccessStore store;
@@ -373,14 +375,18 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                 if (actorId != null && !canManage(actorId, actorSession, actorRole, target, newRole)) {
                     throw new SecurityException("You cannot manage a peer or a higher role.");
                 }
-                store.change(target, verb, detail, actor, clock.instant(), expiration);
+                if (action.staffGrant()) {
+                    store.changeStaffGrant(target, action == StaffAction.GIVE, actor, clock.instant());
+                } else {
+                    store.change(target, verb, detail, actor, clock.instant(), expiration);
+                }
             }, () -> {
                 for (Player player : plugin.getServer().getOnlinePlayers()) {
                     if (!subject(player).equals(target) && !gameSubject(player.getUniqueId()).equals(target)) continue;
                     if (action == StaffAction.BAN || action == StaffAction.KICK) {
                         player.kick(Component.text((action == StaffAction.BAN ? "Banned: " : "Removed: ") + detail));
                     } else {
-                        if (action == StaffAction.ROLE) {
+                        if (action == StaffAction.ROLE || action.staffGrant()) {
                             applyPermissions(player);
                             Session connected = sessions.get(player.getUniqueId());
                             if (connected != null && connected.directEntry && !hasAdministratorGrant(connected.subject)) {
@@ -388,10 +394,20 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                                 continue;
                             }
                         }
-                        player.sendMessage(Component.text("Staff updated your account: " + verb + "."));
+                        if (action.staffGrant()) {
+                            player.sendMessage(Component.text(action == StaffAction.GIVE
+                                    ? "You received a local Staff grant." : "Your local Staff grant was removed."));
+                        } else {
+                            player.sendMessage(Component.text("Staff updated your account: " + verb + "."));
+                        }
                     }
                 }
-                sender.sendMessage("Saved " + verb + " for " + requestedTarget + ".");
+                if (action.staffGrant()) {
+                    sender.sendMessage((action == StaffAction.GIVE ? "Granted local Staff access to " : "Removed the local Staff grant from ")
+                            + requestedTarget + ".");
+                } else {
+                    sender.sendMessage("Saved " + verb + " for " + requestedTarget + ".");
+                }
             }, sender);
         } catch (IllegalArgumentException | SecurityException exception) {
             sender.sendMessage(exception.getMessage() == null ? "Invalid staff command." : exception.getMessage());

@@ -79,9 +79,10 @@ commands:
     description: Save recovery points and restore individual campus areas
     usage: /campusbackup [menu|list [page]|areas [page]|here|save|restore <snapshot-id> <area-id> [confirm]]
   hillstaff:
+    aliases: [staff]
     description: Look up and moderate players by Minecraft username or full Hill name
     usage: >-
-      /hillstaff [help|whoami|info <target>|role <target> <player|staff|moderator|administrator>|ban <target> <duration> <reason>|unban <target>|mute <target> <duration> <reason>|unmute <target>|kick <target> <reason>]
+      /hillstaff [help|whoami|info <target>|give <target>|revoke <target>|role <target> <player|staff|moderator|administrator>|ban <target> <duration> <reason>|unban <target>|mute <target> <duration> <reason>|unmute <target>|kick <target> <reason>]
 permissions:
   hill175.blueprint.backup:
     description: Create and list blueprint-only recovery snapshots

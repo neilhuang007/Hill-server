@@ -69,10 +69,13 @@ hillstaff role <player name> administrator
 An administrator can appoint staff and moderators in game:
 
 ```text
-/hillstaff role <target> staff
+/staff give <target>
+/staff revoke <target>
 /hillstaff role <target> moderator
 /hillstaff role <target> player
 ```
+
+`/staff give` assigns the local Staff role. `/staff revoke` removes that grant. Both accept a known Minecraft username or a full Hill name, including for offline players. Higher local roles and Microsoft role assignments are preserved.
 
 Players can check their own role with `/hillstaff whoami`. Staff can inspect an
 account with `/hillstaff info <target>`. Administrators can manage only lower

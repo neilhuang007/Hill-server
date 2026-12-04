@@ -100,6 +100,58 @@ class AccessControlTest {
         }
     }
 
+    @Test void administratorCanGiveAndRevokeStaffByNameAcrossRestarts() throws Exception {
+        Player admin = player("Admin"), target = player("Builder");
+        String adminSubject = "game:" + admin.getUniqueId();
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            store.change(adminSubject, "role", "ADMINISTRATOR", "console", NOW, Instant.MAX);
+            store.remember(target.getUniqueId(), target.getName(), "Hill Builder", SCHOOL, ServerRole.PLAYER);
+        }
+        var direct = new VerifiedSession(adminSubject, admin.getName(), Instant.MAX, ServerRole.ADMINISTRATOR,
+                VerifiedSession.Origin.ADMIN_GRANT);
+        try (var access = access(true)) {
+            access.authenticated(admin, direct);
+            assertEquals(List.of("give"), access.onTabComplete(admin, null, "staff", new String[]{"gi"}));
+            access.onCommand(admin, null, "staff", new String[]{"give", "Hill", "Builder"});
+        }
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            assertEquals(ServerRole.STAFF, store.account(SCHOOL).assigned());
+        }
+        try (var access = access(true)) {
+            access.authenticated(admin, direct);
+            access.authenticated(target, new VerifiedSession(SCHOOL, "Hill Builder", NOW.plusSeconds(600)));
+            doReturn(List.of(target)).when(server).getOnlinePlayers();
+            assertTrue(access.mayReviewReplays(target));
+            access.onCommand(admin, null, "staff", new String[]{"revoke", "Builder"});
+            verify(admin, timeout(5000)).sendMessage("Removed the local Staff grant from Builder.");
+            assertFalse(access.mayReviewReplays(target));
+        }
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            assertEquals(ServerRole.PLAYER, store.account(SCHOOL).assigned());
+        }
+    }
+
+    @Test void staffCommandsRequireAdministratorAndPreserveHigherLocalRoles() throws Exception {
+        Player moderator = player("Mod");
+        try (var access = access(true)) {
+            access.authenticated(moderator, new VerifiedSession(SCHOOL, "Hill Mod", NOW.plusSeconds(600), ServerRole.MODERATOR));
+            for (String action : List.of("give", "revoke")) {
+                access.onCommand(moderator, null, "staff", new String[]{action, "Builder"});
+                assertTrue(access.onTabComplete(moderator, null, "staff", new String[]{action, ""}).isEmpty());
+            }
+            verify(moderator, times(2)).sendMessage("This control requires the Administrator role.");
+        }
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            store.change(SCHOOL, "role", "MODERATOR", "console", NOW, Instant.MAX);
+            assertThrows(SecurityException.class, () -> store.changeStaffGrant(SCHOOL, true, "console", NOW));
+            assertThrows(SecurityException.class, () -> store.changeStaffGrant(SCHOOL, false, "console", NOW));
+            assertEquals(ServerRole.MODERATOR, store.account(SCHOOL).assigned());
+            store.change(SCHOOL, "role", "STAFF", "console", NOW, Instant.MAX);
+            store.changeStaffGrant(SCHOOL, false, "console", NOW);
+            assertEquals(ServerRole.MODERATOR, store.account(SCHOOL).microsoft());
+        }
+    }
+
     @Test void staffGetsRecoveryAndModeratorsGetModerationWithoutOperatorPrivileges() throws Exception {
         try (var access = access(true)) {
             Player staff = player("Staff");

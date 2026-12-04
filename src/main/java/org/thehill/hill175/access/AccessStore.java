@@ -100,6 +100,17 @@ final class AccessStore implements AutoCloseable {
         persist(updated, profiles, events);
     }
 
+    synchronized void changeStaffGrant(String subject, boolean give, String actor, Instant now) throws IOException {
+        ServerRole assigned = account(subject).assigned();
+        if (give && assigned != ServerRole.PLAYER) {
+            throw new SecurityException("This account already has a local " + assigned.label() + " role.");
+        }
+        if (!give && assigned != ServerRole.STAFF) {
+            throw new SecurityException("This account has no local Staff grant to revoke.");
+        }
+        change(subject, "role", (give ? ServerRole.STAFF : ServerRole.PLAYER).name(), actor, now, Instant.MAX);
+    }
+
     synchronized void grantAdministratorLogin(UUID id, Profile profile, Instant now) throws IOException {
         String actor = "game:" + id;
         validateSubject(actor);
