@@ -167,6 +167,20 @@ public final class SsoPlayerSessions implements AutoCloseable {
 
     public boolean isLinkOnlyPreview() { return Boolean.getBoolean("hill175.preview.linkOnly"); }
 
+    public boolean admitAssignedAdministrator(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (closed || connection == null) return false;
+        try {
+            var grant = service.assignedAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
+            if (grant.isEmpty()) return false;
+            admit(player, connection, grant.get());
+            return session(player).isPresent();
+        } catch (SsoException denied) {
+            player.kick(Component.text(denied.getMessage()));
+            return true;
+        }
+    }
+
     public void admitAdministrator(Player player, VerifiedSession administrator) {
         Connection connection = connections.get(player.getUniqueId());
         if (closed || connection == null || session(player).isPresent()) return;

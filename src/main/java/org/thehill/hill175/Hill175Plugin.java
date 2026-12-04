@@ -127,7 +127,10 @@ public final class Hill175Plugin extends JavaPlugin {
         access.displayNameChanged(competition::displayRoleName);
         competition.admission(access::authenticated);
         competition.accessAllowed(access::allowed);
-        if (schoolIdentity != null) schoolIdentity.admissionGuard(access::requireSchoolAdmission);
+        if (schoolIdentity != null) {
+            schoolIdentity.admissionGuard(access::requireSchoolAdmission);
+            schoolIdentity.administratorGrant(access::hasAdministratorGrant);
+        }
         SchoolChatSafety chatSafety = new SchoolChatSafety(this, competition::isAuthenticated);
         competition.textAllowed(chatSafety::allows);
         if (personalCampuses) {

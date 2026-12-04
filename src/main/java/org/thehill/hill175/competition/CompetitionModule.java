@@ -298,6 +298,7 @@ public final class CompetitionModule {
         lastAuthenticationReminderAtNanosByPlayer.remove(player.getUniqueId());
         clearCameraPreview(player);
         clearSurvivalState(player);
+        if (schoolSessions != null && schoolSessions.admitAssignedAdministrator(player)) return;
         player.setGameMode(GameMode.ADVENTURE);
         player.setAllowFlight(false);
         player.setFlying(false);

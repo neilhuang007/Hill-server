@@ -47,6 +47,29 @@ class MicrosoftSsoServiceTest {
         return service.completeBrowser(query(browser.url()).get("state"), browser.cookie(), "authorization-code");
     }
 
+    @Test void directAdministratorEntryRequiresTheCanonicalGrantForTheVerifiedTransport() throws Exception {
+        try (var service = service()) {
+            UUID player = UUID.randomUUID();
+            String gameIdentity = "java:" + player;
+            assertTrue(service.assignedAdministrator(gameIdentity, player, "Builder").isEmpty());
+            service.administratorGrant(("game:" + player)::equals);
+            assertEquals(VerifiedSession.Origin.ADMIN_GRANT,
+                    service.assignedAdministrator(gameIdentity, player, "Builder").orElseThrow().origin());
+            UUID other = UUID.randomUUID();
+            assertTrue(service.assignedAdministrator("java:" + other, other, "Builder").isEmpty());
+            assertTrue(service.assignedAdministrator("java:" + other, player, "Builder").isEmpty());
+            var connection = UUID.randomUUID();
+            service.confirm(connection, authorize(service, connection, gameIdentity).code());
+            assertTrue(service.assignedAdministrator(gameIdentity, player, "Builder").isEmpty());
+            service.administratorGrant(person.participantKey()::equals);
+            var verified = service.assignedAdministrator(gameIdentity, player, "Renamed").orElseThrow();
+            assertEquals(person.participantKey(), verified.participantKey());
+            assertEquals(person.displayName(), verified.displayName());
+            service.admissionGuard(subject -> { throw new SsoException("Banned"); });
+            assertThrows(SsoException.class, () -> service.assignedAdministrator(gameIdentity, player, "Builder"));
+        }
+    }
+
     @Test void browserAloneCannotAuthenticateAndCodeOnlyWorksOnceForBoundConnection() throws Exception {
         try (var service = service()) {
             UUID connection = UUID.randomUUID();

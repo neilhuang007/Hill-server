@@ -57,6 +57,8 @@ membership or confer elevated Microsoft roles; IT must locally ban an enrolled
 identity to revoke its access.
 [Microsoft app role instructions](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps).
 
+On the school server, a permanent Administrator grant admits the authenticated Minecraft account directly to the hub when it joins. Linked accounts use their saved school identity and display name. The shared administrator password applies to one connection. Microsoft administrator roles require fresh Microsoft verification.
+
 The console can also appoint an administrator after their first sign in:
 
 ```text

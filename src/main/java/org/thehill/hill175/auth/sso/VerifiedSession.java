@@ -4,7 +4,7 @@ import java.time.Instant;
 import org.thehill.hill175.access.ServerRole;
 
 public record VerifiedSession(String participantKey, String displayName, Instant expiresAt, ServerRole role, Origin origin) {
-    public enum Origin { IDENTITY, PLAYER_PASSWORD, ADMIN_PASSWORD }
+    public enum Origin { IDENTITY, PLAYER_PASSWORD, ADMIN_PASSWORD, ADMIN_GRANT }
 
     public boolean viaPassword() { return origin == Origin.PLAYER_PASSWORD; }
 

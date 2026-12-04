@@ -85,6 +85,21 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
+    void permanentlyAssignedAdministratorJoinsThroughTheExistingGameConnection() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        var direct = new VerifiedSession(PARTICIPANT, "Hill Name", Instant.MAX,
+                org.thehill.hill175.access.ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT);
+        when(f.backend.assignedAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), "Builder"))
+                .thenReturn(java.util.Optional.of(direct));
+        assertTrue(f.sessions.admitAssignedAdministrator(player));
+        assertEquals(direct, f.sessions.session(player).orElseThrow());
+        assertEquals(List.of(player), f.admitted);
+        assertTrue(f.setup.isEmpty());
+    }
+
+    @Test
     void firstConnectionWaitsForPasswordSetupAndReturningConnectionOnlyNeedsPassword() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");

@@ -54,7 +54,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     private static final int MAX_SUGGESTIONS = 20;
     private static final List<String> DURATIONS = List.of("10m", "2h", "7d", "permanent");
 
-    private record Session(String subject, ServerRole microsoft, Instant expiresAt, String gameName, String displayName) { }
+    private record Session(String subject, ServerRole microsoft, Instant expiresAt, String gameName, String displayName, boolean directEntry) { }
     private enum StaffAction {
         HELP(ServerRole.PLAYER, ""), WHOAMI(ServerRole.PLAYER, ""), INFO(ServerRole.STAFF, "<target>"),
         BAN(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNBAN(ServerRole.MODERATOR, "<target>"),
@@ -119,8 +119,16 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         if (active(ban)) throw new SsoException("This Hill account is banned from this server. Reason: " + ban.reason());
     }
 
+    public boolean hasAdministratorGrant(String subject) {
+        return store.account(subject).assigned() == ServerRole.ADMINISTRATOR;
+    }
+
     public boolean allowed(Player player) {
-        try { return !active(ban(player.getUniqueId(), subject(player))); }
+        try {
+            Session session = sessions.get(player.getUniqueId());
+            return (session == null || !session.directEntry || hasAdministratorGrant(session.subject))
+                    && !active(ban(player.getUniqueId(), subject(player)));
+        }
         catch (RuntimeException unavailable) { return false; }
     }
 
@@ -135,14 +143,16 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
         String gameName = player.getName();
-        sessions.put(id, new Session(subject, identity.viaPassword() ? ServerRole.PLAYER : identity.role(),
-                identity.expiresAt(), gameName, identity.displayName()));
+        boolean directEntry = identity.origin() == VerifiedSession.Origin.ADMIN_GRANT;
+        if (directEntry && !hasAdministratorGrant(subject)) throw new SecurityException("Your administrator grant has changed. Reconnect to sign in.");
+        ServerRole verifiedRole = directEntry || identity.viaPassword() ? ServerRole.PLAYER : identity.role();
+        sessions.put(id, new Session(subject, verifiedRole, identity.expiresAt(), gameName, identity.displayName(), directEntry));
         applyPermissions(player);
         if (adminLogin) {
             submit(() -> store.recordAdministratorLogin(gameSubject(id), clock.instant()), () -> { });
             return;
         }
-        submit(() -> store.remember(id, gameName, identity.displayName(), subject, identity.viaPassword() ? null : identity.role()), () -> { });
+        submit(() -> store.remember(id, gameName, identity.displayName(), subject, directEntry || identity.viaPassword() ? null : identity.role()), () -> { });
     }
 
     private boolean active(AccessStore.Sanction sanction) { return sanction != null && sanction.active(clock.instant()); }
@@ -271,7 +281,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                 return;
             }
             submit(() -> store.recordAdministratorLogin(subject, now), () -> { });
-            sessions.put(id, new Session(subject, ServerRole.ADMINISTRATOR, session.expiresAt, session.gameName, session.displayName));
+            sessions.put(id, new Session(subject, ServerRole.ADMINISTRATOR, session.expiresAt, session.gameName, session.displayName, false));
             applyPermissions(player);
             player.sendMessage("Administrator role enabled.");
         } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); }
@@ -364,7 +374,14 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                     if (action == StaffAction.BAN || action == StaffAction.KICK) {
                         player.kick(Component.text((action == StaffAction.BAN ? "Banned: " : "Removed: ") + detail));
                     } else {
-                        if (action == StaffAction.ROLE) applyPermissions(player);
+                        if (action == StaffAction.ROLE) {
+                            applyPermissions(player);
+                            Session connected = sessions.get(player.getUniqueId());
+                            if (connected != null && connected.directEntry && !hasAdministratorGrant(connected.subject)) {
+                                player.kick(Component.text("Your administrator grant has changed. Reconnect to sign in."));
+                                continue;
+                            }
+                        }
                         player.sendMessage(Component.text("Staff updated your account: " + verb + "."));
                     }
                 }

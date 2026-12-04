@@ -331,6 +331,25 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     private static SsoException passwordFailure() { return new SsoException(PASSWORD_FAILURE); }
 
+    private java.util.function.Predicate<String> administratorGrant = subject -> false;
+
+    public void administratorGrant(java.util.function.Predicate<String> check) {
+        administratorGrant = java.util.Objects.requireNonNull(check);
+    }
+
+    public Optional<VerifiedSession> assignedAdministrator(String gameIdentity, UUID playerId, String gameName) {
+        GameIdentity.validate(gameIdentity);
+        if (gameIdentity.startsWith("java:") && !gameIdentity.equals("java:" + playerId)) return Optional.empty();
+        Optional<String> linked = identities.participantLookup(gameIdentity);
+        if (linked.isPresent() && !inTenant(linked.get())) return Optional.empty();
+        String subject = linked.orElse("game:" + playerId);
+        if (!administratorGrant.test(subject)) return Optional.empty();
+        admissionGuard.accept(subject);
+        String name = linked.flatMap(identities::nameLookup).orElse(gameName);
+        return Optional.of(new VerifiedSession(subject, name, Instant.MAX,
+                org.thehill.hill175.access.ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT));
+    }
+
     public Optional<String> nameLookup(String participantKey) { return identities.nameLookup(participantKey); }
     public void requireGameAdmission(String gameIdentity) { identities.participantLookup(gameIdentity).ifPresent(admissionGuard); }
     public void admissionGuard(java.util.function.Consumer<String> guard) { admissionGuard = java.util.Objects.requireNonNull(guard); }

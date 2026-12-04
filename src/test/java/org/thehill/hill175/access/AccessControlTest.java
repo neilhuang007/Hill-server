@@ -76,6 +76,30 @@ class AccessControlTest {
         return event;
     }
 
+    @Test void onlyLocalAdministratorAssignmentsAllowDirectEntry() throws Exception {
+        Player player = player("Builder");
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            store.remember(player.getUniqueId(), "Builder", "Hill Name", SCHOOL, ServerRole.ADMINISTRATOR);
+        }
+        try (var access = access(true)) {
+            assertFalse(access.hasAdministratorGrant(SCHOOL));
+            var direct = new VerifiedSession(SCHOOL, "Hill Name", Instant.MAX, ServerRole.ADMINISTRATOR,
+                    VerifiedSession.Origin.ADMIN_GRANT);
+            assertThrows(SecurityException.class, () -> access.authenticated(player, direct));
+            command(access, console, "role", SCHOOL, "administrator");
+        }
+        try (var access = access(true)) {
+            assertTrue(access.hasAdministratorGrant(SCHOOL));
+            access.authenticated(player, new VerifiedSession(SCHOOL, "Hill Name", Instant.MAX,
+                    ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT));
+            assertTrue(access.mayReviewReplays(player));
+            command(access, console, "role", SCHOOL, "player");
+        }
+        try (var access = access(true)) {
+            assertFalse(access.hasAdministratorGrant(SCHOOL));
+        }
+    }
+
     @Test void staffGetsRecoveryAndModeratorsGetModerationWithoutOperatorPrivileges() throws Exception {
         try (var access = access(true)) {
             Player staff = player("Staff");
