@@ -60,6 +60,10 @@ existing one-time bootstrap form for a signed-in account. If you are signed out
 and not the enrolled preview operator, `/admin` sends the same private sign-in
 link as `/verify` in Microsoft mode. Requesting the link grants no role.
 
+Signed-in administrators have a red `[Admin]` badge in chat, in the player list,
+and on their in-world nameplate for signed-in viewers. The badge follows the
+effective Hill role, not Minecraft OP or a name chosen by the player.
+
 ## Assigning roles
 
 Microsoft roles come from the validated ID token. Hill IT can define these four

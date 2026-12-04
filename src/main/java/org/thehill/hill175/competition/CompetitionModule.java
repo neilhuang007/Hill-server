@@ -1696,8 +1696,6 @@ public final class CompetitionModule {
         }
         lastAuthenticationReminderAtNanosByPlayer.remove(player.getUniqueId());
         store.recordConnection(participantKey, connectionAddress(player), "authenticated");
-        player.displayName(Component.text(displayName));
-        player.playerListName(Component.text(displayName, NamedTextColor.GOLD));
         survivalInventories.markInactive(player.getUniqueId());
         if (survivalInventories.isActive(player.getUniqueId())) {
             authenticatedSessions.remove(player.getUniqueId());
@@ -1712,6 +1710,12 @@ public final class CompetitionModule {
         sendNavigationTip(player);
         message(player, NamedTextColor.GREEN, successMessage);
         if (parties == null) sendRules(player);
+    }
+
+    public void displayRoleName(Player player, Component name) {
+        player.displayName(name);
+        player.playerListName(name.color(NamedTextColor.GOLD));
+        if (schoolSessions != null) schoolSessions.displayRoleName(player, name);
     }
 
     private void authenticateSchool(Player player, VerifiedSession session) {

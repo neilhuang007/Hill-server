@@ -2,6 +2,7 @@ package org.thehill.hill175.access;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -36,11 +37,16 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BiConsumer;
 import java.util.function.Predicate;
 
 /** Canonical account moderation shared by Java, Bedrock, school admission, chat and recovery. */
 public final class AccessControl implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
-    private record Session(String subject, ServerRole assertedRole, Instant operatorUntil) { }
+    private record Session(String subject, String displayName, ServerRole assertedRole, Instant operatorUntil) { }
+    private static final Component ADMIN_BADGE = Component.text("[Admin] ", NamedTextColor.RED);
+    private BiConsumer<Player, Component> displayNameChanged = (player, name) -> { };
+
+    public void displayNameChanged(BiConsumer<Player, Component> action) { displayNameChanged = action; }
     private static final Set<String> MUTED_COMMANDS = Set.of("hillmenu", "verify", "login", "register", "help", "rules",
             "campus", "campusbackup", "hill175", "h175", "competition", "hub", "lobby", "camera", "entry", "hillstaff",
             "download", "hillreplay", "party", "invite", "blueprint", "review");
@@ -93,7 +99,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                 || !identity.expiresAt().isAfter(clock.instant()) || !allowed(player))) throw new SecurityException("Operator admission denied.");
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
-        sessions.put(player.getUniqueId(), new Session(subject, identity.role(), identity.localOperator() ? identity.expiresAt() : null));
+        sessions.put(player.getUniqueId(), new Session(subject, identity.displayName(), identity.role(), identity.localOperator() ? identity.expiresAt() : null));
         applyPermissions(player);
         if (identity.localOperator()) {
             submit(() -> store.recordOperatorLogin(subject, clock.instant()), () -> { });
@@ -138,6 +144,11 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         PermissionAttachment previous = permissions.remove(player.getUniqueId());
         if (previous != null) player.removeAttachment(previous);
         ServerRole role = role(player);
+        Session session = sessions.get(player.getUniqueId());
+        if (session != null && authenticated.test(player)) {
+            Component name = Component.text(session.displayName());
+            displayNameChanged.accept(player, role == ServerRole.ADMINISTRATOR ? Component.empty().append(ADMIN_BADGE).append(name) : name);
+        }
         if (role == ServerRole.PLAYER) return;
         PermissionAttachment attachment = player.addAttachment(plugin);
         attachment.setPermission("hill175.staff", true);

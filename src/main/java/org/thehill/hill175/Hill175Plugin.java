@@ -123,6 +123,7 @@ public final class Hill175Plugin extends JavaPlugin {
         } catch (IOException exception) {
             throw new UncheckedIOException("Cannot start staff roles and moderation safely.", exception);
         }
+        access.displayNameChanged(competition::displayRoleName);
         competition.admission(access::authenticated);
         competition.accessAllowed(access::allowed);
         if (schoolIdentity != null) schoolIdentity.admissionGuard(access::requireSchoolAdmission);
