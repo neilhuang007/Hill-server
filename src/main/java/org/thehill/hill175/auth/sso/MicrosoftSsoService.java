@@ -380,6 +380,10 @@ public final class MicrosoftSsoService implements AutoCloseable {
             Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
             switch (exchange.getRequestURI().getPath()) {
                 case "/" -> page(exchange, 200, "Start in Minecraft", "Join the Hill 175 server and type /verify in game chat. Open the newest link and stay connected. After Microsoft sign-in, this page will give you a command to run in the same game.");
+                case "/auth/ui/signin.css" -> asset(exchange, "signin.css", "text/css; charset=utf-8");
+                case "/auth/ui/copy.js" -> asset(exchange, "copy.js", "text/javascript; charset=utf-8");
+                case "/auth/ui/pixel.ttf" -> asset(exchange, "Silkscreen-Regular.ttf", "font/ttf");
+                case "/auth/ui/font-license.txt" -> asset(exchange, "Silkscreen-OFL.txt", "text/plain; charset=utf-8");
                 case "/auth/start" -> startBrowser(exchange, query.get("ticket"));
                 case "/auth/microsoft/callback" -> callback(exchange, query);
                 default -> page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
@@ -433,14 +437,17 @@ public final class MicrosoftSsoService implements AutoCloseable {
             BrowserProof proof = completeBrowser(query.get("state"), cookie, query.get("code"));
             exchange.getResponseHeaders().set("Set-Cookie", COOKIE + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
             String code = escape(proof.code);
-            sendPage(exchange, 200, "Return to Minecraft to finish signing in",
-                    "<p>Microsoft verified <strong>" + escape(proof.displayName) + "</strong>. "
-                    + "Continue only if <strong>" + escape(proof.gameLabel) + "</strong> is your Minecraft account.</p>"
-                    + "<ol><li>Switch back to the same Minecraft game. <strong>Stay connected.</strong></li>"
-                    + "<li>Open game chat and send this command:<p><code class=command>/verify " + code + "</code></p>"
-                    + "Using the sign-in menu instead? Enter just <code>" + code + "</code>.</li>"
-                    + "<li>If Minecraft asks you to create a server password, choose a new one there. Do not use your Microsoft password.</li></ol>"
-                    + "<p>Keep the code private. If you disconnected, rejoin and type <code>/verify</code> for a new link.</p>");
+            sendPage(exchange, 200, "Finish in Minecraft",
+                    "<p>Microsoft verified <strong>" + escape(proof.displayName) + "</strong>. Only continue if you are playing as <strong>"
+                    + escape(proof.gameLabel) + "</strong>.</p>"
+                    + "<section aria-labelledby=instruction><h2 id=instruction>Paste this into game chat</h2>"
+                    + "<code id=command tabindex=\"0\">/verify " + code + "</code>"
+                    + "<button type=button id=copy hidden>Copy command</button><span id=feedback role=status></span></section>"
+                    + "<p>Return to the <strong>same game</strong>, open chat, paste the command and press <strong>Send</strong> or <strong>Enter</strong>.</p>"
+                    + "<details><summary>Using the sign-in menu or need help?</summary><p>In the menu, enter just <code>" + code
+                    + "</code>. If Minecraft asks for a server password, choose a new one there, not your Microsoft password. "
+                    + "If you disconnected, rejoin and type <code>/verify</code> for a new link.</p></details>"
+                    + "<p class=private>Keep this code private. Never use a code someone sends you.</p><script defer src=\"/auth/ui/copy.js\"></script>");
         } catch (SsoException exception) {
             page(exchange, 400, "Sign-in not completed", exception.getMessage());
         }
@@ -534,13 +541,27 @@ public final class MicrosoftSsoService implements AutoCloseable {
         return found;
     }
 
+    private static void asset(HttpExchange exchange, String resource, String type) throws IOException {
+        try (var input = MicrosoftSsoService.class.getResourceAsStream("/auth-ui/" + resource)) {
+            if (input == null) {
+                page(exchange, 404, "Page not found", "Return to the sign-in page.");
+                return;
+            }
+            securityHeaders(exchange);
+            exchange.getResponseHeaders().set("Content-Type", type);
+            byte[] content = input.readAllBytes();
+            exchange.sendResponseHeaders(200, content.length);
+            exchange.getResponseBody().write(content);
+        }
+    }
+
     private static void securityHeaders(HttpExchange exchange) {
         var headers = exchange.getResponseHeaders();
         headers.set("Cache-Control", "no-store, max-age=0");
         headers.set("Pragma", "no-cache");
         headers.set("Referrer-Policy", "no-referrer");
         headers.set("X-Content-Type-Options", "nosniff");
-        headers.set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
+        headers.set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
         headers.set("Content-Type", "text/html; charset=utf-8");
     }
 
@@ -551,8 +572,8 @@ public final class MicrosoftSsoService implements AutoCloseable {
     private static void sendPage(HttpExchange exchange, int status, String title, String bodyHtml) throws IOException {
         securityHeaders(exchange);
         String html = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<title>" + escape(title) + "</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:5vh auto;padding:1rem;color:#172b43;background:#faf9f5}h1{line-height:1.2}ol{padding-left:1.5em}li{margin:1em 0}.command{display:inline-block;padding:.5em .7em;background:#172b43;color:white;font-size:clamp(1rem,4vw,1.5rem);user-select:all}</style>"
-                + "<main><p>THE HILL SCHOOL · 175</p><h1>" + escape(title) + "</h1>" + bodyHtml + "</main></html>";
+                + "<title>" + escape(title) + "</title><link rel=stylesheet href=\"/auth/ui/signin.css\">"
+                + "<main><p class=brand>The Hill School · 175</p><h1>" + escape(title) + "</h1>" + bodyHtml + "</main></html>";
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
