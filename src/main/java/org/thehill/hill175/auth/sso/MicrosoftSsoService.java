@@ -369,7 +369,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
             }
             Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
             switch (exchange.getRequestURI().getPath()) {
-                case "/" -> page(exchange, 200, "Hill 175 school sign-in", "Join the Hill 175 Minecraft server and use /verify to receive your personal sign-in link.");
+                case "/" -> page(exchange, 200, "Start in Minecraft", "Join the Hill 175 server and type /verify in game chat. Open the newest link and stay connected. After Microsoft sign-in, this page will give you a command to run in the same game.");
                 case "/auth/start" -> startBrowser(exchange, query.get("ticket"));
                 case "/auth/microsoft/callback" -> callback(exchange, query);
                 default -> page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
@@ -422,10 +422,15 @@ public final class MicrosoftSsoService implements AutoCloseable {
             String cookie = cookie(exchange);
             BrowserProof proof = completeBrowser(query.get("state"), cookie, query.get("code"));
             exchange.getResponseHeaders().set("Set-Cookie", COOKIE + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
-            page(exchange, 200, "Confirm your Hill 175 sign-in", "Signed in as " + proof.displayName + ". Game account: "
-                    + proof.gameLabel + ". Only continue if this is your own Minecraft connection. Return to that game to enter the code "
-                    + "in the sign-in menu, or type /verify " + proof.code + ". Follow the instructions in Minecraft to finish. "
-                    + "Do not share this code. Set or enter your Hill 175 game password only inside the game.");
+            String code = escape(proof.code);
+            sendPage(exchange, 200, "Return to Minecraft to finish signing in",
+                    "<p>Microsoft verified <strong>" + escape(proof.displayName) + "</strong>. "
+                    + "Continue only if <strong>" + escape(proof.gameLabel) + "</strong> is your Minecraft account.</p>"
+                    + "<ol><li>Switch back to the same Minecraft game. <strong>Stay connected.</strong></li>"
+                    + "<li>Open game chat and send this command:<p><code class=command>/verify " + code + "</code></p>"
+                    + "Using the sign-in menu instead? Enter just <code>" + code + "</code>.</li>"
+                    + "<li>If Minecraft asks you to create a server password, choose a new one there. Do not use your Microsoft password.</li></ol>"
+                    + "<p>Keep the code private. If you disconnected, rejoin and type <code>/verify</code> for a new link.</p>");
         } catch (SsoException exception) {
             page(exchange, 400, "Sign-in not completed", exception.getMessage());
         }
@@ -475,7 +480,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
 
     private void ensureOpen() { if (closed) throw new SsoException("School sign-in is unavailable. Contact event staff."); }
-    private static SsoException unavailable() { return new SsoException("This sign-in request is invalid, already used or expired. Use /verify in the game for a new link."); }
+    private static SsoException unavailable() { return new SsoException("This request is no longer usable. Return to Minecraft and rejoin if you disconnected. Type /verify in game chat, open only the newest link, and stay in that game until you enter the browser code."); }
     private String token() { byte[] bytes = new byte[32]; random.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
     private String confirmationCode() {
         String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -530,10 +535,14 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
 
     private static void page(HttpExchange exchange, int status, String title, String message) throws IOException {
+        sendPage(exchange, status, title, "<p>" + escape(message) + "</p>");
+    }
+
+    private static void sendPage(HttpExchange exchange, int status, String title, String bodyHtml) throws IOException {
         securityHeaders(exchange);
         String html = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<title>" + escape(title) + "</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:12vh auto;padding:1.5rem;color:#172b43;background:#faf9f5}h1{line-height:1.2}</style>"
-                + "<main><p>THE HILL SCHOOL · 175</p><h1>" + escape(title) + "</h1><p>" + escape(message) + "</p></main></html>";
+                + "<title>" + escape(title) + "</title><style>body{font:18px/1.6 system-ui,sans-serif;max-width:42rem;margin:5vh auto;padding:1rem;color:#172b43;background:#faf9f5}h1{line-height:1.2}ol{padding-left:1.5em}li{margin:1em 0}.command{display:inline-block;padding:.5em .7em;background:#172b43;color:white;font-size:clamp(1rem,4vw,1.5rem);user-select:all}</style>"
+                + "<main><p>THE HILL SCHOOL · 175</p><h1>" + escape(title) + "</h1>" + bodyHtml + "</main></html>";
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
