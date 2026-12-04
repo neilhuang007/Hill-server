@@ -76,6 +76,7 @@ final class BuildJournal {
     void initialize() throws IOException {
         requireSafeRoot();
         Files.createDirectories(root);
+        PacketReplayFiles.protect(root.getParent(), true);
         try (var dirs = Files.list(root)) {
             for (Path dir : (Iterable<Path>) dirs::iterator) {
                 UUID profile = uuid(dir.getFileName().toString());
@@ -446,7 +447,9 @@ final class BuildJournal {
 
     private static Header readHeader(DataInputStream input) throws IOException {
         if (input.readInt() != MAGIC) throw new IOException("Unsupported build replay format");
-        return new Header(input.readUTF(), input.readUTF());
+        String name = input.readUTF();
+        if (!ReplayIdentity.validLabel(name)) throw new IOException("Invalid build replay profile label");
+        return new Header(name, input.readUTF());
     }
 
     private static void writeFully(FileChannel channel, ByteBuffer bytes) throws IOException {

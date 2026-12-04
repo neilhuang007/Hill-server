@@ -32,6 +32,7 @@ import org.thehill.hill175.ui.CampusMapPack;
 import org.thehill.hill175.ui.CampusWorkshop;
 import org.thehill.hill175.undo.CampusUndoService;
 import org.thehill.hill175.world.OfficialCampusMapRenderer;
+import org.thehill.hill175.download.PersonalCampusSnapshot;
 import org.thehill.hill175.download.StudentMapDownloadService;
 import org.thehill.hill175.replay.BuildRecorder;
 import org.thehill.hill175.replay.BuildReplayViewer;
@@ -119,7 +120,7 @@ public final class Hill175Plugin extends JavaPlugin {
         );
         try {
             access = new AccessControl(this, getDataFolder().toPath().resolve("moderation.json"),
-                    competition::isAuthenticated, schoolIdentity != null);
+                    competition::isAuthenticated, competition::admitAdministrator, schoolIdentity == null ? null : schoolIdentity::nameLookup);
         } catch (IOException exception) {
             throw new UncheckedIOException("Cannot start staff roles and moderation safely.", exception);
         }
@@ -164,20 +165,31 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         menus = new MenuModule(competition, worlds);
         actions = new org.thehill.hill175.ui.PlayerActions(this, competition, menus, blueprint, access);
+        var adminCommand = Objects.requireNonNull(getCommand("admin"));
+        adminCommand.setExecutor((sender, command, label, args) -> {
+            if (!(sender instanceof Player player)) sender.sendMessage("Use /admin in game.");
+            else if (args.length == 0) actions.admin(player);
+            else if (args.length == 1) access.adminPassword(player, args[0]);
+            else sender.sendMessage("Use /admin <password>.");
+            return true;
+        });
+        adminCommand.setTabCompleter((sender, command, label, args) -> java.util.List.of());
         var hillMenu = Objects.requireNonNull(getCommand("hillmenu"));
         hillMenu.setExecutor((sender, command, label, args) -> {
             if (sender instanceof Player player) {
-                if (args.length == 1 && args[0].equals("sync") && blueprint != null && competition.isAuthenticated(player)) actions.sync(player);
+                if (args.length == 1 && args[0].equalsIgnoreCase("sync") && blueprint != null && competition.isAuthenticated(player)) actions.sync(player);
                 else actions.open(player);
             }
             return true;
         });
-        hillMenu.setTabCompleter((sender, command, alias, args) -> List.of());
+        hillMenu.setTabCompleter((sender, command, alias, args) -> sender instanceof Player player
+                && blueprint != null && competition.isAuthenticated(player) && args.length == 1
+                && "sync".regionMatches(true, 0, args[0], 0, args[0].length()) ? List.of("sync") : List.of());
         getServer().getPluginManager().registerEvents(actions, this);
         if (parties != null) parties.playerMenus(actions);
         competition.hillMenu(actions::open);
         hubNpcs = new HubNpcModule(this, competition, menus, worlds);
-        if (parties != null) hubNpcs.campusGuides(player -> competition.home(player), actions::blueprint);
+        if (parties != null) hubNpcs.campusGuides(player -> competition.home(player), actions::visitBlueprint);
         ServerListener serverListener = new ServerListener(this, competition, menus, worlds);
         CommandModule commands = new CommandModule(competition, menus);
 
@@ -231,9 +243,10 @@ public final class Hill175Plugin extends JavaPlugin {
             return true;
         });
         try {
-            studentDownloads = StudentMapDownloadService.fromEnvironment(getDataFolder().toPath(),
-                    competition::isAuthenticated).orElse(null);
+            if (parties != null) studentDownloads = StudentMapDownloadService.fromEnvironment(getDataFolder().toPath(),
+                    competition::isAuthenticated, new PersonalCampusSnapshot(parties)).orElse(null);
             if (studentDownloads != null) {
+                studentDownloads.bedrockForms(new org.thehill.hill175.ui.BedrockForms(this));
                 studentDownloads.start();
                 downloadCommand.setExecutor(studentDownloads);
             }
@@ -242,9 +255,10 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         var replayCommand = Objects.requireNonNull(getCommand("hillreplay"));
         if (getConfig().getBoolean("incident-replay.enabled", true)) {
-            incidentReplay = new IncidentReplayService(this, access::mayReviewReplays);
+            incidentReplay = new IncidentReplayService(this, competition, access);
             incidentReplay.register(replayCommand);
         } else {
+            replayCommand.setTabCompleter((sender, command, alias, arguments) -> List.of());
             replayCommand.setExecutor((sender, command, label, arguments) -> {
                 sender.sendMessage("Incident history is disabled.");
                 return true;
@@ -257,7 +271,7 @@ public final class Hill175Plugin extends JavaPlugin {
             }
             getConfig().set("packet-replay.enabled", Boolean.parseBoolean(packetReplayEnabled));
         }
-        packetReplay = new PacketReplayService(this, competition::isAuthenticated);
+        packetReplay = new PacketReplayService(this, competition);
         packetReplay.start();
         var staffCommand = Objects.requireNonNull(getCommand("hillstaff"));
         staffCommand.setExecutor(access);
@@ -286,11 +300,17 @@ public final class Hill175Plugin extends JavaPlugin {
                 player -> competition.isAuthenticated(player) && !competition.isCameraPreviewing(player));
         pluginManager.registerEvents(locations, this);
         locations.start();
+        var backupCommand = Objects.requireNonNull(getCommand("campusbackup"));
         if (campusBackups != null) {
-            var backupCommand = Objects.requireNonNull(getCommand("campusbackup"));
             var backupActions = campusBackups.commands();
             backupCommand.setExecutor(backupActions);
             backupCommand.setTabCompleter(backupActions);
+        } else {
+            backupCommand.setExecutor((sender, command, label, arguments) -> {
+                sender.sendMessage("Campus recovery is not enabled on this server.");
+                return true;
+            });
+            backupCommand.setTabCompleter((sender, command, alias, arguments) -> List.of());
         }
         initializeCampusWorkshop(pluginManager);
 
@@ -338,9 +358,10 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         CampusMapPack pack = null;
         if (java.nio.file.Files.isRegularFile(assets.resolve("campus-pack.zip"))) {
-            String publicUrl = System.getenv("HILL175_GALLERY_PUBLIC_URL");
+            String publicUrl = System.getenv("HILL175_CAMPUS_PACK_PUBLIC_URL");
+            if (publicUrl == null || publicUrl.isBlank()) publicUrl = System.getenv("HILL175_GALLERY_PUBLIC_URL");
             if (publicUrl == null || publicUrl.isBlank()) publicUrl = getConfig().getString("gallery.public-base-url", "http://localhost:8788");
-            try { pack = new CampusMapPack(assets, publicUrl); }
+            try { pack = new CampusMapPack(assets, publicUrl, getServer().getIp()); }
             catch (IOException | IllegalArgumentException exception) {
                 getLogger().log(java.util.logging.Level.WARNING, "Campus imagery is unavailable. Named selection remains active.", exception);
             }

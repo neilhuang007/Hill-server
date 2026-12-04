@@ -357,7 +357,6 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
     /** Ends any hotbar mode and returns the player to where they started. */
     void leave(Player p) { exit(p, true); }
 
-    @Override public void menu(Player p) { box(p); }
     @Override public void send(Player p) { box(p); }
     @Override public void conflicts(Player p) { fix(p); }
 

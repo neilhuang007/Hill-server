@@ -125,7 +125,6 @@ def main():
                 '--cpus', '4', '--network', 'bridge',
                 '-e', 'HILL175_GALLERY_PUBLIC_URL=https://builds.example.invalid',
                 '-e', 'HILL175_STUDENT_DOWNLOAD_URL=https://builds.example.invalid/student-map/',
-                '-e', 'HILL175_STUDENT_DOWNLOAD_EXPORT=/srv/approved-campus-export',
                 '-e', 'HILL175_PACKET_REPLAY_ENABLED=' + ('true' if replay_files else 'false'),
                 'eclipse-temurin:25-jdk', 'sleep', 'infinity', capture=True)
         try:
@@ -136,13 +135,12 @@ def main():
             (output / 'bootstrap.log').write_text(bootstrap_log, encoding='utf-8')
             stop_paper(args.docker, container)
             run_script(args.docker, container,
-                'mkdir -p /srv/world-templates/hill_people_template /srv/world-templates/hill_hub /srv/approved-campus-export; '
+                'mkdir -p /srv/world-templates/hill_people_template /srv/world-templates/hill_hub; '
                 'source_region=/srv/world/region; '
                 'if ! compgen -G "$source_region/r.*.mca" >/dev/null; then source_region=/srv/world/dimensions/minecraft/overworld/region; fi; '
                 'compgen -G "$source_region/r.*.mca" >/dev/null || { echo "No generated Overworld region files" >&2; exit 1; }; '
                 'cp -a "$source_region" /srv/world-templates/hill_people_template/; '
                 'cp -a /srv/world/level.dat "$source_region" /srv/world-templates/hill_hub/; '
-                'cp -a /srv/world/level.dat "$source_region" /srv/approved-campus-export/; '
                 'rm -rf /srv/logs; '
                 'printf "server-ip=127.0.0.1\\nserver-port=25579\\nlevel-name=world\\nview-distance=3\\nsimulation-distance=3\\nonline-mode=false\\nmax-players=2\\n" >/srv/server.properties')
             copy_file(args.docker, container, args.jar, '/srv/plugins/Hill175.jar')

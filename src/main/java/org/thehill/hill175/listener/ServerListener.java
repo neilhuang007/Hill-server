@@ -99,9 +99,9 @@ import java.util.function.BiPredicate;
 
 public final class ServerListener implements Listener {
     private static final String CAMERA_MARKER_TAG = "hill175_camera_marker";
-    private static final Set<String> AUTH_COMMANDS = Set.of("hillmenu", "login", "register", "verify", "rules", "help");
+    private static final Set<String> AUTH_COMMANDS = Set.of("hillmenu", "login", "register", "verify", "rules", "help", "admin");
     private static final Set<String> COMPETITION_COMMANDS = Set.of(
-            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "download", "hillreplay"
+            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "download", "hillreplay", "admin"
     );
     private static final Set<Material> TNT_IGNITERS = Set.of(Material.FLINT_AND_STEEL, Material.FIRE_CHARGE);
 

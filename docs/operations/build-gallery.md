@@ -1,9 +1,8 @@
 # Local build gallery
 
-The plugin serves the build gallery at `http://localhost:8788/gallery`. The root
-page is now the [campus website](campus-website.md). It binds only to
+The plugin serves the public [campus website](campus-website.md) at `http://127.0.0.1:8788/`. Entry previews are separate private links issued in-game to the entry team; `/gallery` is no longer a public directory. It binds only to
 IPv4 loopback (`127.0.0.1`); this work does not publish a website or configure DNS.
-The gallery and Microsoft sign-in use separate HTTP services.
+The managed installer enables the gallery only when `HILL175_GALLERY_PUBLIC_URL` is configured. Leave it unset on the school game server. Microsoft sign-in uses a separate HTTP service.
 
 ```yaml
 gallery:
@@ -70,27 +69,20 @@ and baselines in `assets/minecraft/font/include/default.json`. The resulting
 as `font/woff2` and remains outside Git. Source bitmap hashes and the client hash
 are recorded in `asset-source.json`. Labels remain ordinary accessible text.
 
-## Public entries and private previews
+## Private previews
 
 | Route | Content |
 | --- | --- |
-| `/gallery` | Submitted builds, filtered by Journey, Place or People |
-| `/entries/<entry-id>` | One submitted build and its saved camera views |
-| `/preview/<private-token>` | An unlisted entry preview, including drafts |
-| `/api/entries` | Anonymous submitted-entry metadata |
-| `/api/entries/<entry-id>` | Submitted-entry metadata |
+| `/gallery`, `/entries/<entry-id>`, `/api/entries`, `/api/entries/<entry-id>` | Unavailable, including for submitted entries |
+| `/preview/<private-token>` | Team-issued preview, for drafts or submitted entries |
 | `/api/preview/<private-token>` | Entry metadata authorized by its private token |
-| `/api/entries/<entry-id>/images/<1-3>` | A public submitted camera image |
-
-Draft image URLs also require the corresponding `?token=<private-token>` query.
+| `/api/entries/<entry-id>/images/<1-3>` | An image only with the entry's matching `?token=<private-token>` query |
 Anyone holding a private preview link can view that entry; treat it as a secret.
 The gallery does not disclose school names, participant/member identifiers, world
 names or camera coordinates. Entry titles and descriptions are authored content.
 Do not put personal information in them.
 
-Every entry and image request asks the publisher for current access. Unlocking,
-withdrawing or removing an entry revokes its public access, and removal also
-revokes its private preview. Responses forbid caching and referrers, so a private
+Every preview and image request asks the publisher for current access. Submitting an entry never makes it public, and removal revokes its private preview. Responses forbid caching and referrers, so a private
 token is not sent to another page as a referrer. The server accepts read-only
 GET/HEAD requests, serves fixed application resources and rejects encoded or
 traversing paths. It never exposes the gallery's storage directory directly.
@@ -100,14 +92,14 @@ materials and shapes. They do not capture players, entities, sign text, resource
 pack textures or client shaders. These limits are displayed beside entry images.
 The site does not create sample submissions when the gallery is empty.
 
-Visible gallery and entry pages check for updates every four seconds. Private
-previews fill in as camera images finish, index counts follow publication changes,
-and a withdrawn public detail becomes unavailable. Unchanged responses preserve
+Visible previews check for updates every four seconds and fill in as camera images finish. Unchanged responses preserve
 the image element, selected camera and keyboard focus. Changed images carry a
 SHA-256 revision query so a replacement in the same slot refreshes reliably.
 Polling pauses and pending requests abort when the tab hides or the route changes.
 
-## Local browser checks
+## Historical gallery checks
+
+The browser scripts below exercised the former public gallery and its fixtures. Use the campus website guide for the current public release; do not reopen the retired routes to run these scripts.
 
 The Java tests exercise private/public authorization, withdrawal, route and asset
 bounds, method restrictions and browser security headers. The browser smoke

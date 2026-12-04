@@ -3,6 +3,7 @@ package org.thehill.hill175.auth;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scoreboard.Scoreboard;
@@ -12,6 +13,7 @@ import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
 
 import java.time.Clock;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -26,10 +28,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Bukkit boundary. All player mutations and connection bookkeeping run on the server thread. */
 public final class SsoPlayerSessions implements AutoCloseable {
+    public static final int MAX_NEW_PASSWORD_LENGTH = 122;
+    public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN }
+
     private final JavaPlugin plugin;
+    private final Consumer<Player> openSetup;
     private final MicrosoftSsoService service;
     private final Function<Player, String> identityResolver;
     private final BiConsumer<Player, VerifiedSession> onAuthenticated;
@@ -43,20 +50,17 @@ public final class SsoPlayerSessions implements AutoCloseable {
     private volatile boolean closed;
 
     public SsoPlayerSessions(JavaPlugin plugin, MicrosoftSsoService service,
-                             BiConsumer<Player, VerifiedSession> onAuthenticated) {
+                             BiConsumer<Player, VerifiedSession> onAuthenticated, Consumer<Player> openSetup) {
         this(plugin, service, new GameIdentityResolver(plugin)::resolve, onAuthenticated,
                 new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(128),
-                        Thread.ofPlatform().daemon().name("hill175-confirm-", 0).factory()), Clock.systemUTC());
+                        Thread.ofPlatform().daemon().name("hill175-confirm-", 0).factory()), Clock.systemUTC(), openSetup);
     }
 
     SsoPlayerSessions(JavaPlugin plugin, MicrosoftSsoService service, Function<Player, String> identityResolver,
-                      BiConsumer<Player, VerifiedSession> onAuthenticated, ExecutorService confirmations) {
-        this(plugin, service, identityResolver, onAuthenticated, confirmations, Clock.systemUTC());
-    }
-
-    SsoPlayerSessions(JavaPlugin plugin, MicrosoftSsoService service, Function<Player, String> identityResolver,
-                      BiConsumer<Player, VerifiedSession> onAuthenticated, ExecutorService confirmations, Clock clock) {
+                      BiConsumer<Player, VerifiedSession> onAuthenticated, ExecutorService confirmations, Clock clock,
+                      Consumer<Player> openSetup) {
         this.plugin = plugin;
+        this.openSetup = openSetup;
         this.service = service;
         this.identityResolver = identityResolver;
         this.onAuthenticated = onAuthenticated;
@@ -74,7 +78,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         player.displayName(Component.text(player.getName()));
         player.playerListName(null);
         try {
-            connections.put(player.getUniqueId(), new Connection(UUID.randomUUID(), identityResolver.apply(player)));
+            String gameIdentity = identityResolver.apply(player);
+            connections.put(player.getUniqueId(), new Connection(gameIdentity, service.hasPassword(gameIdentity)));
             synchronizeViewer(player);
             updateSubject(player);
             return true;
@@ -118,20 +123,77 @@ public final class SsoPlayerSessions implements AutoCloseable {
         return service.nameLookup(participantKey);
     }
 
-    public void requestLink(Player player) {
+    private Connection currentConnection(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (connection != null && !connection.enrolled) {
+            try {
+                if (service.hasPassword(connection.gameIdentity)) {
+                    connection.enrolled = true;
+                    connection.proof = null;
+                    connection.awaitingCode = false;
+                    connection.resetPassword = false;
+                }
+            } catch (SsoException unavailable) {
+                // A storage failure never upgrades a connection to password sign-in.
+            }
+        }
+        return connection;
+    }
+
+    public Step step(Player player) {
+        Connection connection = currentConnection(player);
+        if (connection == null) return Step.VERIFY_SCHOOL;
+        if (connection.proof != null && connection.proof.expiresAt().isAfter(clock.instant())) return Step.CREATE_PASSWORD;
+        return connection.enrolled && !connection.awaitingCode ? Step.LOGIN : Step.VERIFY_SCHOOL;
+    }
+
+    public void openPasswordForm(Player player) {
+        Connection connection = currentConnection(player);
+        if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
+        if (connection.enrolled) {
+            service.cancel(connection.id);
+            connection.awaitingCode = false;
+            connection.resetPassword = false;
+            connection.proof = null;
+        }
+        openSetup.accept(player);
+    }
+
+    public boolean isLinkOnlyPreview() { return Boolean.getBoolean("hill175.preview.linkOnly"); }
+
+    public void admitAdministrator(Player player, VerifiedSession administrator) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (closed || connection == null || session(player).isPresent()) return;
+        service.requireGameAdmission(connection.gameIdentity);
+        admit(player, connection, administrator);
+    }
+
+    public void requestLink(Player player, boolean resetPassword) {
         if (session(player).isPresent()) {
             player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
             return;
         }
-        Connection connection = connections.get(player.getUniqueId());
+        Connection connection = currentConnection(player);
         if (connection == null || connection.confirming || closed) {
             return;
         }
         try {
+            if (isLinkOnlyPreview()) {
+                String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
+                player.sendMessage(Component.text("Link preview: ", NamedTextColor.GOLD)
+                        .append(Component.text("[Open Microsoft sign-in]", NamedTextColor.AQUA)
+                                .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+                return;
+            }
             String url = service.begin(connection.id, connection.gameIdentity, player.getName());
-            player.sendMessage(Component.text("Sign in with your Hill Microsoft account: ", NamedTextColor.GOLD)
+            connection.awaitingCode = true;
+            connection.resetPassword |= resetPassword && connection.enrolled;
+            connection.proof = null;
+            player.sendMessage(Component.text(connection.resetPassword ? "Verify your Hill account to reset your server password: " : "Sign in with your Hill Microsoft account: ", NamedTextColor.GOLD)
                     .append(Component.text(url, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));
-            player.sendMessage(Component.text("After signing in, open the Sign In Menu and choose Enter Browser Code.", NamedTextColor.WHITE));
+            player.sendMessage(Component.text("[Enter Browser Code]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu"))
+                    .append(Component.text(" or type /verify <code> in Minecraft.", NamedTextColor.WHITE)));
+            if (connection.enrolled) player.sendMessage(Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
             player.sendMessage(Component.text("Your school name will be visible to other verified participants. Never enter a code supplied by someone else.", NamedTextColor.GRAY));
         } catch (SsoException exception) {
             player.sendMessage(Component.text(exception.getMessage(), NamedTextColor.RED));
@@ -139,28 +201,95 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     public void confirm(Player player, String code) {
-        Connection connection = connections.get(player.getUniqueId());
+        Connection connection = currentConnection(player);
         if (connection == null || connection.confirming || closed || session(player).isPresent()) {
             return;
         }
+        submit(player, connection, () -> service.confirm(connection.id, code), verified -> {
+            if (!connection.enrolled || connection.resetPassword) {
+                connection.proof = verified;
+                player.sendMessage(Component.text("Hill account verified. Choose a server password to finish signing in. Next time, that’s all you’ll need.", NamedTextColor.GREEN));
+                player.sendMessage(Component.text("If you close the form, reopen it with /hillmenu. Never use your Microsoft password.", NamedTextColor.GRAY));
+                openSetup.accept(player);
+            } else {
+                admit(player, connection, verified);
+            }
+        });
+    }
+
+    public void register(Player player, String password, String repeat) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
+        if (step(player) != Step.CREATE_PASSWORD) {
+            player.sendMessage(Component.text(connection.enrolled ? "This account already has a password. Use /login or /verify reset." : "Verify your Hill account with /verify before setting a server password.", NamedTextColor.YELLOW));
+            return;
+        }
+        int minimum = Math.max(8, plugin.getConfig().getInt("authentication.password-min-length", 8));
+        if (password == null || password.length() < minimum || password.length() > MAX_NEW_PASSWORD_LENGTH || password.codePoints().anyMatch(character ->
+                Character.isWhitespace(character) || Character.isSpaceChar(character) || Character.isISOControl(character) || character == '§')) {
+            player.sendMessage(Component.text("Choose a server password of " + minimum + "–" + MAX_NEW_PASSWORD_LENGTH + " characters with no spaces, control characters or §. Use /hillmenu to try again.", NamedTextColor.RED));
+            return;
+        }
+        if (!password.equals(repeat)) {
+            player.sendMessage(Component.text("The passwords didn’t match. Open /hillmenu and enter the same new password twice.", NamedTextColor.RED));
+            return;
+        }
+        VerifiedSession proof = connection.proof;
+        boolean replace = connection.resetPassword;
+        submit(player, connection, () -> withPassword(password, secret -> service.savePassword(connection.gameIdentity, proof, secret, replace)), verified -> {
+            connection.enrolled = true;
+            admit(player, connection, verified);
+        });
+    }
+
+    public void login(Player player, String password) {
+        Connection connection = currentConnection(player);
+        if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
+        if (!connection.enrolled) {
+            player.sendMessage(Component.text(step(player) == Step.CREATE_PASSWORD ? "Open /hillmenu to set your server password first." : "First, verify your Hill account with /verify.", NamedTextColor.YELLOW));
+            return;
+        }
+        if (password == null || password.isEmpty() || password.length() > 128) {
+            player.sendMessage(Component.text("Enter your server password using /hillmenu or /login <password>.", NamedTextColor.RED));
+            return;
+        }
+        submit(player, connection, () -> withPassword(password, secret -> service.login(connection.gameIdentity, secret)), verified -> admit(player, connection, verified));
+    }
+
+    private static VerifiedSession withPassword(String password, Function<char[], VerifiedSession> action) {
+        char[] secret = password.toCharArray();
+        try { return action.apply(secret); }
+        finally { Arrays.fill(secret, '\0'); }
+    }
+
+    private void submit(Player player, Connection connection, Supplier<VerifiedSession> operation, Consumer<VerifiedSession> success) {
         connection.confirming = true;
         try {
             confirmations.execute(() -> {
                 VerifiedSession result = null;
                 String failure = null;
                 try {
-                    result = service.confirm(connection.id, code);
+                    result = operation.get();
                 } catch (SsoException exception) {
                     failure = exception.getMessage();
                 } catch (RuntimeException exception) {
-                    failure = "Verification could not be saved. Request a new link or contact Hill IT.";
+                    failure = "Sign-in is unavailable. Please contact Hill IT.";
                     plugin.getLogger().warning("A school verification could not be completed safely.");
                 }
                 VerifiedSession verified = result;
                 String error = failure;
                 if (!closed) {
                     try {
-                        plugin.getServer().getScheduler().runTask(plugin, () -> complete(player, connection, verified, error));
+                        plugin.getServer().getScheduler().runTask(plugin, () -> {
+                            if (closed || !player.isOnline() || connections.get(player.getUniqueId()) != connection
+                                    || sessions.containsKey(player.getUniqueId())) return;
+                            connection.confirming = false;
+                            if (error != null || verified == null || !verified.expiresAt().isAfter(clock.instant())) {
+                                player.sendMessage(Component.text(error == null ? "Sign-in expired. Reopen /hillmenu to try again." : error, NamedTextColor.RED));
+                                return;
+                            }
+                            success.accept(verified);
+                        });
                     } catch (RuntimeException ignored) {
                         // Server/plugin shutdown invalidates the connection; never grant off-thread.
                     }
@@ -172,18 +301,14 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
     }
 
-    private void complete(Player player, Connection connection, VerifiedSession verified, String error) {
-        if (closed || !player.isOnline() || connections.get(player.getUniqueId()) != connection) {
-            return;
-        }
-        connection.confirming = false;
-        if (error != null || verified == null || !verified.expiresAt().isAfter(clock.instant())) {
-            player.sendMessage(Component.text(error == null ? "Verification expired. Use /verify for a new link." : error, NamedTextColor.RED));
-            return;
-        }
+    private void admit(Player player, Connection connection, VerifiedSession verified) {
+        service.cancel(connection.id);
+        connection.proof = null;
+        connection.awaitingCode = false;
+        connection.resetPassword = false;
         UUID existing = activeParticipants.get(verified.participantKey());
         if (existing != null && !existing.equals(player.getUniqueId())) {
-            player.sendMessage(Component.text("This Hill account is already playing on another connection. Disconnect it, then use /verify again.", NamedTextColor.RED));
+            player.sendMessage(Component.text("This Hill account is already playing on another connection. Disconnect it, then sign in here.", NamedTextColor.RED));
             return;
         }
         activeParticipants.put(verified.participantKey(), player.getUniqueId());
@@ -282,13 +407,17 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     private static final class Connection {
-        private final UUID id;
+        private final UUID id = UUID.randomUUID();
         private final String gameIdentity;
+        private boolean enrolled;
+        private boolean awaitingCode;
+        private boolean resetPassword;
         private boolean confirming;
+        private VerifiedSession proof;
 
-        private Connection(UUID id, String gameIdentity) {
-            this.id = id;
+        private Connection(String gameIdentity, boolean enrolled) {
             this.gameIdentity = gameIdentity;
+            this.enrolled = enrolled;
         }
     }
 

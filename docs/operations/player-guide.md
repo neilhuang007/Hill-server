@@ -1,5 +1,17 @@
 # Player workflow
 
+## School sign-in
+
+The first time you join with a Minecraft account, open the link in chat and sign in to your Hill Microsoft account **in the browser**. Check the Minecraft name shown there, then enter the code from your own browser back in Minecraft. A form opens: choose a new **server password**, different from your Microsoft password, and enter it twice.
+
+Next time that Minecraft account joins, just enter the server password. Close the form by mistake? Reopen it with `/hillmenu`. Forgot your password? Type `/verify reset` in the sign-in lobby. If you use another Minecraft account, verify it once with the same Hill account to reach **the same campus**. Each Minecraft account has its own server password; other signed-in players see your school directory name.
+
+## Save your own campus
+
+Type `/download` after signing in. Read the personal-use terms and select **Accept** or **Decline** in chat (Bedrock also offers a form). Accepting prepares your own edited campus, even if you are visiting a friend. The private link lasts 15 minutes. Extract the `world` folder into Java Edition 26.2's `saves` folder. The Java ZIP is not a Bedrock world import. Keep the file and link private.
+
+## Using the Hill Menu
+
 Your campus hotbar starts with four tools: the **Undo** clock (slot 6), the **Hill
 Menu** compass (slot 7), the **Send My Build** emerald (slot 8) and the campus **map**
 (slot 9). You can move them between your hotbar, inventory and offhand. These tools
@@ -77,21 +89,18 @@ including blocks with saved data such as signs and chests. Only the campus owner
 can use these commands, and only in their own campus. To share a build, use
 **Send My Build** as usual. WorldEdit must be installed on the server.
 
-## School sign-in
+## Entering your campus
 
-Join from a supported Java or Bedrock client. Open the link supplied in the lobby,
-sign into your Hill Microsoft account, then choose **Enter Browser Code** and enter the
-code shown in that browser. Never enter a code someone else sends you. Choose **Get Sign In Link** to request a fresh link. Your school name is shown to other verified
-participants. Every connection requires verification; after at most 30 minutes,
-reconnect and sign in again.
+Each sign-in lasts up to 30 minutes. When it expires, reconnect and enter your server password.
 
 Authenticate your Java and Bedrock accounts using the same Hill account to share
 your personal campus, guest invitations and legacy competition ownership. Only one linked account may play at a time. Bedrock requires operators to
 install Geyser/Floodgate; see the [IT guide](microsoft-sso-setup.md).
 
 After sign-in every player arrives in the hub. Two guides stand there: **My Campus**
-takes you to your own campus with its building tools, and **Blueprint** opens the
-shared server blueprint. `/hub` returns to the hub at any time.
+takes you to your own campus with its building tools. Choose **Blueprint** or type
+`/blueprint visit` to explore the shared blueprint without creating a personal campus.
+The visit is read-only. `/hub` returns you to the hub.
 
 ## Development demo
 
@@ -143,7 +152,10 @@ blocked to preserve permanent ownership.
 
 | Command | Purpose |
 | --- | --- |
-| `/verify`, `/verify <code>` | Request a school sign-in link or complete verification |
+| `/verify`, `/verify <code>` | Request a school sign-in link or confirm the code from your own browser |
+| `/register <password> <repeatPassword>` | Set a server password after verifying your Hill account |
+| `/login [password]` | Open the password form, or sign in with the server password for this Minecraft account. Prefer the form on shared devices: a client can save typed commands in its history. |
+| `/verify reset` | Verify your Hill account again to replace a forgotten server password |
 | `/hill175`, `/competition` | Open competition menus |
 | `/hub` | Return to exhibition hub |
 | `/rules` | Read rules |

@@ -65,14 +65,17 @@ On Linux/macOS: `bash ./gradlew clean test jar`. Output:
 Java, Chunky) are listed with their checksums in `server-assets/server-binaries.env`.
 Maps are supplied separately from GitHub.
 
-For school sign-in, copy [.env.example](.env.example) to the protected server
-environment file, configure the Entra application and HTTPS proxy, then install
-with `--microsoft`. A student opens the in-game link, signs into their Hill account,
-and enters the browser code in the game menu. The same school account links their
-Java and Bedrock identities. The [IT guide](docs/operations/microsoft-sso-setup.md)
-includes the exact configuration, rollout checks and recovery limits.
+For first enrollment, a student proves their Hill account through the browser code,
+then sets a unique server password for their authenticated Java UUID or Floodgate
+XUID in the native setup form or `/register <password> <repeatPassword>`. Later
+connections can use the native password form or `/login <password>` for a 30-minute
+lease without SSO. Optional `/verify` performs fresh school admission; password
+login does not recheck Hill membership or grant elevated Microsoft roles. See the
+[IT guide](docs/operations/microsoft-sso-setup.md) for configuration and recovery.
 
 ## Maps
+
+The public website is a [view-only campus tour](docs/operations/campus-website.md). School joining instructions belong in Veracross. Signed-in owners can use `/download` to accept the [personal-use terms and get their edited campus](docs/operations/student-map-downloads.md); the website does not distribute a shared world ZIP.
 
 The server reads every map from a designated folder under
 `world-templates/` in the server folder: `hill_people_template/` (campus),

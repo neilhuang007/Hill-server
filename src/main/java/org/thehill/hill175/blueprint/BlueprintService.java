@@ -87,7 +87,6 @@ public final class BlueprintService implements AutoCloseable {
 
     /** Player screens live in the UI package; commands and notices open them through this hook. */
     public interface PlayerScreens {
-        void menu(Player player);
         void send(Player player);
         void conflicts(Player player);
         void review(Player player);
@@ -313,8 +312,6 @@ public final class BlueprintService implements AutoCloseable {
     }
 
     // ---------------------------------------------------------------- player workflow
-
-    public void openMenu(Player player) { screens().menu(player); }
 
     public void visit(Player player) { requireAuthenticated(player); requireReady(); screens().visit(player); }
 
@@ -877,6 +874,15 @@ public final class BlueprintService implements AutoCloseable {
     /** The owner's campus world when the player is standing in it. */
     public Optional<World> campusWorld(Player player) {
         return ownBranch(player).map(branch -> Bukkit.getWorld(branch.world)).filter(world -> world.equals(player.getWorld()));
+    }
+
+    /** Only include updates already applied to this player's campus; completion never reads a packet. */
+    List<String> newsVersions(Player player, String prefix) {
+        if (!ready()) return List.of();
+        long syncedThrough = ownBranch(player).map(branch -> branch.syncedThrough).orElse(0L);
+        return java.util.stream.LongStream.iterate(syncedThrough, number -> number > 0, number -> number - 1)
+                .filter(approvals::containsKey).mapToObj(Long::toString)
+                .filter(number -> number.startsWith(prefix)).limit(25).toList();
     }
 
     public void visitChanges(Player player, Long requested) throws IOException {

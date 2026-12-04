@@ -1,10 +1,10 @@
 # Microsoft school verification and linked game accounts
 
 The source implements single-tenant Microsoft OIDC, browser/game confirmation,
-durable account linking and participant-based competition ownership. Configuration
-is entirely through environment variables; see the [Hill IT setup guide](../operations/microsoft-sso-setup.md).
-The existing demo remains in development mode. Real Hill tenant, Cloudflare and
-Java/Bedrock pilot acceptance are separate from automated source tests.
+durable identity linking and participant-based competition ownership, with native
+password admission for linked game identities. Configuration is entirely through
+environment variables; see the [Hill IT setup guide](../operations/microsoft-sso-setup.md).
+Do not infer real Hill tenant or pilot acceptance from implementation.
 
 ## Identity model
 
@@ -14,8 +14,9 @@ Java/Bedrock pilot acceptance are separate from automated source tests.
 | School eligibility | Exact configured Hill tenant and an explicitly configured player, staff, moderator or administrator app role |
 | Java account | UUID authenticated by an online-mode Paper server |
 | Bedrock account | XUID returned by the trusted Floodgate API |
-| Account link | One game identity belongs to one school participant; multiple game identities may link to that participant |
-| Display name | Plain, sanitized `name` from the validated Microsoft ID token |
+| Game identity | Authenticated Java UUID or trusted Floodgate XUID; never a mutable nickname |
+| Account link | First login binds the game identity to one school participant; multiple identities may link to that participant |
+| Display name | Plain, sanitized signed directory `name` from the validated Microsoft ID token; aliases share the canonical participant |
 | Competition ownership | Participant key, shared across all linked game identities |
 | Survival state | Game UUID; inventories are not merged between editions |
 
@@ -66,18 +67,28 @@ Microsoft endpoints are derived from the configured tenant, never browser input.
 The service exchanges the authorization code over bounded HTTPS requests and uses
 Nimbus OIDC for cryptographic ID-token verification. Application checks require
 RS256, Microsoft signing keys, the exact
-issuer and audience, current token lifetime, nonce, tenant, object ID, role and a
-usable school name. Tokens and client credentials are never sent to the Minecraft
+issuer and audience, current token lifetime, nonce, tenant, object ID, role, the
+signed optional `acct` claim with value `0` (member account), and a usable school
+name. Missing, unknown or guest (`acct=1`) values reject authentication even when
+a role is assigned. Tokens and client credentials are never sent to the Minecraft
 client or persisted in the identity store. The flow requests `openid profile`,
 without `offline_access` or a Graph directory permission.
 [Nimbus OIDC validation](https://connect2id.com/blog/how-to-validate-an-openid-connect-id-token).
 
 Challenges last five minutes, are bounded in memory, and allow at most five code
-attempts. Authorization lasts at most 30 minutes and never beyond token expiry.
-Every new game connection requires a fresh school exchange. Microsoft may reuse
-its own browser session under Hill's Conditional Access policy. Expired game
-sessions are disconnected and must reconnect. Role removal is recognized on the
-next exchange; there is no immediate Microsoft revocation feed.
+attempts. A first-time identity completes school proof, then remains locked until
+the player sets a unique server password in the native setup form or with
+`/register <password> <repeatPassword>`. Legacy links without a password must
+verify once before password setup. Thereafter a native one-password form or
+`/login <password>` admits that identity without SSO for a 30-minute lease.
+
+In the lobby, `/verify` starts a fresh school proof; on confirmation the player
+may set a replacement password. Optional `/verify` for an enrolled account also
+performs fresh SSO admission using its current Entra role. That role lasts no
+longer than 30 minutes or token expiry. Microsoft may reuse its own browser
+session under Hill's Conditional Access policy. Local grants and bans continue to
+apply. Password admission neither rechecks Hill membership nor grants elevated
+Microsoft roles; IT must locally ban an enrolled account to revoke its access.
 
 ## Implementation boundaries
 
@@ -90,15 +101,17 @@ next exchange; there is no immediate Microsoft revocation feed.
 - `CompetitionModule`: resolves the authenticated participant before membership,
   entry limits, invitations, edits and building permission checks. Commands and
   menus use this same participant key.
-- `auth.IdentityLinker` and password code: retained only for explicitly configured
-  development mode. Microsoft mode does not accept `/register` or password login.
+- First-login linking, registration and password login use the authenticated
+  Java UUID or Floodgate XUID, not a nickname. The protected v2 identity file
+  stores per-game salted PBKDF2 password verifiers. No additional service or
+  configuration is introduced.
 
 The earlier proposal used a separate identity service and SQL database. For this
 single-server deployment the implementation uses an embedded HTTP service on
 `127.0.0.1`, bounded worker pools, and one atomically replaced identity file. This
 keeps the deployment to one service and avoids an internal network grant protocol.
-The file is process-locked; participant and game-link changes persist together
-before admission. Competing claims cannot reassign a game identity. This storage
+The v2 identity file is process-locked; participant and game-link changes persist
+together before admission, and password verifiers use per-game salted PBKDF2. Competing claims cannot reassign a game identity. This storage
 design is for one Paper instance, not multiple writers or a server network.
 
 Existing competition entries keep their IDs and world paths. SSO entries store
@@ -134,9 +147,10 @@ run off it. Existing verified sessions expire under the same bounded lifetime
 during Microsoft outages.
 
 Public web access goes through a trusted HTTPS proxy to nginx, then over loopback.
-Restrict origin ingress to the trusted peers and reject unknown Host/SNI. Proxy
-client certificates are required by default and always for Cloudflare. An explicit
-CIDR allowlist without Cloudflare can opt out, while origin TLS stays required.
+Restrict origin ingress to the trusted proxy source IPs and reject unknown
+Host/SNI. The nginx allowlist defaults to Cloudflare ranges; configure explicit
+CIDRs for the school's actual proxy peers. Origin TLS still requires a server
+certificate and key; nginx does not verify inbound proxy client certificates.
 The proxy must preserve the canonical hostname, disable caching and avoid
 token-bearing query logs. The [IT guide](../operations/microsoft-sso-setup.md)
 provides environment and nginx setup details.

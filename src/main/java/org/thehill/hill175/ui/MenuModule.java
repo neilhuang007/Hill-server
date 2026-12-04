@@ -471,14 +471,10 @@ public final class MenuModule implements Listener {
     }
 
     public void showWebsite(Player player, Entry entry) {
-        if (!entry.isMember(competition.participantKey(player)) && !entry.submitted()) {
-            player.sendMessage(Component.text("Only this entry's team can open its draft preview.", NamedTextColor.RED));
-            return;
-        }
-        String link = competition.galleryLink(entry);
+        String link = competition.galleryLink(player, entry);
         player.closeInventory();
         if (link == null || link.isBlank()) {
-            player.sendMessage(Component.text("The website preview is not configured yet.", NamedTextColor.YELLOW));
+            player.sendMessage(Component.text("Only signed-in members of this entry's team can open its preview.", NamedTextColor.YELLOW));
             return;
         }
         player.sendMessage(Component.text("Open Website Preview", NamedTextColor.AQUA)

@@ -1,9 +1,9 @@
 [CmdletBinding()]
-param([ValidateSet('Start','Stop','Status')][string]$Action = 'Start', [int]$Port = 8788)
+param([ValidateSet('Start','Stop','Status')][string]$Action = 'Start', [int]$Port = 8788, [string]$Site = 'runtime/campus-site-v79')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
-$site = Join-Path $root 'runtime/campus-site'
-$state = Join-Path $site 'preview-process.json'
+if (-not [System.IO.Path]::IsPathRooted($Site)) { $Site = Join-Path $root $Site }
+$state = Join-Path $Site 'preview-process.json'
 $java = Join-Path $env:LOCALAPPDATA 'Hill175/jdk25/bin/java.exe'
 if (Test-Path -LiteralPath $state) {
     $saved = Get-Content -LiteralPath $state -Raw | ConvertFrom-Json
@@ -36,14 +36,14 @@ try {
     $classPath = (Join-Path $root 'build/classes/java/main') + ';' + (Join-Path $root 'build/resources/main')
     $launcher = Join-Path $root 'ops/CampusSitePreview.java'
     $process = Start-Process -FilePath $java -WindowStyle Hidden -WorkingDirectory $root `
-        -ArgumentList @('-cp', ('"' + $classPath + '"'), ('"' + $launcher + '"'), ('"' + $root + '"'), $Port) `
+        -ArgumentList @('-cp', ('"' + $classPath + '"'), ('"' + $launcher + '"'), ('"' + $root + '"'), $Port, ('"' + $Site + '"')) `
         -RedirectStandardOutput (Join-Path $site 'preview.log') -RedirectStandardError (Join-Path $site 'preview-errors.log') -PassThru
     $started = $process.StartTime.ToUniversalTime().ToString('o')
     for ($attempt = 0; $attempt -lt 40; $attempt++) {
         Start-Sleep -Milliseconds 250
         if ($process.HasExited) { throw "Preview did not start. Read $site/preview-errors.log" }
         try {
-            $response = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 1
+            $response = Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$Port/health" -TimeoutSec 1
             if ($response.StatusCode -eq 200) {
                 Start-Sleep -Milliseconds 500
                 if ($process.HasExited) { throw 'The website process exited while starting.' }

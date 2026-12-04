@@ -29,25 +29,53 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Function;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 /** Canonical account moderation shared by Java, Bedrock, school admission, chat and recovery. */
 public final class AccessControl implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
-    private record Session(String subject, ServerRole microsoft) { }
-    private static final Set<String> MUTED_COMMANDS = Set.of("hillmenu", "verify", "login", "register", "help", "rules",
+    public static final int MAX_REASON_LENGTH = 240;
+    private static final int MAX_SUGGESTIONS = 20;
+    private static final List<String> DURATIONS = List.of("10m", "2h", "7d", "permanent");
+
+    private record Session(String subject, ServerRole microsoft, Instant expiresAt, String gameName, String displayName) { }
+    private enum StaffAction {
+        HELP(ServerRole.PLAYER, ""), WHOAMI(ServerRole.PLAYER, ""), INFO(ServerRole.STAFF, "<target>"),
+        BAN(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNBAN(ServerRole.MODERATOR, "<target>"),
+        MUTE(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNMUTE(ServerRole.MODERATOR, "<target>"),
+        KICK(ServerRole.MODERATOR, "<target> <reason>"), ROLE(ServerRole.ADMINISTRATOR, "<target> <player|staff|moderator|administrator>");
+
+        private final ServerRole minimum;
+        private final String arguments;
+        StaffAction(ServerRole minimum, String arguments) { this.minimum = minimum; this.arguments = arguments; }
+        String verb() { return name().toLowerCase(Locale.ROOT); }
+        String usage() { return "/hillstaff " + verb() + (arguments.isEmpty() ? "" : " " + arguments); }
+        boolean hasTarget() { return !arguments.isEmpty(); }
+        boolean mutates() { return hasTarget() && this != INFO; }
+        boolean timed() { return this == BAN || this == MUTE; }
+        boolean validArity(int count) {
+            return timed() ? count >= 4 : this == KICK ? count >= 3 : this == ROLE ? count == 3 : count == (hasTarget() ? 2 : 1);
+        }
+    }
+    private static final Set<String> MUTED_COMMANDS = Set.of("admin", "hillmenu", "verify", "login", "register", "help", "rules",
             "campus", "campusbackup", "hill175", "h175", "competition", "hub", "lobby", "camera", "entry", "hillstaff",
             "download", "hillreplay", "party", "invite", "blueprint", "review");
     private final JavaPlugin plugin;
     private final AccessStore store;
     private final Predicate<Player> authenticated;
+    private final Consumer<Player> admitAdministrator;
     private final boolean microsoft;
+    private final Function<AccessStore.Profile, String> displayName;
     private final Clock clock;
     private final String unlockHash;
     private final Map<String, Attempts> unlockAttempts = new HashMap<>();
@@ -59,10 +87,15 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     private final Map<UUID, PermissionAttachment> permissions = new HashMap<>();
     private volatile boolean closing;
 
-    public AccessControl(JavaPlugin plugin, Path file, Predicate<Player> authenticated, boolean microsoft) throws IOException {
-        this(plugin, file, authenticated, microsoft, Clock.systemUTC(), configuredHash(plugin, file));
+    public AccessControl(JavaPlugin plugin, Path file, Predicate<Player> authenticated, Consumer<Player> admitAdministrator,
+                         Function<String, Optional<String>> schoolNames) throws IOException {
+        this(plugin, file, authenticated, admitAdministrator, schoolNames != null, Clock.systemUTC(), configuredHash(plugin, file),
+                schoolNames == null ? AccessStore.Profile::gameName : profile -> schoolNames.apply(profile.subject()).orElse(""));
     }
-    AccessControl(JavaPlugin plugin, Path file, Predicate<Player> authenticated, boolean microsoft, Clock clock, String unlockHash) throws IOException {
+    AccessControl(JavaPlugin plugin, Path file, Predicate<Player> authenticated, Consumer<Player> admitAdministrator, boolean microsoft, Clock clock, String unlockHash,
+                          Function<AccessStore.Profile, String> displayName) throws IOException {
+        this.admitAdministrator = admitAdministrator;
+        this.displayName = displayName;
         this.plugin = plugin; this.authenticated = authenticated; this.microsoft = microsoft; this.clock = clock;
         this.unlockHash = unlockHash;
         store = new AccessStore(file);
@@ -87,28 +120,44 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     /** Main thread admission, before gameplay unlocks. Writes are serialized away from the game thread. */
     public void authenticated(Player player, VerifiedSession identity) {
-        String subject = microsoft ? identity.participantKey() : gameSubject(player.getUniqueId());
+        boolean adminLogin = identity.origin() == VerifiedSession.Origin.ADMIN_PASSWORD;
+        String subject = adminLogin ? subject(player) : microsoft ? identity.participantKey() : gameSubject(player.getUniqueId());
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
-        sessions.put(player.getUniqueId(), new Session(subject, identity.role()));
-        applyPermissions(player);
         UUID id = player.getUniqueId();
         String gameName = player.getName();
-        submit(() -> store.remember(id, gameName, identity.displayName(), subject, identity.role()), () -> { });
+        sessions.put(id, new Session(subject, identity.viaPassword() ? ServerRole.PLAYER : identity.role(),
+                identity.expiresAt(), gameName, identity.displayName()));
+        applyPermissions(player);
+        if (adminLogin) {
+            submit(() -> store.recordAdministratorLogin(gameSubject(id), clock.instant()), () -> { });
+            return;
+        }
+        submit(() -> store.remember(id, gameName, identity.displayName(), subject, identity.viaPassword() ? null : identity.role()), () -> { });
     }
 
     private boolean active(AccessStore.Sanction sanction) { return sanction != null && sanction.active(clock.instant()); }
     private static String gameSubject(UUID id) { return "game:" + id; }
     private String subject(Player player) {
-        Session session = sessions.get(player.getUniqueId());
-        return session != null ? session.subject : store.profile(player.getUniqueId()).map(AccessStore.Profile::subject)
-                .orElse(gameSubject(player.getUniqueId()));
+        return subject(player.getUniqueId());
+    }
+    private String subject(UUID id) {
+        if (!microsoft) return gameSubject(id);
+        Session session = sessions.get(id);
+        return session != null ? session.subject : store.profile(id).map(AccessStore.Profile::subject).orElse(gameSubject(id));
     }
     private ServerRole role(Player player) {
         Session session = sessions.get(player.getUniqueId());
-        if (session == null || !authenticated.test(player)) return ServerRole.PLAYER;
-        ServerRole assigned = store.account(session.subject).assigned();
-        return assigned.ordinal() > session.microsoft.ordinal() ? assigned : session.microsoft;
+        return sessionActive(session) && authenticated.test(player) ? effectiveRole(session) : ServerRole.PLAYER;
+    }
+    private boolean sessionActive(Session session) {
+        return session != null && session.expiresAt.isAfter(clock.instant());
+    }
+    private ServerRole effectiveRole(Session session) {
+        return higher(store.account(session.subject).assigned(), session.microsoft);
+    }
+    private static ServerRole higher(ServerRole first, ServerRole second) {
+        return first.atLeast(second) ? first : second;
     }
     private AccessStore.Sanction ban(UUID id, String subject) {
         AccessStore.Sanction game = store.account(gameSubject(id)).ban();
@@ -143,8 +192,8 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent event) {
         try {
-            String subject = store.profile(event.getUniqueId()).map(AccessStore.Profile::subject).orElse(gameSubject(event.getUniqueId()));
-            var ban = ban(event.getUniqueId(), subject);
+            UUID id = event.getUniqueId();
+            var ban = ban(id, subject(id));
             if (active(ban)) event.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
                     Component.text("You are banned from this server. Reason: " + ban.reason()));
         } catch (RuntimeException unavailable) {
@@ -165,11 +214,12 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
-        if (event.getMessage().split("\\s+", 2)[0].equalsIgnoreCase("/admin")) {
-            String request = event.getMessage();
+        String[] words = event.getMessage().strip().split("\\s+", 2);
+        if (words.length == 2 && words[0].equalsIgnoreCase("/admin")) {
             event.setCancelled(true);
             event.setMessage("/admin");
-            unlock(event.getPlayer(), request);
+            String[] args = words[1].split("\\s+");
+            adminPassword(event.getPlayer(), args.length == 2 && args[0].equals("unlock") ? args[1] : words[1]);
             return;
         }
         String command = event.getMessage().split("\\s+", 2)[0].replaceFirst("^/", "").toLowerCase(Locale.ROOT);
@@ -182,38 +232,35 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         }
     }
 
-    private void unlock(Player player, String request) {
-        String[] args = request.strip().split("\\s+");
-        if (!authenticated.test(player) || !sessions.containsKey(player.getUniqueId()) || !allowed(player)) {
-            player.sendMessage("Unknown command."); return;
-        }
+    public void adminPassword(Player player, String password) {
+        if (closing || !player.isOnline() || !allowed(player)) return;
         Instant now = clock.instant();
         if (!globalUnlockReset.isAfter(now)) { globalUnlockFailures = 0; globalUnlockReset = now.plusSeconds(900); }
         String subject = subject(player);
         Attempts attempts = unlockAttempts.get(subject);
         if (globalUnlockFailures >= 20 || (attempts != null && attempts.until.isAfter(now) && attempts.failures >= 5)) {
-            player.sendMessage("Unknown command."); return;
+            player.sendMessage("Too many administrator password attempts. Try again later."); return;
         }
-        if (args.length != 3 || !args[1].equals("unlock") || !AdminUnlockKey.matches(args[2], unlockHash)) {
+        if (!AdminUnlockKey.matches(password, unlockHash)) {
             if (attempts == null || !attempts.until.isAfter(now)) attempts = new Attempts(now.plusSeconds(900));
             attempts.failures++; unlockAttempts.put(subject, attempts); globalUnlockFailures++;
             // Keep failed guesses bounded even during large sign-in events.
             unlockAttempts.entrySet().removeIf(entry -> !entry.getValue().until.isAfter(now));
-            player.sendMessage("Unknown command."); return;
+            player.sendMessage("Incorrect administrator password."); return;
         }
+        unlockAttempts.remove(subject);
         try {
-            UUID playerId = player.getUniqueId();
-            submit(() -> {
-                var ban = ban(playerId, subject);
-                if (active(ban)) throw new SecurityException("Unknown command.");
-                store.claimAdministrator(subject, unlockHash, clock.instant());
-            }, () -> {
-                if (player.isOnline() && authenticated.test(player) && subject(player).equals(subject)) {
-                    applyPermissions(player);
-                    player.sendMessage("Administrator role enabled.");
-                }
-            }, player);
-        } catch (SecurityException unavailable) { player.sendMessage("Unknown command."); }
+            UUID id = player.getUniqueId();
+            Session session = sessions.get(id);
+            if (!sessionActive(session) || !authenticated.test(player)) {
+                admitAdministrator.accept(player);
+                return;
+            }
+            submit(() -> store.recordAdministratorLogin(subject, now), () -> { });
+            sessions.put(id, new Session(subject, ServerRole.ADMINISTRATOR, session.expiresAt, session.gameName, session.displayName));
+            applyPermissions(player);
+            player.sendMessage("Administrator role enabled.");
+        } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); }
     }
     private static final class Attempts {
         private final Instant until;
@@ -230,68 +277,84 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         try {
-            requireSignedIn(sender);
-            if (args.length == 0) {
-                sender.sendMessage("Staff controls: /hillstaff whoami, info <target>, role <target> <player|staff|moderator|administrator>, "
-                        + "mute <target> <duration|permanent> <reason>, unmute <target>, ban <target> <duration|permanent> <reason>, unban <target>, kick <target> <reason>.");
-                return true;
+            ServerRole actorRole = senderRole(sender);
+            StaffAction action = args.length == 0 ? StaffAction.HELP : staffAction(args[0]);
+            if (!actorRole.atLeast(action.minimum)) {
+                throw new SecurityException("This control requires the " + action.minimum.label() + " role.");
             }
-            String action = args[0].toLowerCase(Locale.ROOT);
-            if (action.equals("whoami") && sender instanceof Player player) {
-                player.sendMessage("Your server role: " + role(player).label() + ".");
-                return true;
+            if (action.hasTarget()) args = nameArguments(action, args);
+            if (args.length > 0 && (!action.validArity(args.length) || (action.hasTarget() && args[1].isBlank()))) {
+                throw new IllegalArgumentException("Usage: " + usage(action, sender));
             }
-            if (!Set.of("info", "role", "ban", "unban", "mute", "unmute", "kick").contains(action)) {
-                throw new IllegalArgumentException("Unknown staff control. Use /hillstaff for commands.");
-            }
-            requireRole(sender, action.equals("info") ? ServerRole.STAFF : action.equals("role") ? ServerRole.ADMINISTRATOR : ServerRole.MODERATOR);
-            if (args.length < 2) throw new IllegalArgumentException("Specify a known game name, game UUID, or exact school account identifier.");
-            String target = resolve(args[1]);
-            if (action.equals("info")) {
-                var account = store.account(target);
-                sender.sendMessage("Account: " + target + ". Role: " + account.role().label() + ". Banned: " + active(account.ban()) + ". Muted: " + active(account.mute()) + ".");
-                store.profiles().forEach((id, profile) -> {
-                    if (profile.subject().equals(target)) sender.sendMessage(profile.gameName() + " (" + id + "): " + profile.displayName());
-                });
-                return true;
-            }
-            ServerRole assigned = action.equals("role") && args.length == 3 ? ServerRole.parse(args[2]) : null;
-            validateHierarchy(sender, target, assigned);
-            Instant until = Instant.MAX;
-            String value = "";
-            if (action.equals("role")) {
-                if (assigned == null) throw new IllegalArgumentException("Usage: /hillstaff role <target> <player|staff|moderator|administrator>");
-                value = assigned.name();
-            } else if (action.equals("ban") || action.equals("mute")) {
-                if (args.length < 4) throw new IllegalArgumentException("Usage: /hillstaff " + action + " <target> <10m|2h|7d|permanent> <reason>");
-                until = expires(args[2], clock.instant());
-                value = plainReason(args, 3);
-            } else if (action.equals("kick")) {
-                if (args.length < 3) throw new IllegalArgumentException("Usage: /hillstaff kick <target> <reason>");
-                value = plainReason(args, 2);
-            } else if (args.length != 2) throw new IllegalArgumentException("Usage: /hillstaff " + action + " <target>");
-            String actor = sender instanceof Player player ? subject(player) : "console";
-            String detail = value;
-            Instant expiration = until;
-            // The worker rechecks authority before persisting, so queued demotions cannot retain privileges.
-            ServerRole actorRole = sender instanceof Player player ? role(player) : ServerRole.ADMINISTRATOR;
-            submit(() -> {
-                if (sender instanceof Player) {
-                    ServerRole current = store.account(actor).role();
-                    if (current.ordinal() < actorRole.ordinal()) throw new SecurityException("Your role changed before this request was saved.");
-                    if (targetRole(target).ordinal() >= current.ordinal()) throw new SecurityException("You cannot manage a peer or a higher role.");
+            if (action == StaffAction.HELP) {
+                sender.sendMessage("Hill staff controls:");
+                for (StaffAction available : StaffAction.values()) {
+                    if (actorRole.atLeast(available.minimum)) sender.sendMessage("  " + usage(available, sender));
                 }
-                store.change(target, action, detail, actor, clock.instant(), expiration);
+                if (actorRole.atLeast(ServerRole.STAFF)) {
+                    sender.sendMessage(microsoft ? "Use a Minecraft username or full Hill name, even offline. Example: /hillstaff info Neil Huang"
+                            : "Use a known Minecraft username, even offline. Example: /hillstaff info AlexBuilder");
+                }
+                if (actorRole.atLeast(ServerRole.MODERATOR)) {
+                    sender.sendMessage("Durations use m, h, or d (up to 365 days), or permanent. Reasons must be plain text, up to " + MAX_REASON_LENGTH + " characters.");
+                    if (microsoft) sender.sendMessage("Linked usernames share one school account. If a Hill name matches two people, use ign:<Minecraft username>.");
+                }
+                return true;
+            }
+            if (action == StaffAction.WHOAMI) {
+                sender.sendMessage(sender instanceof ConsoleCommandSender ? "The server console has full staff authority."
+                        : "Your server role: " + actorRole.label() + ".");
+                return true;
+            }
+            String target = resolve(args[1], action);
+            if (action == StaffAction.INFO) {
+                showInfo(sender, target, args[1]);
+                return true;
+            }
+            ServerRole assigned = null;
+            if (action == StaffAction.ROLE) {
+                try { assigned = ServerRole.parse(args[2]); }
+                catch (IllegalArgumentException unknown) { throw new IllegalArgumentException("Usage: " + usage(action, sender)); }
+            }
+            UUID actorId = sender instanceof Player player ? player.getUniqueId() : null;
+            Session actorSession = actorId == null ? null : sessions.get(actorId);
+            if (actorId != null && !canManage(actorId, actorSession, actorRole, target, assigned)) {
+                throw new SecurityException("You can manage only lower roles. Use the server console to appoint or change administrators.");
+            }
+            String actor = actorSession == null ? "console" : actorSession.subject;
+            String verb = action.verb();
+            String detail = assigned != null ? assigned.name() : action.timed() ? plainReason(args, 3)
+                    : action == StaffAction.KICK ? plainReason(args, 2) : "";
+            Instant expiration = action.timed() ? expires(args[2], clock.instant()) : Instant.MAX;
+            ServerRole newRole = assigned;
+            String requestedTarget = args[1];
+            submit(() -> {
+                // Recheck both the target mapping and the issuing session before writing. An offline historical
+                // Microsoft role protects targets, but only the issuing session can confer Microsoft authority.
+                if (actorId != null && (sessions.get(actorId) != actorSession || !sessionActive(actorSession)
+                        || active(ban(actorId, actor)) || !effectiveRole(actorSession).atLeast(actorRole))) {
+                    throw new SecurityException("Your role or sign-in changed before this request was saved.");
+                }
+                try {
+                    if (!resolve(requestedTarget, action).equals(target)) throw new IllegalArgumentException();
+                } catch (IllegalArgumentException changed) {
+                    throw new SecurityException("The target changed before this request was saved. Check /hillstaff info and try again.");
+                }
+                if (actorId != null && !canManage(actorId, actorSession, actorRole, target, newRole)) {
+                    throw new SecurityException("You cannot manage a peer or a higher role.");
+                }
+                store.change(target, verb, detail, actor, clock.instant(), expiration);
             }, () -> {
                 for (Player player : plugin.getServer().getOnlinePlayers()) {
                     if (!subject(player).equals(target) && !gameSubject(player.getUniqueId()).equals(target)) continue;
-                    if (action.equals("ban") || action.equals("kick")) player.kick(Component.text((action.equals("ban") ? "Banned: " : "Removed: ") + detail));
-                    else {
-                        if (action.equals("role")) applyPermissions(player);
-                        player.sendMessage(Component.text("Staff updated your account: " + action + "."));
+                    if (action == StaffAction.BAN || action == StaffAction.KICK) {
+                        player.kick(Component.text((action == StaffAction.BAN ? "Banned: " : "Removed: ") + detail));
+                    } else {
+                        if (action == StaffAction.ROLE) applyPermissions(player);
+                        player.sendMessage(Component.text("Staff updated your account: " + verb + "."));
                     }
                 }
-                sender.sendMessage("Saved " + action + " for " + target + ".");
+                sender.sendMessage("Saved " + verb + " for " + requestedTarget + ".");
             }, sender);
         } catch (IllegalArgumentException | SecurityException exception) {
             sender.sendMessage(exception.getMessage() == null ? "Invalid staff command." : exception.getMessage());
@@ -299,49 +362,175 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         return true;
     }
 
-    private void requireSignedIn(CommandSender sender) {
-        if (sender instanceof ConsoleCommandSender) return;
-        if (!(sender instanceof Player player) || !authenticated.test(player) || !sessions.containsKey(player.getUniqueId())) {
-            throw new SecurityException("Sign in before using staff controls.");
+    private ServerRole senderRole(CommandSender sender) {
+        if (sender instanceof ConsoleCommandSender) return ServerRole.ADMINISTRATOR;
+        if (sender instanceof Player player) {
+            Session session = sessions.get(player.getUniqueId());
+            if (sessionActive(session) && authenticated.test(player)) return effectiveRole(session);
         }
+        throw new SecurityException("Sign in before using staff controls.");
     }
-    private void requireRole(CommandSender sender, ServerRole minimum) {
-        if (!(sender instanceof ConsoleCommandSender) && (!(sender instanceof Player player) || !role(player).atLeast(minimum))) {
-            throw new SecurityException("This control requires the " + minimum.label() + " role.");
-        }
+    private static StaffAction staffAction(String verb) {
+        try { return StaffAction.valueOf(verb.toUpperCase(Locale.ROOT)); }
+        catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Unknown staff control. Use /hillstaff help for commands."); }
     }
-    private void validateHierarchy(CommandSender sender, String target, ServerRole assigned) {
-        if (sender instanceof ConsoleCommandSender) return;
-        Player player = (Player) sender;
-        ServerRole ownRole = role(player);
-        if (subject(player).equals(target) || gameSubject(player.getUniqueId()).equals(target)
-                || targetRole(target).ordinal() >= ownRole.ordinal()
-                || (assigned != null && assigned.ordinal() >= ownRole.ordinal())) {
-            throw new SecurityException("You can manage only lower roles. Use the server console to appoint or change administrators.");
-        }
+    private static String usage(StaffAction action, CommandSender sender) {
+        return action == StaffAction.ROLE && sender instanceof Player
+                ? "/hillstaff role <target> <player|staff|moderator>" : action.usage();
+    }
+    private boolean canManage(UUID actorId, Session actor, ServerRole actorRole, String target, ServerRole assigned) {
+        String linked = target.startsWith("game:") ? subject(UUID.fromString(target.substring(5))) : target;
+        return actor != null && !actor.subject.equals(linked) && !gameSubject(actorId).equals(target)
+                && !targetRole(target).atLeast(actorRole) && (assigned == null || !assigned.atLeast(actorRole));
     }
     private ServerRole targetRole(String target) {
-        ServerRole role = store.account(target).role();
-        if (target.startsWith("game:")) {
-            var profile = store.profile(UUID.fromString(target.substring(5)));
-            if (profile.isPresent()) {
-                ServerRole schoolRole = store.account(profile.orElseThrow().subject()).role();
-                if (schoolRole.ordinal() > role.ordinal()) role = schoolRole;
-            }
+        String linked = target.startsWith("game:") ? subject(UUID.fromString(target.substring(5))) : target;
+        ServerRole role = higher(store.account(target).role(), store.account(linked).role());
+        for (Session session : sessions.values()) {
+            if (session.subject.equals(linked) && sessionActive(session)) role = higher(role, session.microsoft);
         }
         return role;
     }
-    private String resolve(String text) {
-        if (text.startsWith("entra:") || text.startsWith("game:")) { AccessStore.validateSubject(text); return text; }
+    private void showInfo(CommandSender sender, String target, String requestedName) {
+        var account = store.account(target);
+        sender.sendMessage("Account: " + requestedName + ". Recorded role: " + targetRole(target).label() + ". Banned: " + active(account.ban())
+                + ". Muted: " + active(account.mute()) + ".");
+        knownProfiles().forEach((id, profile) -> {
+            if (!profile.subject().equals(target)) return;
+            String name = displayName.apply(profile);
+            sender.sendMessage(name.isBlank() ? "Minecraft: " + profile.gameName() : name + " — Minecraft: " + profile.gameName());
+            String game = gameSubject(id);
+            if (game.equals(target)) return;
+            var transport = store.account(game);
+            if (active(transport.ban())) sender.sendMessage("Separate game ban: /hillstaff unban game:" + profile.gameName());
+            if (active(transport.mute())) sender.sendMessage("Separate game mute: /hillstaff unmute game:" + profile.gameName());
+        });
+    }
+    private Map<UUID, AccessStore.Profile> knownProfiles() {
+        Map<UUID, AccessStore.Profile> profiles = new HashMap<>();
+        store.profiles().forEach((id, profile) -> profiles.put(id, microsoft || profile.subject().equals(gameSubject(id)) ? profile
+                : new AccessStore.Profile(gameSubject(id), profile.gameName(), profile.gameName())));
+        sessions.forEach((id, session) -> profiles.put(id,
+                new AccessStore.Profile(session.subject, session.gameName, session.displayName)));
+        return profiles;
+    }
+    private String resolve(String text, StaffAction action) {
+        if (text.startsWith("entra:")) { AccessStore.validateSubject(text); return text; }
+        boolean explicitGame = text.startsWith("game:");
+        UUID id = exactUuid(explicitGame ? text.substring(5) : text);
+        if (explicitGame && id == null) {
+            var accounts = knownProfiles().entrySet().stream().filter(entry -> entry.getValue().gameName().equalsIgnoreCase(text.substring(5)))
+                    .map(Map.Entry::getKey).limit(2).toList();
+            if (accounts.size() != 1) throw new IllegalArgumentException("Use the exact, unique Minecraft username after game:.");
+            id = accounts.getFirst();
+        }
+        if (id != null) {
+            if (explicitGame) AccessStore.validateSubject(gameSubject(id));
+            String game = gameSubject(id);
+            if (explicitGame && (action == StaffAction.UNBAN && store.account(game).ban() != null
+                    || action == StaffAction.UNMUTE && store.account(game).mute() != null)) return game;
+            if (!explicitGame && !sessions.containsKey(id) && store.profile(id).isEmpty()) {
+                throw new IllegalArgumentException("That game UUID has not signed in yet. Use game:<UUID> to specify a transport explicitly.");
+            }
+            return subject(id);
+        }
+        return subjectForName(text, knownProfiles());
+    }
+    private static UUID exactUuid(String text) {
         try {
             UUID id = UUID.fromString(text);
-            if (!id.toString().equalsIgnoreCase(text)) throw new IllegalArgumentException();
-            return store.profile(id).map(AccessStore.Profile::subject).orElseThrow(() -> new IllegalArgumentException("That game UUID has not signed in yet."));
-        } catch (IllegalArgumentException ignored) { }
-        var matches = store.profiles().values().stream().filter(profile -> profile.gameName().equalsIgnoreCase(text))
-                .map(AccessStore.Profile::subject).distinct().toList();
-        if (matches.size() != 1) throw new IllegalArgumentException("Unknown or ambiguous game name. Use the exact account identifier from /hillstaff info.");
-        return matches.getFirst();
+            return id.toString().equalsIgnoreCase(text) ? id : null;
+        } catch (IllegalArgumentException invalid) { return null; }
+    }
+    private boolean matchesName(AccessStore.Profile profile, String name) {
+        if (name.isBlank()) return false;
+        if (name.regionMatches(true, 0, "ign:", 0, 4)) return profile.gameName().equalsIgnoreCase(name.substring(4));
+        return profile.gameName().equalsIgnoreCase(name) || (microsoft && profile.subject().startsWith("entra:")
+                && displayName.apply(profile).equalsIgnoreCase(name));
+    }
+
+    private String subjectForName(String name, Map<UUID, AccessStore.Profile> profiles) {
+        var matches = profiles.values().stream().filter(profile -> matchesName(profile, name)).toList();
+        if (matches.isEmpty()) throw new IllegalArgumentException("No known player has that name. Check the spelling or use their Minecraft username.");
+        var matchedSubjects = matches.stream().map(AccessStore.Profile::subject).collect(java.util.stream.Collectors.toSet());
+        if (matchedSubjects.size() != 1) {
+            Map<String, String> owners = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+            profiles.values().forEach(profile -> owners.merge(profile.gameName(), profile.subject(), (first, second) -> first.equals(second) ? first : ""));
+            String handles = owners.entrySet().stream().filter(entry -> matchedSubjects.contains(entry.getValue()))
+                    .limit(6).map(entry -> "ign:" + entry.getKey()).collect(java.util.stream.Collectors.joining(", "));
+            throw new IllegalArgumentException("That name matches multiple players. " + (handles.isEmpty() ? "Ask for a unique current Minecraft username." : "Choose the intended username: " + handles + "."));
+        }
+        return matches.getFirst().subject();
+    }
+
+    private String[] nameArguments(StaffAction action, String[] args) {
+        if (args.length < 3) return args;
+        int end = args.length;
+        if (action == StaffAction.ROLE) end--;
+        else if (action.timed() || action == StaffAction.KICK) {
+            var profiles = knownProfiles();
+            int match = 0;
+            String candidate = args[1];
+            for (int index = 2; candidate.length() <= 200; index++) {
+                String name = candidate;
+                boolean atBoundary = !action.timed() || index == args.length || args[index].equalsIgnoreCase("permanent")
+                        || args[index].matches("[1-9][0-9]{0,4}[mhd]");
+                if (atBoundary && profiles.values().stream().anyMatch(profile -> matchesName(profile, name))) {
+                    if (match != 0) throw new IllegalArgumentException("The command matches more than one player name. Use ign:<Minecraft username> or the Staff menu.");
+                    match = index;
+                }
+                if (index == args.length) break;
+                candidate += " " + args[index];
+            }
+            end = match == 0 ? 2 : match;
+        }
+        if (end <= 2) return args;
+        String[] grouped = new String[args.length - end + 2];
+        grouped[0] = args[0];
+        grouped[1] = String.join(" ", Arrays.asList(args).subList(1, end));
+        System.arraycopy(args, end, grouped, 2, args.length - end);
+        return grouped;
+    }
+
+    /** Names select a known profile; its immutable school subject owns the recordings. */
+    public String replaySubject(String target) {
+        if (!microsoft) throw new IllegalArgumentException("School replay accounts are only available in Microsoft mode.");
+        Map<UUID, AccessStore.Profile> profiles = knownProfiles();
+        String subject;
+        if (target.startsWith("entra:")) {
+            AccessStore.validateSubject(target);
+            if (profiles.values().stream().noneMatch(profile -> profile.subject().equals(target))) {
+                throw new IllegalArgumentException("No verified school account matches that identifier.");
+            }
+            subject = target;
+        } else {
+            boolean explicitGame = target.startsWith("game:");
+            if (explicitGame) AccessStore.validateSubject(target);
+            UUID id = exactUuid(explicitGame ? target.substring(5) : target);
+            var profile = id == null ? null : profiles.get(id);
+            subject = id == null ? subjectForName(target, profiles) : profile == null ? "" : profile.subject();
+        }
+        if (!subject.startsWith("entra:")) throw new IllegalArgumentException("No verified school account matches that Minecraft identity.");
+        return subject;
+    }
+
+    /** Caller must first enforce replay staff access (or console access). */
+    public List<String> replayTargets(String prefix) {
+        return nameHints(prefix, subject -> !microsoft || subject.startsWith("entra:"));
+    }
+    private List<String> nameHints(String prefix, Predicate<String> allowedSubject) {
+        Map<String, String> subjects = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
+        for (var profile : knownProfiles().values()) {
+            String handle = prefix.regionMatches(true, 0, "ign:", 0, 4) ? "ign:" + profile.gameName() : profile.gameName();
+            List<String> names = microsoft && profile.subject().startsWith("entra:") ? List.of(handle, displayName.apply(profile)) : List.of(handle);
+            for (String name : names) {
+                if (!name.isBlank() && name.regionMatches(true, 0, prefix, 0, prefix.length())) {
+                    subjects.merge(name, profile.subject(), (first, second) -> first.equals(second) ? first : "");
+                }
+            }
+        }
+        return subjects.entrySet().stream().filter(entry -> !entry.getValue().isEmpty() && allowedSubject.test(entry.getValue()))
+                .map(Map.Entry::getKey).limit(MAX_SUGGESTIONS).toList();
     }
     static Instant expires(String duration, Instant now) {
         if (duration.equalsIgnoreCase("permanent")) return Instant.MAX;
@@ -355,8 +544,10 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     }
     private static String plainReason(String[] args, int from) {
         String reason = String.join(" ", Arrays.copyOfRange(args, from, args.length));
-        if (reason.isBlank() || reason.length() > 240 || reason.codePoints().anyMatch(c -> Character.isISOControl(c)
-                || Character.getType(c) == Character.FORMAT || c == 0x00a7)) throw new IllegalArgumentException("Use a plain reason of 1 to 240 characters.");
+        if (reason.isBlank() || reason.length() > MAX_REASON_LENGTH || reason.codePoints().anyMatch(c -> Character.isISOControl(c)
+                || Character.getType(c) == Character.FORMAT || c == 0x00a7)) {
+            throw new IllegalArgumentException("Use a plain reason of 1 to " + MAX_REASON_LENGTH + " characters.");
+        }
         return reason;
     }
 
@@ -381,19 +572,32 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         try {
-            requireSignedIn(sender);
-            if (args.length == 1) {
-                List<String> commands = sender instanceof ConsoleCommandSender || role((Player) sender).atLeast(ServerRole.ADMINISTRATOR)
-                        ? List.of("whoami", "info", "role", "ban", "unban", "mute", "unmute", "kick")
-                        : role((Player) sender).atLeast(ServerRole.MODERATOR) ? List.of("whoami", "info", "ban", "unban", "mute", "unmute", "kick")
-                        : role((Player) sender).atLeast(ServerRole.STAFF) ? List.of("whoami", "info") : List.of("whoami");
-                return commands.stream().filter(value -> value.startsWith(args[0].toLowerCase(Locale.ROOT))).toList();
+            ServerRole actorRole = senderRole(sender);
+            if (args.length <= 1) {
+                String start = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+                return Arrays.stream(StaffAction.values()).filter(action -> actorRole.atLeast(action.minimum))
+                        .map(StaffAction::verb).filter(verb -> verb.startsWith(start)).limit(MAX_SUGGESTIONS).toList();
             }
-            if (args.length == 3 && args[0].equalsIgnoreCase("role")) {
-                requireRole(sender, ServerRole.ADMINISTRATOR);
-                return Arrays.stream(ServerRole.values()).map(role -> role.name().toLowerCase(Locale.ROOT)).filter(value -> value.startsWith(args[2].toLowerCase(Locale.ROOT))).toList();
+            StaffAction action = staffAction(args[0]);
+            if (!actorRole.atLeast(action.minimum) || !action.hasTarget()) return List.of();
+            UUID actorId = sender instanceof Player player ? player.getUniqueId() : null;
+            Session actor = actorId == null ? null : sessions.get(actorId);
+            String prefix = String.join(" ", Arrays.asList(args).subList(1, args.length));
+            int offset = prefix.length() - args[args.length - 1].length();
+            var hints = new java.util.ArrayList<>(nameHints(prefix, target -> !action.mutates() || actorId == null || canManage(actorId, actor, actorRole, target, null))
+                    .stream().map(name -> name.substring(offset)).toList());
+            if (args.length >= 3 && (action == StaffAction.ROLE || action.timed())) {
+                String target;
+                try { target = resolve(String.join(" ", Arrays.asList(args).subList(1, args.length - 1)), action); }
+                catch (IllegalArgumentException unfinishedName) { return hints; }
+                if (actorId != null && !canManage(actorId, actor, actorRole, target, null)) return hints;
+                String start = args[args.length - 1].toLowerCase(Locale.ROOT);
+                var values = action.timed() ? DURATIONS.stream() : Arrays.stream(ServerRole.values())
+                        .filter(assigned -> actorId == null || !assigned.atLeast(actorRole)).map(assigned -> assigned.name().toLowerCase(Locale.ROOT));
+                values.filter(value -> value.startsWith(start)).forEach(hints::add);
             }
-        } catch (SecurityException ignored) { }
+            return hints;
+        } catch (IllegalArgumentException | SecurityException ignored) { }
         return List.of();
     }
     @Override public void close() throws IOException {

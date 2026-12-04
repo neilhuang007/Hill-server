@@ -1,0 +1,26 @@
+IT HANDOFF — PRIVATE VERACROSS PAGE ONLY
+Paste the copy below into a sign-in-required Hill Veracross page visible only to eligible current students, faculty, and staff. Do not put it on the public tour website. Publish only after Hill IT verifies network access, the addresses, and Hill Microsoft sign-in for those audiences.
+
+----- Begin Veracross copy -----
+
+Explore and build at The Hill in Minecraft
+
+Connect to The Hill School network. Join from a supported Minecraft edition and open the Microsoft sign-in link shown in Minecraft. Sign in to your Hill School Microsoft account in the browser. Copy the short confirmation code shown after sign-in, then return to Minecraft and enter it at the in-game prompt. Follow the My Campus guide to your own place to build.
+
+Java Edition (desktop)
+1. Open Minecraft Java Edition, select Multiplayer, then Add Server.
+2. Enter The Hill for the server name and java.thehill.org for the server address. Select Done, then select The Hill and Join Server.
+
+Bedrock Edition (Windows and mobile)
+1. Open Minecraft, choose Play → Servers → Add Server.
+2. Enter The Hill for the server name, bedrock.thehill.org for the server address, and 19132 for the port. Save, then join.
+3. Minecraft consoles cannot add external servers through the standard server menu; use a supported Windows or mobile device instead.
+
+Download a personal copy of your build
+Open your own campus, type /download in Minecraft, and review the personal-use terms. Choose Accept to request a private, short-lived link, or Decline to cancel. The copy contains your own saved campus and changes, not the shared blueprint. Do not share the link, distribute the map, or publish the map online. Follow Hill’s conduct rules: do not create or share inappropriate content using the map, including inappropriate screenshots or videos. The public browser tour is view-only and does not provide a Minecraft world download.
+
+Need help? Contact Hill IT through the usual school support channel.
+
+----- End Veracross copy -----
+
+IT only: Keep alumni access off by default. Do not publish an alumni link, collect contact information, or send alumni email unless The Hill approves the January rollout. If approved, use a school-managed Google Workspace form/email workflow and follow the school's review, privacy and approval process. It does not belong on the public tour or in the student copy above.

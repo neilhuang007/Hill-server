@@ -36,7 +36,7 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
         String action = arguments.length == 0 ? "menu" : arguments[0].toLowerCase(Locale.ROOT);
         switch (action) {
             case "menu" -> {
-                if (sender instanceof Player player) service.openMenu(player);
+                if (sender instanceof Player player) service.visit(player);
                 else help(sender);
             }
             case "visit" -> service.visit(requirePlayer(sender));
@@ -59,17 +59,18 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
     }
 
     private void help(CommandSender sender) {
-        sender.sendMessage("/blueprint — send your build, the same as the emerald in your campus hotbar.");
-        sender.sendMessage("/blueprint visit — walk around the shared blueprint (look only).");
+        sender.sendMessage("/blueprint or /blueprint visit — explore the shared blueprint (look only). No personal campus needed.");
+        sender.sendMessage("/blueprint list — waiting requests; /blueprint history — past decisions as well.");
         List<String> actions = service.allowedActions(sender);
         if (actions.contains("send")) {
             sender.sendMessage("/blueprint send — fly to each change: green dye sends, red dye skips, Box Corners draw your own box.");
             sender.sendMessage("/blueprint fix — choose what to keep where the blueprint changed blocks you also changed.");
+            sender.sendMessage("/blueprint news [version] — see an applied update in your campus. Omit the number for the latest applied update.");
         }
         if (actions.contains("review")) {
             sender.sendMessage("/review — fly to each waiting build on the blueprint; the hotbar has Accept and Reject. /review again stops.");
             sender.sendMessage("/blueprint edit — build directly in the shared blueprint; /blueprint save (or leaving it) sends the edits to every campus.");
-            sender.sendMessage("Advanced: /blueprint approve <id> confirm [keep-blueprint|use-student] or /blueprint reject <id> <reason>.");
+            sender.sendMessage("Find waiting request IDs with /blueprint list. Advanced: /blueprint approve <id> confirm [keep-blueprint|use-student] or /blueprint reject <id> <reason>.");
         }
         if (actions.contains("backup")) sender.sendMessage("/blueprint backup or /blueprint backups — blueprint-only recovery snapshots; no broad restore command.");
     }
@@ -89,7 +90,7 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
     }
 
     private void reject(CommandSender sender, String[] arguments) throws IOException {
-        if (arguments.length < 3) throw new IllegalArgumentException("Use /blueprint reject <id> <reason>.");
+        if (arguments.length < 3) throw new IllegalArgumentException("Use /blueprint reject <id> <reason>. Find the request ID with /blueprint list.");
         service.reject(sender, id(arguments), String.join(" ", Arrays.copyOfRange(arguments, 2, arguments.length)));
         sender.sendMessage("Changes requested. The student keeps building and can send a new snapshot.");
     }
@@ -97,7 +98,7 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
     private void approve(CommandSender sender, String[] arguments) throws IOException {
         service.requireReviewer(sender);
         if (arguments.length < 3 || arguments.length > 4 || !arguments[2].equals("confirm")) {
-            throw new IllegalArgumentException("Inspect the request with /review first. To merge, use /blueprint approve <id> confirm [keep-blueprint|use-student].");
+            throw new IllegalArgumentException("Inspect the request with /review and get its ID with /blueprint list. To merge, use /blueprint approve <id> confirm [keep-blueprint|use-student].");
         }
         BlueprintService.ConflictChoice choice = arguments.length == 3 ? BlueprintService.ConflictChoice.REFUSE : switch (arguments[3].toLowerCase(Locale.ROOT)) {
             case "keep-blueprint" -> BlueprintService.ConflictChoice.KEEP_BLUEPRINT;
@@ -121,7 +122,8 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
 
     private static UUID id(String[] arguments) {
         if (arguments.length < 2) throw new IllegalArgumentException("Include the request id from /blueprint list.");
-        return UUID.fromString(arguments[1]);
+        try { return UUID.fromString(arguments[1]); }
+        catch (IllegalArgumentException invalid) { throw new IllegalArgumentException("Use a request ID from /blueprint list."); }
     }
 
     private static Player requirePlayer(CommandSender sender) {
@@ -133,10 +135,38 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] arguments) {
         if (command.getName().equalsIgnoreCase("review")) return List.of();
         List<String> allowed = service.allowedActions(sender);
-        if (arguments.length == 1) return allowed.stream().filter(value -> value.startsWith(arguments[0].toLowerCase(Locale.ROOT))).toList();
-        if (arguments.length == 4 && arguments[0].equalsIgnoreCase("approve") && allowed.contains("approve")) {
-            return List.of("keep-blueprint", "use-student").stream().filter(value -> value.startsWith(arguments[3])).toList();
+        if (arguments.length == 0 || allowed.isEmpty()) return List.of();
+        String action = arguments[0].toLowerCase(Locale.ROOT);
+        if (arguments.length == 1) {
+            return java.util.stream.Stream.concat(allowed.stream(), java.util.stream.Stream.of("list"))
+                    .filter(value -> sender instanceof Player || !List.of("visit", "news", "review", "edit").contains(value))
+                    .filter(value -> !value.equals("news") || allowed.contains("send"))
+                    .filter(value -> value.startsWith(action)).toList();
+        }
+        if (arguments.length == 2 && (action.equals("news") || action.equals("changes")) && sender instanceof Player player) {
+            return service.newsVersions(player, arguments[1]);
+        }
+        if (!allowed.contains(action) || (!action.equals("approve") && !action.equals("reject"))) return List.of();
+        if (arguments.length == 2) return pendingIds(arguments[1], 25);
+        if (action.equals("approve") && arguments.length <= 4 && pendingIds(arguments[1], 1).contains(arguments[1].toLowerCase(Locale.ROOT))) {
+            if (arguments.length == 3 && "confirm".startsWith(arguments[2])) return List.of("confirm");
+            if (arguments.length == 4 && arguments[2].equals("confirm")) {
+                String prefix = arguments[3].toLowerCase(Locale.ROOT);
+                return List.of("keep-blueprint", "use-student").stream().filter(value -> value.startsWith(prefix)).toList();
+            }
         }
         return List.of();
+    }
+
+    private List<String> pendingIds(String prefix, int limit) {
+        String normalized = prefix.toLowerCase(Locale.ROOT);
+        try {
+            // Repository summaries are an in-memory snapshot; full proposal files are not needed here.
+            return service.repository().summaries().stream()
+                    .filter(summary -> summary.status() == BlueprintRepository.Status.PENDING)
+                    .map(summary -> summary.id().toString()).filter(id -> id.startsWith(normalized)).limit(limit).toList();
+        } catch (IOException unavailable) {
+            return List.of();
+        }
     }
 }

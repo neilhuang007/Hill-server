@@ -1,11 +1,12 @@
 {
   "workspace": "../Hill-campus-work",
-  "revision": "campus-context-v76-2x",
-  "draft": "runtime/campus-reconstruction/campus-context-v76-2x",
+  "revision": "campus-context-v79-2x",
+  "draft": "runtime/campus-reconstruction/campus-context-v79-2x",
+  "native_screenshot": "runtime/campus-reconstruction/chapel-native-qa/runs/garden-final-v79/screenshots/sculpture_arch.png",
   "resource_pack": "runtime/resource-packs/hill-exterior-asphalt-fine-v2",
-  "label": "V76",
+  "label": "V79",
   "game_version": "1.21.11",
-  "selected_on": "2026-11-11",
-  "selection": "Neil selected V76 for the website tour and world download.",
-  "status": "Campus draft. Website selection is separate from the multiplayer world."
+  "selected_on": "2026-12-03",
+  "selection": "Use the reconstruction workspace's current V79 draft for the public browser tour.",
+  "status": "Campus draft. Public view only; no downloadable world."
 }

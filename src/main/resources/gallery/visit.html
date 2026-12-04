@@ -4,10 +4,10 @@
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <meta name="theme-color" content="#202321" />
-        <title>Explore campus | Hill 175</title>
+        <title>Explore campus | Hill School Minecraft Edition</title>
         <link
             rel="icon"
-            href="/site-assets/hill-school-icon.svg"
+            href="/favicon.svg"
             type="image/svg+xml"
         />
         <link rel="stylesheet" href="/landing.css" />
@@ -15,7 +15,7 @@
     </head>
     <body class="visit-page">
         <a class="skip-link" href="#campus-view">Skip to campus view</a>
-        <main class="map-frame" id="campus-view" aria-busy="true">
+        <main class="map-frame" id="campus-view" tabindex="-1" aria-busy="true">
             <iframe
                 class="map-pending"
                 name="campus-map"
@@ -33,15 +33,13 @@
                     <p id="map-loading-status" role="status">Getting the detailed view ready.</p>
                     <progress id="map-loading-progress" aria-label="Campus loading progress" max="100"></progress>
                     <button class="block-button" id="map-retry" type="button" hidden><span class="button-label">Try again</span></button>
-                    <a href="/">Back to Hill 175</a>
+                    <a href="/">Back to campus home</a>
                 </div>
             </div>
             <noscript><p class="map-script-help">Enable JavaScript to explore campus. <a href="/">Return home</a>.</p></noscript>
         </main>
         <p class="visit-help">
-            Drag to explore. Scroll or pinch to zoom. Use the map menu for a
-            ground level view. <span>V60 campus draft.</span>
-
+            <a href="/">Campus home</a> Drag to look around. Scroll or pinch to zoom. Use the map menu to change views.
         </p>
     </body>
 </html>

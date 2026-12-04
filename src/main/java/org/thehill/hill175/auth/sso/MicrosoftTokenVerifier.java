@@ -55,6 +55,7 @@ final class MicrosoftTokenVerifier {
             JWTClaimsSet claims = token.getJWTClaimsSet();
             Instant now = clock.instant();
             if (!config.tenantId().equals(SsoConfig.uuid(claims.getStringClaim("tid")))
+                    || !"0".equals(String.valueOf(claims.getClaim("acct")))
                     || claims.getExpirationTime() == null || !claims.getExpirationTime().toInstant().isAfter(now)
                     || claims.getIssueTime() == null || claims.getIssueTime().toInstant().isAfter(now)
                     || (claims.getNotBeforeTime() != null && claims.getNotBeforeTime().toInstant().isAfter(now))
@@ -83,8 +84,8 @@ final class MicrosoftTokenVerifier {
         if (name == null || name.length() > 256) throw new IllegalArgumentException("Missing or invalid school name.");
         StringBuilder safe = new StringBuilder();
         name.codePoints().filter(c -> !Character.isISOControl(c) && Character.getType(c) != Character.FORMAT
-                && c != 0x00a7).forEach(safe::appendCodePoint);
-        String result = safe.toString().strip().replaceAll("\\s+", " ");
+                && Character.getType(c) != Character.SURROGATE && c != 0x00a7).forEach(safe::appendCodePoint);
+        String result = safe.toString().replaceAll("(?U)\\s+", " ").strip();
         if (result.isBlank() || result.codePointCount(0, result.length()) > 100) {
             throw new IllegalArgumentException("Missing or invalid school name.");
         }

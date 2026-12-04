@@ -7,6 +7,7 @@ import org.bukkit.command.PluginCommand;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.thehill.hill175.competition.CompetitionModule;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -22,9 +23,9 @@ class PacketReplayServiceTest {
         PluginManager manager = mock(PluginManager.class);
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getPluginManager).thenReturn(manager);
-            assertDoesNotThrow(() -> new PacketReplayService(plugin, player -> true).start());
+            assertDoesNotThrow(() -> new PacketReplayService(plugin, mock(CompetitionModule.class)).start());
             config.set("packet-replay.enabled", true);
-            assertThrows(IllegalStateException.class, () -> new PacketReplayService(plugin, player -> true).start());
+            assertThrows(IllegalStateException.class, () -> new PacketReplayService(plugin, mock(CompetitionModule.class)).start());
         }
     }
 
@@ -41,14 +42,14 @@ class PacketReplayServiceTest {
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getPluginManager).thenReturn(manager);
             bukkit.when(Bukkit::getMinecraftVersion).thenReturn("26.2");
-            new PacketReplayService(plugin, player -> true).start();
+            new PacketReplayService(plugin, mock(CompetitionModule.class)).start();
             ArgumentCaptor<CommandExecutor> executor = ArgumentCaptor.forClass(CommandExecutor.class);
             verify(command).setExecutor(executor.capture());
             CommandSender user = mock(CommandSender.class);
             assertTrue(executor.getValue().onCommand(user, command, "flashbackserver:replay", new String[]{"start"}));
             verify(user).sendMessage(contains("Raw replay controls are disabled"));
             config.set("packet-replay.enabled", true);
-            assertThrows(IllegalStateException.class, () -> new PacketReplayService(plugin, player -> true).start());
+            assertThrows(IllegalStateException.class, () -> new PacketReplayService(plugin, mock(CompetitionModule.class)).start());
         }
     }
 }

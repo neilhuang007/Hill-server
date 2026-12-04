@@ -8,6 +8,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.thehill.hill175.ui.BedrockForms;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,7 +36,19 @@ import java.util.function.Predicate;
 
 public final class StudentMapDownloadService implements CommandExecutor, AutoCloseable {
     private static final String ROUTE = "/student-map/";
-    private final Path source;
+    @FunctionalInterface
+    public interface SnapshotCopy {
+        void finish() throws IOException;
+    }
+
+    public interface CampusSource {
+        String ownedCampus(Player player) throws IOException;
+        SnapshotCopy snapshot(Player player, String campus, Path emptyPrivateDirectory) throws IOException;
+    }
+
+    private record Prompt(Player session, String campus, String nonce, Instant expires) { }
+    private final Map<java.util.UUID, Prompt> prompts = new HashMap<>();
+    private final CampusSource campuses;
     private final Path stateDir;
     private final URI publicBase;
     private final int port;
@@ -45,35 +58,37 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     private final ThreadPoolExecutor httpWorkers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(32), task -> daemon(task, "hill175-map-http"), new ThreadPoolExecutor.AbortPolicy());
     private final ThreadPoolExecutor builders = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS,
-            new ArrayBlockingQueue<>(64), task -> daemon(task, "hill175-map-build"), new ThreadPoolExecutor.AbortPolicy());
+            new java.util.concurrent.SynchronousQueue<>(), task -> daemon(task, "hill175-map-build"), new ThreadPoolExecutor.AbortPolicy());
     private final ScheduledExecutorService housekeeping = Executors.newSingleThreadScheduledExecutor(task -> daemon(task, "hill175-map-cleanup"));
     private final Map<String, CompletableFuture<Artifact>> builds = new HashMap<>();
     private final Map<String, MapDownloadTickets.Ticket> issuedLinks = new HashMap<>();
     private final Set<Path> artifacts = new HashSet<>();
     private final Map<Path, Integer> inFlight = new HashMap<>();
+    private BedrockForms bedrock;
     private HttpServer server;
     private boolean closed;
+    private Instant nextSnapshot = Instant.MIN;
 
-    public static Optional<StudentMapDownloadService> fromEnvironment(Path pluginData, Predicate<Player> authenticated) {
-        String directory = System.getenv("HILL175_STUDENT_DOWNLOAD_EXPORT");
+    public static Optional<StudentMapDownloadService> fromEnvironment(Path pluginData, Predicate<Player> authenticated, CampusSource campuses) {
+        if (System.getenv("HILL175_STUDENT_DOWNLOAD_EXPORT") != null)
+            throw new IllegalArgumentException("Remove HILL175_STUDENT_DOWNLOAD_EXPORT; only owned personal campuses can be downloaded.");
         String url = System.getenv("HILL175_STUDENT_DOWNLOAD_URL");
-        if ((directory == null || directory.isBlank()) && (url == null || url.isBlank())) return Optional.empty();
-        if (directory == null || directory.isBlank() || url == null || url.isBlank())
-            throw new IllegalArgumentException("Configure both HILL175_STUDENT_DOWNLOAD_EXPORT and HILL175_STUDENT_DOWNLOAD_URL.");
-        Path export = Path.of(directory);
-        if (!export.isAbsolute()) throw new IllegalArgumentException("Prepared world export path must be absolute.");
+        if (url == null || url.isBlank()) {
+            if (System.getenv("HILL175_STUDENT_DOWNLOAD_PORT") != null)
+                throw new IllegalArgumentException("Configure HILL175_STUDENT_DOWNLOAD_URL before setting a download port.");
+            return Optional.empty();
+        }
         int port = Integer.parseInt(System.getenv().getOrDefault("HILL175_STUDENT_DOWNLOAD_PORT", "8791"));
-        return Optional.of(new StudentMapDownloadService(export, pluginData.resolve("student-downloads"),
-                URI.create(url), port, authenticated));
+        return Optional.of(new StudentMapDownloadService(pluginData.resolve("student-downloads"), URI.create(url), port, authenticated, campuses));
     }
 
-    public StudentMapDownloadService(Path source, Path stateDir, URI publicBase, int port, Predicate<Player> authenticated) {
+    public StudentMapDownloadService(Path stateDir, URI publicBase, int port, Predicate<Player> authenticated, CampusSource campuses) {
         if (!"https".equalsIgnoreCase(publicBase.getScheme()) || publicBase.getHost() == null
                 || publicBase.getRawUserInfo() != null || publicBase.getRawQuery() != null || publicBase.getRawFragment() != null
                 || !ROUTE.equals(publicBase.getRawPath()))
             throw new IllegalArgumentException("Public download URL must be HTTPS and end in /student-map/ without a query.");
         if (port < 0 || port > 65535) throw new IllegalArgumentException("Invalid download port.");
-        this.source = source.toAbsolutePath().normalize();
+        this.campuses = java.util.Objects.requireNonNull(campuses);
         this.stateDir = stateDir.toAbsolutePath().normalize();
         this.publicBase = publicBase;
         this.port = port;
@@ -92,14 +107,19 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
                 if (!Files.isSymbolicLink(file) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) Files.delete(file);
             }
         }
-        if (Files.isSymbolicLink(source) || !Files.isRegularFile(source.resolve("level.dat"), LinkOption.NOFOLLOW_LINKS))
-            throw new IOException("The prepared world export is missing or unsafe.");
+        try (DirectoryStream<Path> previous = Files.newDirectoryStream(stateDir, "personal-snapshot-*")) {
+            for (Path directory : previous) deleteSnapshot(directory);
+        }
         HttpServer created = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 32);
         created.createContext(ROUTE, this::handle);
         created.setExecutor(httpWorkers);
         created.start();
         server = created;
         housekeeping.scheduleAtFixedRate(this::cleanup, 1, 1, TimeUnit.MINUTES);
+    }
+
+    public void bedrockForms(BedrockForms forms) {
+        bedrock = forms;
     }
 
     public synchronized int port() {
@@ -111,47 +131,104 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             sender.sendMessage("Only players can request a map copy.");
             return true;
         }
-        if (args.length != 0) {
-            player.sendMessage("Usage: /download");
-            return true;
-        }
         if (!authenticated.test(player)) {
             player.sendMessage("Sign in before requesting a map copy.");
             return true;
         }
         try {
-            MapDownloadTickets.Issue issued;
-            synchronized (this) {
-                if (closed || server == null) throw new IllegalStateException("Downloads are not available.");
-                cleanup();
-                issued = tickets.issue(player.getUniqueId(), Instant.now());
-                if (issued.fresh()) {
-                    MapDownloadTickets.Ticket ticket = issued.ticket();
-                    try {
-                        audit.append(Instant.now(), "ISSUED", ticket.player(), ticket.fingerprint(), "PENDING", 0);
-                        CompletableFuture<Artifact> future = CompletableFuture.supplyAsync(() -> build(ticket), builders);
-                        builds.put(ticket.token(), future);
-                        issuedLinks.put(ticket.token(), ticket);
-                        future.thenAccept(artifact -> { synchronized (StudentMapDownloadService.this) { artifacts.add(artifact.file()); } });
-                    } catch (IOException | RejectedExecutionException failure) {
-                        tickets.revoke(ticket.token());
-                        throw failure;
-                    }
+            if (args.length == 0) {
+                String campus = campuses.ownedCampus(player);
+                if (campus == null || campus.isBlank()) throw new IOException("No personal campus");
+                String nonce = java.util.UUID.randomUUID().toString();
+                synchronized (this) {
+                    if (closed || server == null || (prompts.size() >= 1024 && !prompts.containsKey(player.getUniqueId())))
+                        throw new IllegalStateException("Map downloads are busy. Please try again later.");
+                    prompts.put(player.getUniqueId(), new Prompt(player, campus, nonce, Instant.now().plusSeconds(300)));
                 }
-            }
-            String url = publicBase.resolve(issued.ticket().token()).toString();
-            player.sendMessage(Component.text("Your private map-copy link (15 minutes): ").append(
-                    Component.text(url).clickEvent(ClickEvent.openUrl(url))));
-            player.sendMessage("Keep the link private. Preparation may take a few minutes; refresh the page to check.");
-        } catch (IOException | IllegalStateException | RejectedExecutionException failure) {
-            player.sendMessage("Map downloads are unavailable right now. Try again later or ask staff.");
+                player.sendMessage(DownloadTerms.TEXT);
+                player.sendMessage(Component.text("[Accept]", net.kyori.adventure.text.format.NamedTextColor.GREEN)
+                        .clickEvent(ClickEvent.runCommand("/download accept " + nonce))
+                        .append(Component.text("  [Decline]", net.kyori.adventure.text.format.NamedTextColor.RED)
+                                .clickEvent(ClickEvent.runCommand("/download decline " + nonce))));
+                if (bedrock != null && bedrock.isBedrock(player)) {
+                    Runnable decline = () -> onCommand(player, command, label, new String[]{"decline", nonce});
+                    if (!bedrock.show(player, "Personal campus download", DownloadTerms.TEXT, java.util.List.of("Accept", "Decline"),
+                            index -> onCommand(player, command, label, new String[]{index == 0 ? "accept" : "decline", nonce}), decline))
+                        player.sendMessage("To accept, type /download accept " + nonce + ". Otherwise let the request expire.");
+                }
+            } else if (args.length == 2 && (args[0].equals("accept") || args[0].equals("decline"))) {
+                Prompt prompt;
+                synchronized (this) {
+                    prompt = prompts.get(player.getUniqueId());
+                    if (prompt == null || prompt.session() != player || !prompt.nonce().equals(args[1]) || !Instant.now().isBefore(prompt.expires())) {
+                        player.sendMessage("That choice is no longer active. Type /download to review the terms again.");
+                        return true;
+                    }
+                    prompts.remove(player.getUniqueId());
+                }
+                if (args[0].equals("decline")) player.sendMessage("Download declined. No new copy or link was created.");
+                else if (!prompt.campus().equals(campuses.ownedCampus(player))) player.sendMessage("Your campus changed. Type /download to start again.");
+                else issueCopy(player, prompt.campus());
+            } else player.sendMessage("Type /download, then choose Accept or Decline in chat.");
+        } catch (IOException | RuntimeException failure) {
+            player.sendMessage("Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff.");
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Personal campus download unavailable: " + failure.getClass().getSimpleName());
         }
         return true;
     }
 
-    private Artifact build(MapDownloadTickets.Ticket ticket) {
+    private void issueCopy(Player player, String campus) throws IOException {
+        if (Instant.now().isBefore(nextSnapshot) || builders.getActiveCount() >= builders.getMaximumPoolSize()) {
+            player.sendMessage("Campus downloads are busy. Try /download again in a moment.");
+            return;
+        }
+        MapDownloadTickets.Ticket ticket;
+        try {
+            ticket = tickets.issue(player.getUniqueId(), Instant.now());
+        } catch (IllegalStateException limit) {
+            player.sendMessage(limit.getMessage());
+            return;
+        }
+        nextSnapshot = Instant.now().plusSeconds(5);
+        Path snapshot = null;
+        try {
+            audit.append(Instant.now(), DownloadTerms.ACCEPT_EVENT, ticket.player(), ticket.fingerprint(), "PENDING", 0);
+            snapshot = Files.createTempDirectory(stateDir, "personal-snapshot-");
+            privatePermissions(snapshot, true);
+            SnapshotCopy copy = campuses.snapshot(player, campus, snapshot);
+            Path frozen = snapshot;
+            synchronized (this) {
+                if (closed || !Instant.now().isBefore(ticket.expires())) throw new IOException("Snapshot expired or closed");
+                audit.append(Instant.now(), "ISSUED", ticket.player(), ticket.fingerprint(), "PENDING", 0);
+                CompletableFuture<Artifact> future = CompletableFuture.supplyAsync(() -> build(ticket, frozen, copy), builders);
+                snapshot = null;
+                builds.put(ticket.token(), future);
+                issuedLinks.put(ticket.token(), ticket);
+                future.thenAccept(artifact -> { synchronized (this) { artifacts.add(artifact.file()); } });
+            }
+        } catch (IOException | RuntimeException failure) {
+            tickets.revoke(ticket.token());
+            try { audit.append(Instant.now(), "BUILD_FAILED", ticket.player(), ticket.fingerprint(), "PENDING", 0); }
+            catch (IOException auditError) { failure.addSuppressed(auditError); }
+            throw failure;
+        } finally {
+            if (snapshot != null) deleteSnapshot(snapshot);
+        }
+        String url = publicBase.resolve(ticket.token()).toString();
+        player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
+        player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
+    }
+
+    private static void deleteSnapshot(Path directory) throws IOException {
+        try (var paths = Files.walk(directory)) {
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
+    }
+
+    private Artifact build(MapDownloadTickets.Ticket ticket, Path source, SnapshotCopy copy) {
         Path file = null;
         try {
+            copy.finish();
             file = Files.createTempFile(stateDir, "prepared-map-", ".zip");
             privatePermissions(file, false);
             String mapDigest = new PreparedWorldArchive(source).build(file, ticket.fingerprint());
@@ -163,6 +240,10 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             try { audit.append(Instant.now(), "BUILD_FAILED", ticket.player(), ticket.fingerprint(), "PENDING", 0); }
             catch (IOException auditFailure) { failure.addSuppressed(auditFailure); }
             throw new IllegalStateException("Could not prepare map copy.", failure);
+        } finally {
+            try { deleteSnapshot(source); } catch (IOException failure) {
+                System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "A temporary campus snapshot requires cleanup.");
+            }
         }
     }
 
@@ -263,6 +344,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
 
     private synchronized void cleanup() {
         Instant now = Instant.now();
+        prompts.values().removeIf(prompt -> !now.isBefore(prompt.expires()));
         tickets.purge(now);
         issuedLinks.entrySet().removeIf(entry -> {
             MapDownloadTickets.Ticket ticket = entry.getValue();
@@ -293,6 +375,8 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     @Override public synchronized void close() {
         if (closed) return;
         closed = true;
+        prompts.clear();
+        if (bedrock != null) bedrock.close();
         if (server != null) server.stop(1);
         httpWorkers.shutdownNow();
         housekeeping.shutdownNow();

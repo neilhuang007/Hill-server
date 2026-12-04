@@ -186,8 +186,8 @@
     const entry = normalizeEntry(data);
     if (!entry) throw new Error('unavailable');
     let selectedSlot = preferredSlot;
-    const back = node('a', 'back-link', 'All builds');
-    back.href = '/gallery';
+    const back = node('a', 'back-link', 'Campus home');
+    back.href = '/';
     const title = heading(entry.title, categoryLabels[entry.category].toUpperCase());
     title.className = 'detail-heading';
     const titleGroup = node('div');

@@ -28,7 +28,9 @@ class GalleryHttpServerTest {
         Entry entry = entry();
         EntryGalleryPublisher publisher = publisher(entry);
         try (var server = server(publisher)) {
-            assertEquals("{\"entries\":[]}", get(server, "/api/entries").body());
+            assertEquals(404, get(server, "/api/entries").statusCode());
+            assertEquals(404, get(server, "/preview/" + "x".repeat(32)).statusCode());
+            assertEquals(200, get(server, "/preview/" + entry.previewToken()).statusCode());
             assertEquals(404, get(server, "/api/entries/" + entry.id()).statusCode());
             assertEquals(404, get(server, imagePath(entry)).statusCode());
             assertEquals(404, get(server, imagePath(entry) + "?token=" + "x".repeat(32)).statusCode());
@@ -45,21 +47,28 @@ class GalleryHttpServerTest {
         }
     }
 
-    @Test void publicationAndWithdrawalTakeEffectOnEveryRequest() throws Exception {
+    @Test void submittedBuildsStillRequireCapabilityAndDeletionRevokesIt() throws Exception {
         Entry entry = entry();
         EntryGalleryPublisher publisher = publisher(entry);
         try (var server = server(publisher)) {
             entry.submit(Instant.now());
             publisher.update(entry);
-            assertEquals(200, get(server, "/api/entries/" + entry.id()).statusCode());
-            assertEquals(200, get(server, imagePath(entry)).statusCode());
-            assertEquals(200, get(server, imagePath(entry) + "?version=" + "a".repeat(64)).statusCode());
-            assertTrue(get(server, "/api/entries").body().contains(entry.id().toString()));
+            for (String route : List.of("/gallery", "/gallery/", "/entries/" + entry.id(),
+                    "/api/entries/" + entry.id(), "/api/entries", imagePath(entry),
+                    imagePath(entry) + "?version=" + "a".repeat(64))) {
+                assertEquals(404, get(server, route).statusCode(), route);
+            }
+            var capability = get(server, imagePath(entry) + "?token=" + entry.previewToken());
+            assertEquals(200, capability.statusCode());
+            assertEquals("no-store, max-age=0", capability.headers().firstValue("Cache-Control").orElseThrow());
+            assertEquals("no-referrer", capability.headers().firstValue("Referrer-Policy").orElseThrow());
+            assertEquals(200, get(server, "/api/preview/" + entry.previewToken()).statusCode());
             entry.clearSubmission();
             publisher.update(entry);
             assertEquals(404, get(server, "/api/entries/" + entry.id()).statusCode());
             assertEquals(404, get(server, imagePath(entry)).statusCode());
             publisher.remove(entry.id());
+            assertEquals(404, get(server, "/preview/" + entry.previewToken()).statusCode());
             assertEquals(404, get(server, "/api/preview/" + entry.previewToken()).statusCode());
             assertEquals(404, get(server, imagePath(entry) + "?token=" + entry.previewToken()).statusCode());
         }

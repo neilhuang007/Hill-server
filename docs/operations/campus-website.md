@@ -1,55 +1,37 @@
 # Campus website
 
-The local website brings the campus tour and world download together at `http://127.0.0.1:8788`. Students can explore the 3D campus without joining Minecraft. The download opens as a separate Java Edition world. The [student access guide](student-access.md) explains those choices alongside joining the shared server.
+The public experience is a view-only browser tour. The homepage shows a native Minecraft view of the Class of 1971 Garden beside Alumni Chapel and one **Explore campus** button. The tour needs WebGL and JavaScript, not a school account or a Minecraft installation. The public site does not publish player joining instructions, a server address, a shared-password world download, alumni forms, or a gallery index. The school can separately publish the [private Veracross copy](../../ops/handoff/veracross-minecraft-copy.txt).
 
-The homepage now keeps the campus artwork and three actions: Explore campus, Download map and Get server IP. The explanatory sections and automatic welcome guide are removed. Original Minecraft compass, map and ender pearl items identify the actions; a trial key appears in the download popup. Get server IP opens a popup with copy buttons for the placeholder addresses `java.thehill.org` and `bedrock.thehill.org`, labeled as preview addresses. These values do not claim live DNS or server availability. The popup opens only on request, closes with Escape or its close button, and returns focus to its opening button. Its compact Copy controls use the same Stoneborn sprites as the main actions, with borders at their native size.
+The website uses the explicitly selected V79 reconstruction draft in `server-assets/campus-website-source.json`, independent of the server's template and existing player saves. The view does not grant game access. A player's own campus is downloaded through the authenticated in-game `/download` workflow, never from the public homepage.
 
-The server popup includes short Java and Bedrock joining guides. The four example images are unchanged screenshots from Minecraft's official joining guide, stored in `runtime/campus-site/assets/join-*.jpg`. Their source URLs are recorded in `runtime/campus-site/join-guide-sources.json`. They are example interfaces, not captures from Neil's current clients.
+## Prepare and preview
 
-Downloads require the organizer's password. The browser submits it to the server for each download, including when visitors follow the archive URL directly. A direct GET or HEAD request redirects to the password form. Missing or invalid password configuration disables downloads. The tour remains public.
-
-Generate a password locally with `uv run --python 3.13 python ops/set-campus-download-password.py --generate`. It prints the password once and stores only a salted PBKDF2 verifier in the ignored `runtime/campus-site/download-password.properties`. Run without `--generate` to choose a password through a hidden prompt. Use `--site <campus directory>` for another installation. Changes take effect immediately. The service allows 30 password checks per minute across all visitors, including behind a proxy, and returns a retry message once that limit is reached. Public hosting must use the existing Cloudflare and HTTPS requirements.
-
-The homepage uses the existing Stoneborn artwork and Minecraft font. Normal buttons retain the original 20/4/20/4 source pixel borders at twice their size. Hover, focus and pressed buttons use the highlighted sprite with 29/6/29/6 borders. Both retain the filled center, with accessible text drawn above it. Picture frames use the original demonstration window, with fixed corners and central ornaments at twice their native size. Only its plain edge strips stretch. Dividers also preserve their corner caps and central ornament. Asset provenance and preparation are described in [the gallery guide](build-gallery.md).
-
-## Start the local preview
-
-From the checkout root:
+Use the sibling `Hill-campus-work` workspace, the prepared Stoneborn/Minecraft browser assets in `runtime/gallery-assets`, selected title artwork in `runtime/title-blockbench`, BlueMap 5.23 CLI in `runtime/tools/bluemap`, and JDK 25. Run from the checkout root:
 
 ```powershell
-./ops/campus-site.ps1 -Action Start
+uv run --python 3.13 --with nbtlib python ops/prepare-campus-site.py --output runtime/campus-site-v79 --render
+./ops/campus-site.ps1 -Action Start -Port 8792
 ./ops/campus-site.ps1 -Action Status
 ./ops/campus-site.ps1 -Action Stop
 ```
 
-The launcher compiles the application with the existing JDK 25 installation and starts a loopback HTTP service without starting Minecraft. It uses `runtime/gallery-assets` for Stoneborn and `runtime/campus-site` for the map, photographs and download. The optional `-Port` argument chooses another local port. This workflow does not publish the site or change the remote server.
+V79 is the preview launcher's default. `-Site` can name a different prepared output. Preparation copies only terrain and level settings to a private local render snapshot, removes the saved player record, and supplies the selected asphalt resource pack to BlueMap. It never edits the authoring world or a player's save. `campus.json` marks the tour ready only after the rendered meshes and opening-view inventory are available. The previous V76 output is untouched. Use a separate output folder when replacing the selected revision.
 
-## Prepare the campus
+## Deploy the generated assets
+
+After rendering, create the deployment archive. This is an **operator-only transfer**, not a web download:
 
 ```powershell
-uv run --python 3.13 --with nbtlib python ops/prepare-campus-site.py --render
+uv run --python 3.13 python ops/prepare-campus-site.py --output runtime/campus-site-v79 --deployment-archive runtime/Hill175-public-campus-v79.zip
 ```
 
-Preparation reads the explicit selection in `server-assets/shared-campus-source.json`, currently V60. It copies terrain into an isolated snapshot, removes the saved player record and packages the world with its asphalt resource pack. It never edits the selected source or existing player saves. The public manifest contains the revision, edition, size and download checksum. Source paths remain in a private provenance file.
+The archive contains the rendered mesh tiles, browser artwork, and `SHA256SUMS`. It excludes the Minecraft world, credentials, the render snapshot, source paths, exposed live player data, and old download files. On the deployment host, extract into a new staging folder, run `sha256sum --check --quiet SHA256SUMS` there, and move the complete `campus-site` subfolder into the plugin's configured `gallery.asset-directory` (normally `/opt/hill175/plugins/Hill175/gallery-assets/`). Move the previous `campus-site` aside, then place the new folder; do not merge revisions. Install the flagged browser artwork files from the archive root into `gallery.asset-directory` as well, preserving other assets already used by the game. Set ownership so the Paper service can read all installed files. Do not copy the render workspace itself. Deploy application code through the normal Git-based server process in [Deployment](deployment.md), not by copying edited source.
 
-The exported palette omits some vanilla default properties. Preparation makes those defaults explicit in the copied world so BlueMap can render grass blocks and other affected models. The map uses daylight ambient lighting because this construction export has incomplete light data. Its initial camera is above the central campus. The tour has no school header or upper control strip.
+The Hill School's website can link **Explore The Hill School in Minecraft** to the approved public tour host's `/visit/` or link to its campus homepage. A cross-origin iframe embed is not supported: the tour shell forbids framing, and the inner `/map/` viewer allows same-origin framing only. Use a regular CMS link on `thehill.org`; publishing on the school's host or choosing and provisioning a branded tour hostname, DNS, Cloudflare/HTTPS and origin access is IT work. Do not loosen frame policy to make an embed work. Use the existing gallery/public-host nginx HTTPS setup and restrict origin ingress to the trusted proxy source IPs as described in [Deployment](deployment.md#network-and-microsoft-sso); keep the application listener on loopback. IT should confirm public-use approval for the school branding and bundled artwork (including the [Stoneborn assets](build-gallery.md)), verify the real HTTPS URL opens the rendered tour while unauthenticated, and bypass Cloudflare caching on capability and `/student-map/` responses.
 
-Rendering uses the locally installed BlueMap 5.23 CLI, Minecraft 1.21.11 rendering assets and the campus asphalt pack. Download instructions recommend Java Edition 26.2, matching the current server runtime. A full render can take several minutes. `campus.json` marks the tour ready only after rendering succeeds. To prepare a different selected revision, use a separate `--output` directory so the previous export remains available.
+## Browser routes and boundaries
 
-The complete map geometry is generated before visitors arrive. Public map files support browser caching and ETag revalidation; configuration is revalidated each time, while live data and protected downloads remain uncached. The landing page quietly warms at most 8 MiB of useful opening view assets after loading, then continues up to 32 MiB when Explore campus is hovered or focused. Data saving and slow connections disable this optional work. It stops on navigation. Run `uv run --python 3.13 python ops/prepare-campus-site.py --preload-only` to refresh the loading metadata without rendering or changing a world. Interactive 3D drawing still happens in the visitor's browser.
-
-The tour opens behind a campus photograph and loading indicator. Visitors begin in first person at X 124, Y 105, Z 178, with a detail distance of 256 blocks. Switching to a wider map view expands the detail distance to at least 512 blocks. The server prepares `map/ready.json` with the exact bounds of each nonempty rendered mesh. The viewer loads the camera's visible area first, followed by a small surrounding margin, and requests new areas as the camera moves. It keeps the cover until the visible detailed meshes are loaded and drawn. A failed tile or graphics error offers retry while keeping the partial view hidden. Close perspective views omit the coarse heightmap that makes distant buildings look like cliffs; the overview remains available when zoomed out or viewed flat. This reduces initial model data and processing while preserving the original geometry.
-
-## Artwork
-
-The compact anniversary title was built in Blockbench with Ewan Howell's Minecraft Title Generator. Its blue textured letters have a gold border, with two rockets behind them. The rockets use Minecraft's original `firework_rocket` item texture and its generated item silhouette. The editable project is `runtime/title-blockbench/hill-175-anniversary.bbmodel`; its transparent export is `runtime/title-blockbench/hill-175-blockbench.png`. The website uses that export at `runtime/campus-site/assets/hill-175-gold.png`.
-
-The header uses the unmodified crest and wordmark supplied by [The Hill School website](https://www.thehill.org/), displayed on light gray so its navy lettering remains legible. The title uses the same navy (`#001C48`) and gold (`#FFC72C`) with blue texture highlights. The official artwork stays in runtime storage alongside its source URLs in `school-artwork.json`.
-
-The landing page uses the five Minecraft screenshots Neil supplied on November 11, 2026. The second photo, showing the courtyard from above, opens first; the thumbnail selector switches between all five views without automatic rotation. The original JPEG pixels are preserved as `campus-photo-01.jpg` through `campus-photo-05.jpg` under `runtime/campus-site/assets`. Source filenames and checksums are recorded privately in `runtime/campus-site/campus-photos.json`. Earlier rendered PNGs remain preserved. This photo update does not change the separate browser tour or world download selection. The models, third party textures, world archive and rendered tiles stay in ignored runtime storage.
-
-## Routes and boundaries
-
-The root serves the landing page, `/visit/` contains the tour, `/map/` serves BlueMap, and `/download/` provides the password form. A valid password POST to `/downloads/hill-campus.zip` serves the prepared archive. The former competition gallery remains at `/gallery`, with its existing entry and private preview routes.
-
-The HTTP service serves named artwork, the prepared archive and supported map files. It rejects traversal and does not expose the snapshot, source paths, private provenance or executable map scripts. BlueMap's local language formatter requires dynamic script compilation, so that permission is scoped to `/map/`. Gallery and authentication pages retain their separate policies. If the website is later hosted through Paper, its prepared campus directory belongs under the configured gallery asset directory as `campus-site`.
+- `/` shows the campus; `/visit/` contains the interactive tour; `/map/` serves the static BlueMap viewer. Same-origin `/map/` gets the viewer's scoped browser-policy exceptions. No real player or marker files are served; the viewer's poll endpoints return empty placeholders.
+- Gallery index and anonymous submitted-entry routes are disabled. Existing signed-in team previews can be opened with the explicit private capability link, including after submission. These responses use `no-store` and `no-referrer`; do not paste preview links into public pages or log them. A token is still a bearer capability, not a browser sign-in.
+- Legacy browser download/welcome/join paths are not served, even if the previous runtime files remain on disk. The personal `/student-map/` handler, when configured, is a separate ticket service with no link from the public tour. It is not a static web asset.
+- Rendered assets support browser caching and ETag revalidation. The landing page warms a small opening-view cache; the tour reveals the 3D view after its opening meshes have loaded. Essential map controls, loading/retry feedback, and the link back to campus home remain available.

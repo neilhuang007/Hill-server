@@ -43,6 +43,9 @@ class CampusSiteFilesTest {
             assertNotEquals(etag, changed.headers().firstValue("ETag").orElseThrow());
             var settings = client.send(HttpRequest.newBuilder(URI.create(base + "/map/settings.json")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals("public, no-cache", settings.headers().firstValue("Cache-Control").orElseThrow());
+            var live = client.send(HttpRequest.newBuilder(URI.create(base + "/map/maps/campus/live/players.json")).build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, live.statusCode());
+            assertEquals("{}", live.body()); // Only an empty response, not the file on disk.
             for (String path : List.of("/map/maps/campus/live/players.json", "/download/", "/downloads/hill-campus.zip")) {
                 var privateResponse = client.send(HttpRequest.newBuilder(URI.create(base + path)).build(), HttpResponse.BodyHandlers.ofString());
                 assertTrue(privateResponse.headers().firstValue("Cache-Control").orElseThrow().contains("no-store"), path);
@@ -75,12 +78,11 @@ class CampusSiteFilesTest {
                 assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + route)).build(), HttpResponse.BodyHandlers.ofString()).statusCode(), route);
             }
             var download = client.send(HttpRequest.newBuilder(URI.create(base + "/downloads/hill-campus.zip")).build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(303, download.statusCode());
-            assertEquals("/download/", download.headers().firstValue("Location").orElseThrow());
+            assertEquals(404, download.statusCode());
+            assertTrue(download.headers().firstValue("Location").isEmpty());
             assertFalse(download.body().contains("prepared world archive"));
             var head = client.send(HttpRequest.newBuilder(URI.create(base + "/downloads/hill-campus.zip")).method("HEAD", HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
-            assertEquals(303, head.statusCode());
-            assertTrue(head.headers().firstValue("Content-Length").isEmpty());
+            assertEquals(404, head.statusCode());
             assertEquals("", head.body());
             var map = client.send(HttpRequest.newBuilder(URI.create(base + "/map/")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals("campus map", map.body());
@@ -89,11 +91,16 @@ class CampusSiteFilesTest {
             var language = client.send(HttpRequest.newBuilder(URI.create(base + "/map/lang/en.conf")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals("map language", language.body());
             var home = client.send(HttpRequest.newBuilder(URI.create(base + "/")).build(), HttpResponse.BodyHandlers.ofString());
-            assertTrue(home.body().contains("Hill 175th Anniversary"));
+            assertTrue(home.body().contains("alt=\"Hill School Minecraft Edition\""));
             assertFalse(home.body().contains("THE EXHIBITION"));
             assertFalse(home.headers().firstValue("Content-Security-Policy").orElseThrow().contains("'unsafe-eval'"));
+            assertTrue(home.body().contains("/site-assets/campus-garden.png"));
+            assertTrue(home.body().contains("href=\"/visit/\""));
+            for (String privateUi : List.of("/download", "server IP", "thehill.org", "welcome", "/gallery")) {
+                assertFalse(home.body().contains(privateUi), privateUi);
+            }
             var legacy = client.send(HttpRequest.newBuilder(URI.create(base + "/gallery")).build(), HttpResponse.BodyHandlers.ofString());
-            assertTrue(legacy.body().contains("Build gallery"));
+            assertEquals(404, legacy.statusCode());
         }
     }
 }

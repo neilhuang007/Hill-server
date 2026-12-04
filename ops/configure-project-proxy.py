@@ -28,7 +28,7 @@ def sites(values):
 
 
 def render(values, ranges):
-    cert, key, ca = auth.certificate_paths(values)
+    cert, key = auth.certificate_paths(values)
     listeners, peer = auth.nginx_ingress(values)
     content = MARKER + f'geo {peer} $hill175_project_cloudflare {{\n    default 0;\n'
     content += ''.join(f'    {network} 1;\n' for network in ranges) + '}\n'
@@ -43,7 +43,8 @@ server {{
     server_name {host};
     ssl_certificate {cert};
     ssl_certificate_key {key};
-{auth.nginx_client_tls(ca)}    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_verify_client off;
+    ssl_protocols TLSv1.2 TLSv1.3;
     access_log off;
     error_log /var/log/nginx/hill175-projects-error.log crit;
     client_max_body_size 64k;

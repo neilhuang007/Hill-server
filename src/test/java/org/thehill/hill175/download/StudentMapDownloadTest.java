@@ -32,18 +32,17 @@ class StudentMapDownloadTest {
         MapDownloadTickets store = new MapDownloadTickets(file);
         UUID player = UUID.randomUUID();
         var first = store.issue(player, START);
-        assertTrue(first.fresh());
-        assertEquals(first.ticket(), store.issue(player, START.plusSeconds(30)).ticket());
-        assertNotNull(store.lookup(first.ticket().token(), START.plusSeconds(899)));
-        assertNull(store.lookup(first.ticket().token(), START.plusSeconds(900)));
-        assertTrue(store.issue(player, START.plusSeconds(900)).fresh());
-        assertTrue(store.issue(player, START.plusSeconds(1800)).fresh());
+        var replacement = store.issue(player, START.plusSeconds(30));
+        assertNotNull(store.lookup(first.token(), START.plusSeconds(30)));
+        assertNotNull(store.lookup(replacement.token(), START.plusSeconds(929)));
+        assertNull(store.lookup(replacement.token(), START.plusSeconds(930)));
+        store.issue(player, START.plusSeconds(1800));
         assertThrows(IllegalStateException.class, () -> store.issue(player, START.plusSeconds(2700)));
-        assertTrue(store.issue(player, START.plusSeconds(3600)).fresh());
+        assertNotNull(store.issue(player, START.plusSeconds(3600)));
         String audit = Files.readString(file);
         assertTrue(audit.contains(player.toString()));
-        assertTrue(audit.contains(first.ticket().fingerprint()));
-        assertFalse(audit.contains(first.ticket().token()));
+        assertTrue(audit.contains(first.fingerprint()));
+        assertFalse(audit.contains(first.token()));
     }
 
     @Test void preparedExportIncludesOpaqueMarkerAndRejectsPrivateFilesSymlinksAndPlayerNbt() throws Exception {
@@ -91,8 +90,8 @@ class StudentMapDownloadTest {
         Path unrelated = state.resolve("retain.txt");
         Files.writeString(stale, "stale archive");
         Files.writeString(unrelated, "unrelated file");
-        try (StudentMapDownloadService service = new StudentMapDownloadService(source, state,
-                URI.create("https://downloads.example.test/student-map/"), 0, Player::isOnline)) {
+        try (StudentMapDownloadService service = new StudentMapDownloadService(state,
+                URI.create("https://downloads.example.test/student-map/"), 0, Player::isOnline, source(source))) {
             service.start();
             assertFalse(Files.exists(stale));
             assertTrue(Files.exists(unrelated));
@@ -108,8 +107,8 @@ class StudentMapDownloadTest {
                     HttpResponse.BodyHandlers.ofString());
             assertEquals(405, response.statusCode());
         }
-        assertThrows(IllegalArgumentException.class, () -> new StudentMapDownloadService(source, temp.resolve("state"),
-                URI.create("http://downloads.example.test/student-map/"), 8791, player -> true));
+        assertThrows(IllegalArgumentException.class, () -> new StudentMapDownloadService(temp.resolve("state"),
+                URI.create("http://downloads.example.test/student-map/"), 8791, player -> true, source(source)));
     }
 
     @Test void successfulArchiveTransferRecordsMapDigestAndActualServerBytesWithoutBearer() throws Exception {
@@ -121,10 +120,19 @@ class StudentMapDownloadTest {
         UUID uuid = UUID.randomUUID();
         Player player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(uuid);
-        try (StudentMapDownloadService service = new StudentMapDownloadService(source, state,
-                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true)) {
+        try (StudentMapDownloadService service = new StudentMapDownloadService(state,
+                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, source(source))) {
             service.start();
-            service.onCommand(player, null, "download", new String[0]);
+            String declined = prompt(service, player);
+            Player stranger = mock(Player.class);
+            when(stranger.getUniqueId()).thenReturn(UUID.randomUUID());
+            service.onCommand(stranger, null, "download", new String[]{"accept", declined});
+            service.onCommand(player, null, "download", new String[]{"decline", declined});
+            service.onCommand(player, null, "download", new String[]{"accept", declined});
+            assertFalse(Files.exists(state.resolve("fingerprints.tsv")));
+            String accepted = prompt(service, player);
+            Files.writeString(source.resolve("region/r.0.0.mca"), "my-new-build");
+            service.onCommand(player, null, "download", new String[]{"accept", accepted});
             ArgumentCaptor<Component> issued = ArgumentCaptor.forClass(Component.class);
             verify(player).sendMessage(issued.capture());
             String text = PlainTextComponentSerializer.plainText().serialize(issued.getValue());
@@ -142,7 +150,11 @@ class StudentMapDownloadTest {
             }
             assertNotNull(response);
             assertEquals(200, response.statusCode());
-            assertTrue(response.body().length > 0);
+            Path archiveFile = Files.write(temp.resolve("personal.zip"), response.body());
+            try (ZipFile zip = new ZipFile(archiveFile.toFile())) {
+                assertEquals("my-new-build", new String(zip.getInputStream(zip.getEntry("world/region/r.0.0.mca")).readAllBytes()));
+                assertNotNull(zip.getEntry("Hill-175-terms.txt"));
+            }
             assertEquals("no-store, max-age=0", response.headers().firstValue("cache-control").orElseThrow());
             String audit = Files.readString(state.resolve("transfers.tsv"));
             for (int attempt = 0; attempt < 100 && !audit.contains("\tCOMPLETED\t"); attempt++) {
@@ -150,6 +162,7 @@ class StudentMapDownloadTest {
                 audit = Files.readString(state.resolve("transfers.tsv"));
             }
             String fingerprint = Files.readString(state.resolve("fingerprints.tsv")).trim().split("\\t")[2];
+            assertTrue(audit.contains("\t" + DownloadTerms.ACCEPT_EVENT + "\t" + uuid + "\t" + fingerprint));
             assertTrue(audit.contains("\tISSUED\t" + uuid + "\t" + fingerprint + "\tPENDING\t0"));
             assertTrue(audit.contains("\tREADY\t" + uuid + "\t" + fingerprint));
             assertTrue(audit.contains("\tSTARTED\t" + uuid + "\t" + fingerprint));
@@ -191,13 +204,36 @@ class StudentMapDownloadTest {
         } catch (UnsupportedOperationException | java.nio.file.FileSystemException ignored) { return; }
         Player player = mock(Player.class);
         when(player.getUniqueId()).thenReturn(UUID.randomUUID());
-        try (StudentMapDownloadService service = new StudentMapDownloadService(source, state,
-                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true)) {
+        try (StudentMapDownloadService service = new StudentMapDownloadService(state,
+                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, source(source))) {
             service.start();
-            service.onCommand(player, null, "download", new String[0]);
+            String accepted = prompt(service, player);
+            service.onCommand(player, null, "download", new String[]{"accept", accepted});
             verify(player, never()).sendMessage(any(Component.class));
             assertEquals("private", Files.readString(outside));
         }
+    }
+
+    private String prompt(StudentMapDownloadService service, Player player) {
+        service.onCommand(player, null, "download", new String[0]);
+        var buttons = ArgumentCaptor.forClass(Component.class);
+        verify(player).sendMessage(buttons.capture());
+        var click = (net.kyori.adventure.text.event.ClickEvent.Payload.Text) buttons.getValue().clickEvent().payload();
+        clearInvocations(player);
+        return click.value().split(" ")[2];
+    }
+
+    private StudentMapDownloadService.CampusSource source(Path live) {
+        return new StudentMapDownloadService.CampusSource() {
+            public String ownedCampus(Player owner) { return owner.getUniqueId().toString(); }
+            public StudentMapDownloadService.SnapshotCopy snapshot(Player owner, String campus, Path destination) throws IOException {
+                assertEquals(owner.getUniqueId().toString(), campus);
+                Files.copy(live.resolve("level.dat"), destination.resolve("level.dat"));
+                Files.createDirectory(destination.resolve("region"));
+                Files.copy(live.resolve("region/r.0.0.mca"), destination.resolve("region/r.0.0.mca"));
+                return () -> { };
+            }
+        };
     }
 
     private void levelDat(Path source, boolean includePlayer) throws IOException {

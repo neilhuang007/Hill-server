@@ -353,7 +353,7 @@ html.welcome-open {
     margin: 0 auto 32px;
     width: min(680px, 88%);
 }
-.anniversary-logo {
+.campus-logo {
     width: 100%;
     height: auto;
     filter: drop-shadow(0 9px 0 #00000029) drop-shadow(0 8px 22px #07121a55);
@@ -606,7 +606,7 @@ html.welcome-open {
     place-items: center;
     padding: 24px;
     overflow: auto;
-    background: linear-gradient(#07131b66, #07131bbd), url("/site-assets/campus-photo-02.jpg") center / cover;
+    background: linear-gradient(#07131b66, #07131bbd), url("/site-assets/campus-garden.png") center / cover;
 }
 .map-loading[hidden], .map-loading button[hidden] { display: none; }
 .map-loading-card { width: min(420px, 100%); padding: 32px; background: var(--stone); text-align: center; }
@@ -868,8 +868,8 @@ body {
     pointer-events: none;
 }
 .hero h1 {
-    width: 340px;
-    max-width: 90%;
+    width: 680px;
+    max-width: 100%;
     margin-bottom: 28px;
 }
 .hero-content {
@@ -1034,9 +1034,6 @@ body {
         padding: 0 32px 60px;
         gap: 16px;
     }
-    .hero h1 {
-        width: 320px;
-    }
     .hero-content {
         padding-top: 130px;
     }
@@ -1046,8 +1043,7 @@ body {
         min-height: 590px;
     }
     .hero h1 {
-        width: 280px;
-        max-width: 90%;
+        width: 100%;
         margin-bottom: 28px;
     }
     .hero-content {
@@ -1060,27 +1056,21 @@ body {
     }
 }
 
-/* A single campus view, with native item artwork for the main actions. */
-.landing-page { min-height: 100svh; display: flex; flex-direction: column; }
-.landing-page main { flex: 1; display: flex; }
-.landing-page .hero { width: 100%; height: auto; min-height: max(540px, 100svh); border-bottom: 0; }
-.landing-page .hero-content { width: min(1120px, 100%); align-self: start; padding: clamp(28px, 6svh, 72px) 18px 150px; }
-.landing-page .hero-actions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; }
-.landing-page .hero-actions .item-button { min-width: 0; padding-inline: 18px; }
-.server-dialog h2 { font: 24px/1.5 var(--pixel); margin-bottom: 12px; }
-.server-address-list { display: grid; gap: 22px; margin-top: 26px; }
-.server-copy-row { display: flex; align-items: stretch; gap: 10px; margin-top: 8px; }
-.server-copy-row input { min-width: 0; font-size: 16px; }
-.server-copy-status { min-height: 24px; margin-top: 16px; }
-@media (max-width: 1000px) {
-    .landing-page .hero-actions { grid-template-columns: minmax(0, 340px); justify-content: center; gap: 14px; }
+/* Leave the garden in view between the title and the single tour action. */
+.landing-page .hero { width: 100%; height: auto; min-height: max(460px, 100svh); border-bottom: 0; }
+.landing-page .hero-content {
+    display: flex;
+    min-height: inherit;
+    width: min(860px, 100%);
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 64px;
+    padding: clamp(18px, 4svh, 40px) 18px max(26px, env(safe-area-inset-bottom));
 }
-.landing-page .hero-shade { background: linear-gradient(180deg, #07131b2b, transparent 48%, #07131b70); }
-.photo-selector { position: absolute; bottom: max(24px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); display: flex; gap: 10px; padding: 10px; max-width: calc(100% - 32px); background: #101b1b9c; border: 1px solid #fff3; backdrop-filter: blur(12px); }
-.photo-choice { display: block; width: clamp(48px, 8vw, 112px); height: clamp(44px, 5vw, 66px); flex-shrink: 1; min-width: 0; border: 2px solid transparent; opacity: .72; transition: opacity .15s, border-color .15s; }
-.photo-choice img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.photo-choice:hover, .photo-choice:focus-visible, .photo-choice[aria-current="true"] { opacity: 1; border-color: var(--gold); }
-.photo-choice:focus-visible { outline-offset: 3px; }
+.landing-page .hero-shade { background: linear-gradient(180deg, #07131b22, transparent 56%, #07131bd9); }
+.campus-invitation .item-button { min-width: 0; max-width: 100%; padding-inline: 24px; }
+.campus-invitation .hero-note { margin: 18px auto 0; }
+.visit-help a { color: #fff; margin-inline-end: 16px; text-decoration: underline; }
 .landing-credits { display: flex; justify-content: space-between; gap: 12px; padding: 18px 28px; color: var(--muted); font-size: 11px; }
 .landing-credits a:hover { color: var(--gold); }
 .item-icon { display: inline-block; width: 32px; height: 32px; object-fit: contain; image-rendering: pixelated; flex-shrink: 0; }

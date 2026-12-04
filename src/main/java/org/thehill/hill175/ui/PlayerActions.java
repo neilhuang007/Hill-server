@@ -16,6 +16,7 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.access.AccessControl;
+import org.thehill.hill175.auth.SsoPlayerSessions;
 import org.thehill.hill175.blueprint.BlueprintRepository;
 import org.thehill.hill175.blueprint.BlueprintService;
 import org.thehill.hill175.competition.CompetitionModule;
@@ -41,7 +42,7 @@ import java.util.function.Consumer;
  */
 public final class PlayerActions implements Listener, AutoCloseable {
     public record Choice(String label, Runnable run) {}
-    private record View(UUID id, String participant, UUID world, long opened) {}
+    private record View(UUID id, String participant, SsoPlayerSessions.Step schoolStep, UUID world, long opened) {}
     private final Map<UUID, View> active = new HashMap<>();
     private final JavaPlugin plugin;
     private final CompetitionModule competition;
@@ -109,7 +110,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
         screen.add(command(p, Material.GRASS_BLOCK, "My Campus", "Go to your own copy of the Hill campus.", "campus home").withClick("Click to go!"));
         if (blueprint != null) {
             screen.add(new Icon(Material.BEACON, "Shared Blueprint", "Fly through the shared Hill campus that every campus copies. Look only.",
-                    () -> staging.visit(p)).withClick("Click to visit!"));
+                    () -> visitBlueprint(p)).withClick("Click to visit!"));
             screen.add(new Icon(Material.PLAYER_HEAD, "Friends", "Invite friends to build in your campus, or visit theirs.", () -> competition.openParty(p)));
             if (hasCampus(p)) screen.add(new Icon(Material.TNT, "Reset My Campus", "Start over from the newest shared blueprint.", () -> confirmReset(p))
                     .withColor(net.kyori.adventure.text.format.NamedTextColor.RED).withClick("Click to reset!"));
@@ -140,7 +141,8 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 lines.add("Send builds with the emerald.");
             }
         }
-        return new Icon(Material.PLAYER_HEAD, p.getName(), "", null).withHead(p).withLore(lines).withClick(null);
+        String name = competition.usesMicrosoftAuthentication() ? competition.displayName(competition.participantKey(p)) : p.getName();
+        return new Icon(Material.PLAYER_HEAD, name, "", null).withHead(p).withLore(lines).withClick(null);
     }
 
     private void back(IconMenu.Screen screen, Player p) { screen.back("Hill Menu", () -> open(p)); }
@@ -200,17 +202,30 @@ public final class PlayerActions implements Listener, AutoCloseable {
         var screen = icons.screen("Help")
                 .add(command(p, Material.BOOK, "Rules", "Show the server rules in chat.", "rules").withClick("Click to read!"))
                 .add(command(p, Material.KNOWLEDGE_BOOK, "How to Play", "Show how everything works in chat.", "help").withClick("Click to read!"))
-                .add(command(p, Material.MAP, "Download Campus Map", "Get a private link to download the campus.", "download").withClick("Click to get the link!"));
+                .add(command(p, Material.MAP, "Download My Campus", "Save your own edited campus for private offline play.", "download").withClick("Review download terms"));
         back(screen, p);
         screen.show(p);
     }
 
+    public void admin(Player player) {
+        fields(player, "Administrator Sign In", "Enter the administrator password.",
+                List.of(field("Password", "", 128)), values -> access.adminPassword(player, values.getFirst()));
+    }
+
     private void authentication(Player p) {
         if (competition.usesMicrosoftAuthentication()) {
-            show(p, "School Sign In", "Open your school sign in link in chat, then enter the code from your browser.", List.of(
-                    new Choice("Get Sign In Link", () -> competition.verify(p, null)),
-                    new Choice("Enter Browser Code", () -> fields(p, "Confirm School Account", "Use the code from your own browser.",
-                            List.of(field("Code", "", 32)), v -> competition.verify(p, v.getFirst())))));
+            switch (competition.schoolSignInStep(p)) {
+                case VERIFY_SCHOOL -> fields(p, "Enter Browser Code",
+                        "Sign in using the Hill link in chat, then enter the code from your own browser. Need a new link? Close this form and type /verify.",
+                        List.of(field("Code", "", 32)), values -> competition.verify(p, values.getFirst()));
+                case CREATE_PASSWORD -> fields(p, "Create server password",
+                        "Choose a unique password for this Minecraft server, not your Hill/Microsoft password. Do not use spaces.",
+                        List.of(field("Password", "", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH),
+                                field("Repeat password", "", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH)),
+                        v -> competition.register(p, v.get(0), v.get(1)));
+                case LOGIN -> fields(p, "Sign In", "Enter your server password. Forgot it? Close this form and use /verify reset.",
+                        List.of(field("Password", "", 128)), v -> competition.login(p, v.getFirst()));
+            }
         } else {
             show(p, "Competition Sign In", "Use your competition password.", List.of(
                     new Choice("Sign In", () -> fields(p, "Sign In", "Enter your competition password.",
@@ -221,9 +236,8 @@ public final class PlayerActions implements Listener, AutoCloseable {
         }
     }
 
-    /** The hub's Blueprint guide sends a build, like the emerald in the campus hotbar. */
-    public void blueprint(Player p) {
-        if (staging != null && competition.isAuthenticated(p)) staging.box(p);
+    public void visitBlueprint(Player player) {
+        if (staging != null && competition.isAuthenticated(player)) staging.visit(player);
     }
 
     public void sync(Player p) {
@@ -247,8 +261,9 @@ public final class PlayerActions implements Listener, AutoCloseable {
     private void staff(Player p) {
         List<Icon> page = new ArrayList<>();
         if (canReviewBuilds(p)) page.add(replays(p));
-        var target = field("Player name or account ID", "", 100);
-        var reason = field("Reason", "", 300);
+        String playerName = competition.usesMicrosoftAuthentication() ? "Minecraft username or full Hill name" : "Minecraft username";
+        var target = field(playerName, "", 200);
+        var reason = field("Reason (plain text)", "", AccessControl.MAX_REASON_LENGTH);
         if (blueprint != null && blueprint.allowedActions(p).contains("review")) {
             long waiting;
             try { waiting = blueprint.repository().summaries().stream().filter(summary -> summary.status() == BlueprintRepository.Status.PENDING).count(); }
@@ -264,14 +279,15 @@ public final class PlayerActions implements Listener, AutoCloseable {
         }
         if (access.mayReviewReplays(p)) {
             if (p.hasPermission("hill175.replay")) {
-                page.add(input(p, Material.CLOCK, "Recent Incidents", "hillreplay recent",
-                        field("Minutes (1 to 120)", "15", 3), field("Player name or UUID (optional)", "", 36)));
-                page.add(input(p, Material.RECOVERY_COMPASS, "Play Incident Timeline", "hillreplay play",
-                        field("Minutes (1 to 120)", "15", 3), field("Player name or UUID (optional)", "", 36)));
+                var minutes = field("Minutes (1 to 120)", "15", 3);
+                var filter = field(playerName + " (optional)", "", 200);
+                page.add(input(p, Material.CLOCK, "Recent Incidents", "hillreplay recent", minutes, filter));
+                page.add(input(p, Material.RECOVERY_COMPASS, "Play Incident Timeline", "hillreplay play", minutes, filter));
             }
             page.add(input(p, Material.NAME_TAG, "Account Details", "hillstaff info", target));
         }
         page.add(command(p, Material.PLAYER_HEAD, "My Role", "Show your staff role in chat.", "hillstaff whoami").withHead(p).withClick("Click to show!"));
+        page.add(command(p, Material.BOOK, "Staff Command Help", "Show the staff commands your role can use.", "hillstaff help"));
         if (blueprint != null && blueprint.allowedActions(p).contains("backup")) {
             page.add(command(p, Material.CHEST, "Save Blueprint Snapshot", "Back up the shared blueprint now.", "blueprint backup"));
             page.add(command(p, Material.BOOKSHELF, "List Blueprint Snapshots", "Show saved blueprint backups.", "blueprint backups"));
@@ -289,7 +305,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
             page.add(input(p, Material.FEATHER, "Kick Player", "hillstaff kick", target, reason));
         }
         if (p.hasPermission("hill175.roles.manage")) page.add(input(p, Material.GOLD_INGOT, "Assign Role", "hillstaff role", target,
-                field("Role (player, staff, moderator or administrator)", "", 16)));
+                field("Role (player, staff, or moderator)", "", 16)));
         var screen = icons.screen("Staff").addAll(page);
         back(screen, p);
         screen.show(p);
@@ -332,8 +348,13 @@ public final class PlayerActions implements Listener, AutoCloseable {
 
     private String identity(Player p) { return competition.isAuthenticated(p) ? competition.participantKey(p) : null; }
 
+    private SsoPlayerSessions.Step schoolStep(Player p, String participant) {
+        return participant == null && competition.usesMicrosoftAuthentication() ? competition.schoolSignInStep(p) : null;
+    }
+
     private View begin(Player p) {
-        View view = new View(UUID.randomUUID(), identity(p), p.getWorld().getUID(), System.nanoTime());
+        String participant = identity(p);
+        View view = new View(UUID.randomUUID(), participant, schoolStep(p, participant), p.getWorld().getUID(), System.nanoTime());
         active.put(p.getUniqueId(), view);
         return view;
     }
@@ -345,6 +366,10 @@ public final class PlayerActions implements Listener, AutoCloseable {
                     || !java.util.Objects.equals(view.participant, identity(p)) || !view.world.equals(p.getWorld().getUID())
                     || System.nanoTime() - view.opened > LIFETIME.toNanos() || !access.allowed(p)) return;
             if (!forms.isBedrock(p)) p.closeDialog();
+            if (view.schoolStep != schoolStep(p, view.participant)) {
+                open(p);
+                return;
+            }
             action.run();
         });
     }

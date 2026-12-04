@@ -61,18 +61,47 @@ class MicrosoftSsoServiceTest {
         }
     }
 
-    @Test void bannedSchoolIdentityCannotUseExistingLinksOrAddANewGameAlias() throws Exception {
+    @Test void passwordsPersistPerAliasAndOneSchoolBanRejectsAllPasswordsAndFutureLinks() throws Exception {
+        String first = "java:" + UUID.randomUUID();
+        String second = "bedrock:12345";
+        char[] firstPassword = "java-password".toCharArray();
+        char[] secondPassword = "bedrock-password".toCharArray();
         try (var service = service()) {
             UUID connection = UUID.randomUUID();
-            String linked = "java:" + UUID.randomUUID();
-            var proof = authorize(service, connection, linked);
-            service.confirm(connection, proof.code());
+            var proof = authorize(service, connection, first);
+            var verified = service.confirm(connection, proof.code());
+            assertFalse(service.hasPassword(first));
+            assertThrows(SsoException.class, () -> service.savePassword(second, verified, firstPassword, false));
+            service.savePassword(first, verified, firstPassword, false);
+            UUID otherConnection = UUID.randomUUID();
+            var otherProof = authorize(service, otherConnection, second);
+            service.savePassword(second, service.confirm(otherConnection, otherProof.code()), secondPassword, false);
+        }
+        try (var service = service()) {
+            assertTrue(service.hasPassword(first));
+            assertThrows(SsoException.class, () -> service.login(second, firstPassword));
+            for (var login : java.util.List.of(service.login(first, firstPassword), service.login(second, secondPassword))) {
+                assertEquals(person.participantKey(), login.participantKey());
+                assertEquals(person.displayName(), login.displayName());
+                assertTrue(login.viaPassword());
+                assertThrows(SsoException.class, () -> service.savePassword(first, login, secondPassword, true));
+            }
+            UUID reset = UUID.randomUUID();
+            var resetCode = authorize(service, reset, first);
+            var resetProof = service.confirm(reset, resetCode.code());
+            char[] replacement = "replacement-password".toCharArray();
+            assertThrows(SsoException.class, () -> service.savePassword(first, resetProof, replacement, false));
+            service.savePassword(first, resetProof, replacement, true);
+            assertThrows(SsoException.class, () -> service.login(first, firstPassword));
+            assertEquals(person.participantKey(), service.login(first, replacement).participantKey());
             UUID fresh = UUID.randomUUID();
-            var freshProof = authorize(service, fresh, "bedrock:12345");
+            var freshProof = authorize(service, fresh, "bedrock:67890");
             service.admissionGuard(subject -> {
                 if (subject.equals(person.participantKey())) throw new SsoException("Banned school account");
             });
-            assertThrows(SsoException.class, () -> service.begin(UUID.randomUUID(), linked, "RenamedPlayer"));
+            assertThrows(SsoException.class, () -> service.login(first, replacement));
+            assertThrows(SsoException.class, () -> service.login(second, secondPassword));
+            assertThrows(SsoException.class, () -> service.begin(UUID.randomUUID(), first, "RenamedPlayer"));
             assertThrows(SsoException.class, () -> service.confirm(fresh, freshProof.code()));
         }
     }

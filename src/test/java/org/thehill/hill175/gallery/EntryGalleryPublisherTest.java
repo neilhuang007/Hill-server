@@ -29,15 +29,15 @@ class EntryGalleryPublisherTest {
 
         assertEquals("{\"entries\":[]}", publisher.publicIndexJson());
         assertTrue(publisher.entryManifest(entry.id()).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, null).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, other.previewToken()).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, "../../captures.properties").isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, null).isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, other.previewToken()).isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, "../../captures.properties").isEmpty());
         String preview = publisher.previewManifest(entry.previewToken()).orElseThrow();
         assertTrue(preview.contains("?token=" + entry.previewToken()));
         assertFalse(preview.contains("private-school-participant"));
         assertFalse(preview.contains("secret_world"));
         assertFalse(preview.contains("yaw"));
-        assertTrue(publisher.image(entry.id(), 1, entry.previewToken()).isPresent());
+        assertTrue(publisher.previewImage(entry.id(), 1, entry.previewToken()).isPresent());
     }
 
     @Test
@@ -50,15 +50,15 @@ class EntryGalleryPublisherTest {
         assertTrue(publisher.entryManifest(entry.id()).isEmpty());
         acceptImage(publisher, entry, 3);
         assertTrue(publisher.entryManifest(entry.id()).isPresent());
-        assertTrue(publisher.image(entry.id(), 1, null).isPresent());
+        assertTrue(publisher.previewImage(entry.id(), 1, null).isEmpty());
         assertFalse(publisher.publicIndexJson().contains(entry.previewToken()));
 
         entry.clearSubmission();
         publisher.update(entry);
         assertEquals("{\"entries\":[]}", publisher.publicIndexJson());
         assertTrue(publisher.entryManifest(entry.id()).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, null).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, entry.previewToken()).isPresent());
+        assertTrue(publisher.previewImage(entry.id(), 1, null).isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, entry.previewToken()).isPresent());
     }
 
     @Test
@@ -85,12 +85,12 @@ class EntryGalleryPublisherTest {
         EntryGalleryPublisher publisher = new EntryGalleryPublisher(directory, List.of(entry));
         acceptImage(publisher, entry, 1);
         publisher.invalidateImage(entry, 1);
-        assertTrue(publisher.image(entry.id(), 1, entry.previewToken()).isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, entry.previewToken()).isEmpty());
         assertFalse(new EntryGalleryPublisher(directory, List.of(entry)).hasImage(entry, 1));
         acceptImage(publisher, entry, 1);
         publisher.remove(entry.id());
         assertTrue(publisher.previewManifest(entry.previewToken()).isEmpty());
-        assertTrue(publisher.image(entry.id(), 1, entry.previewToken()).isEmpty());
+        assertTrue(publisher.previewImage(entry.id(), 1, entry.previewToken()).isEmpty());
     }
 
     @Test

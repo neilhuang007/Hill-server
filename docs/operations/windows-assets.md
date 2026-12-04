@@ -90,6 +90,31 @@ No lobby map is included in the packet. Without `hill_auth\` the server keeps th
 lobby it already has, or builds its own plain one. Supply only a lobby map the
 school is permitted to use.
 
+## Local join comparison
+
+From this workstation, start the staged gameplay preview with
+`./ops/start-join-preview.ps1 -Mode Development` (Java `127.0.0.1:25566`) or
+`./ops/start-join-preview.ps1 -Mode Microsoft` (`127.0.0.1:25567`). Use separate
+Paper saves and identity stores under `runtime/hill175-join-preview/`, staging
+identical `world-templates/`, plugin, and gameplay settings in both. A login
+map approved only for local inspection must not be copied to a school deployment.
+Both previews require a signed-in Java client. The Microsoft console prompts for
+real Entra settings privately. To preview only link generation, add `-LinkOnly`
+with `-TenantId` and `-ClientId` set to the public IDs of the school app. This skips
+the secret prompt and sends a private, clickable **Open Microsoft sign-in** link in
+Minecraft chat on first join or `/verify`. It goes directly to Microsoft and cannot
+redeem a code. In full Microsoft mode, `/verify` issues the school's start link;
+the browser needs the configured HTTPS origin to route to that same Paper instance.
+
+For these previews the gallery stays disabled. Put only the illustrated Java
+`campus-pack.zip` in `runtime/hill175-join-preview/pack-only/` and the matching map
+assets in each plugin's asset directory. From the checkout root, run the ZIP server
+in its own console before launching Paper:
+
+```powershell
+& ./runtime/tools/jdk25/jdk-25.0.4.1+1/bin/jwebserver.exe -b 127.0.0.1 -p 18789 -d (Resolve-Path ./runtime/hill175-join-preview/pack-only) -o none
+```
+
 ## Existing server folder
 
 To update a server that was set up by hand: stop Paper and back up the folder,

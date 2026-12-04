@@ -79,7 +79,7 @@ class PlotReentryTest {
             return null;
         }).when(player).setGameMode(any(GameMode.class));
 
-        authenticatedSessions(competition).add(PLAYER_ID);
+        authenticatedSessions(competition).put(PLAYER_ID, "builder");
         activeKits(competition).put(PLAYER_ID, "owner:" + ENTRY_ID);
 
         competition.refreshMovementMode(player, new Location(buildWorld, 1.5, 2.0, 1.5));
@@ -92,10 +92,10 @@ class PlotReentryTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static Set<UUID> authenticatedSessions(CompetitionModule competition) throws Exception {
+    private static Map<UUID, String> authenticatedSessions(CompetitionModule competition) throws Exception {
         Field field = CompetitionModule.class.getDeclaredField("authenticatedSessions");
         field.setAccessible(true);
-        return (Set<UUID>) field.get(competition);
+        return (Map<UUID, String>) field.get(competition);
     }
 
     @SuppressWarnings("unchecked")

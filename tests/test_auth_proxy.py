@@ -33,7 +33,7 @@ class AuthProxyTest(unittest.TestCase):
     def test_generated_site_restricts_peer_host_tls_and_upstream(self):
         content = proxy.render(self.config(), self.ranges())
         for expected in ["geo $realip_remote_addr", "default 0;", "173.245.48.0/20 1;",
-                         "2400:cb00::/32 1;", "ssl_verify_client on;", "server_name school.example.org;",
+                         "2400:cb00::/32 1;", "ssl_verify_client off;", "server_name school.example.org;",
                          "if ($hill175_cloudflare_peer = 0) { return 444; }",
                          "proxy_pass http://127.0.0.1:9087;", "proxy_set_header Host school.example.org;",
                          "access_log off;", "proxy_cache off;", "/etc/hill175/tls/origin.key"]:
@@ -45,7 +45,7 @@ class AuthProxyTest(unittest.TestCase):
         content = proxy.render(self.config() | {"HILL175_NGINX_PROXY_PROTOCOL_PORT": "8444"}, self.ranges())
         self.assertIn("listen 127.0.0.1:8444 ssl proxy_protocol;", content)
         self.assertIn("geo $proxy_protocol_addr $hill175_cloudflare_peer", content)
-        self.assertIn("ssl_verify_client on;", content)
+        self.assertIn("ssl_verify_client off;", content)
         self.assertNotIn("listen 443 ssl;", content)
         self.assertNotIn("listen [::]:443", content)
 
@@ -68,7 +68,7 @@ class AuthProxyTest(unittest.TestCase):
             proxy.validate_prepared(self.config(), staged)
             with self.assertRaises(ValueError):
                 proxy.validate_prepared(self.config() | {"HILL175_AUTH_PORT": "9088"}, staged)
-            staged.write_text(content.replace("ssl_verify_client on;", "ssl_verify_client off;"), encoding="utf-8")
+            staged.write_text(content.replace("ssl_verify_client off;", "ssl_verify_client on;"), encoding="utf-8")
             with self.assertRaises(ValueError):
                 proxy.validate_prepared(self.config(), staged)
 

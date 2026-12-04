@@ -236,6 +236,7 @@ verify_primary_trio_seed_and_config() {
   require_line "${PRIMARY_TRANSITION_MARKER}" "survival_end_world=world_the_end"
   require_line "${PRIMARY_TRANSITION_MARKER}" "seed=${seed}"
 
+  require_line "${SERVER_PROPERTIES}" "allow-flight=true"
   require_line "${SERVER_PROPERTIES}" "level-name=world"
   require_line "${SERVER_PROPERTIES}" "level-seed=${seed}"
   require_line "${SERVER_PROPERTIES}" "generate-structures=true"

@@ -1,7 +1,7 @@
 # Shared Hill campus
 
-Neil selected V76 from `E:\projects\Hill-campus-work` as the server campus
-on November 23, 2026, replacing the November 3 V60 selection. The selection is recorded in
+The December 3 server template uses V79, the playable draft selected in
+`E:\projects\Hill-campus-work\HANDOFF.md`, replacing the November 23 V76 selection. The selection is recorded in
 `server-assets/shared-campus-source.json`. It is still a visual review candidate.
 The template seeds `hill_campus` once. Normal restarts preserve student work;
 changing the template does not overwrite the shared campus.
@@ -19,8 +19,9 @@ Every signed in student arrives in the same Creative campus and can edit
 anywhere inside its boundary. Hotbar slot 9 holds the campus map. Holding it
 shows the official school illustration, even without a resource pack. Right
 click it or use `/campus` to open the larger map screen. Java uses a native
-dialog without the inventory panel. Accept the optional resource pack for
-the larger illustration and its building zoom. Hover a printed map number to
+dialog without the inventory panel. The first time you open the map in a session,
+Minecraft offers the optional pack for the larger illustration and its building zoom.
+Joining the server does not request it. Hover a printed map number to
 see its name, then click that number to teleport directly. The Buildings list
 also teleports directly. Named choices remain available if the pack is declined.
 Bedrock uses native forms with building choices.
@@ -42,7 +43,14 @@ the previous map assets and install `campus-pack.zip`, `campus-map.png`,
 `campus-core.png`, `campus-held.png`, `campus-map-source.json` and
 `campus-map-labels.json` in
 `plugins/Hill175/gallery-assets`. Restart to load the held artwork and new pack
-hash. Keep these generated assets outside Git. The source selection is recorded
+hash. For Java players to receive the optional pack without a gallery, publish only
+`campus-pack.zip` at the root of a player-reachable HTTPS origin and set
+`HILL175_CAMPUS_PACK_PUBLIC_URL` to that origin. The copy the plugin loads and the
+one served to clients must be identical. On a private IPv4 LAN you can instead use
+an HTTP pack origin on Paper's explicit `server-ip`. Leave `HILL175_GALLERY_PUBLIC_URL`
+unset and leave `resource-pack=` blank in `server.properties` to avoid a second,
+join-time offer.
+Keep these generated assets outside Git. The source selection is recorded
 in `server-assets/campus-map-source.json`.
 
 Verify clickable artwork with

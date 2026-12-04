@@ -34,6 +34,7 @@ import org.thehill.hill175.party.PartyStore.Phase;
 import org.thehill.hill175.ui.IconMenu;
 import org.thehill.hill175.world.WorldModule;
 
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -142,6 +143,28 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         return campus == null ? Optional.empty() : entry(campus);
     }
 
+    public DownloadCampus ownedDownloadCampus(Player player) throws IOException {
+        if (!Bukkit.isPrimaryThread()) throw new IllegalStateException("Campus lookup requires the server thread.");
+        if (closed || unavailable || !authenticated(player)) throw new IOException("Your personal campus is unavailable.");
+        String owner = competition.participantKey(player);
+        Campus campus = campuses.get(owner);
+        if (campus == null) throw new IOException("You do not have a personal campus ready to download. Use /party home first.");
+        if (campus.phase() != Phase.READY || !campus.ownerKey().equals(owner) || campusesByEntry.get(campus.entryId()) != campus) {
+            throw new IOException("Your personal campus is still preparing or locked.");
+        }
+        String expectedWorld = "hill_people_" + campus.entryId().toString().replace("-", "").substring(0, 12);
+        Entry entry = entry(campus).orElse(null);
+        if (entry == null || !PERSONAL_CAMPUS_MARKER.equals(entry.selectedBuildingId()) || !expectedWorld.equals(entry.worldName())
+                || frozen.test(entry)) throw new IOException("Your personal campus record is unavailable or locked.");
+        World world = Bukkit.getWorld(expectedWorld);
+        if (world == null) throw new IOException("Open your saved personal campus with /party home before downloading it.");
+        if (!expectedWorld.equals(world.getName()) || world.getEnvironment() != World.Environment.NORMAL
+                || !worlds.isPeopleWorldReady(expectedWorld)) throw new IOException("Your personal campus world is unavailable.");
+        return new DownloadCampus(campus.entryId(), owner, expectedWorld, world);
+    }
+
+    public record DownloadCampus(UUID entryId, String ownerKey, String worldName, World world) { }
+
     public boolean home(Player player) {
         if (!available(player)) return false;
         try {
@@ -219,38 +242,51 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] arguments) {
         if (!(sender instanceof Player player) || unavailable || closed || !authenticated(player)) return List.of();
-        String action = command.getName().equalsIgnoreCase("invite") || alias.equalsIgnoreCase("invite")
-                ? "invite" : arguments.length > 0 ? arguments[0].toLowerCase(Locale.ROOT) : "";
         boolean inviteAlias = command.getName().equalsIgnoreCase("invite") || alias.equalsIgnoreCase("invite");
+        String identity = competition.participantKey(player);
+        Campus campus = campuses.get(identity);
+        Instant now = Instant.now();
         if (!inviteAlias && arguments.length == 1) {
             List<String> choices = new ArrayList<>(COMMAND_ACTIONS);
-            String identity = competition.participantKey(player);
-            plugin.getServer().getOnlinePlayers().stream().filter(this::authenticated)
-                    .filter(target -> !competition.participantKey(target).equals(identity))
-                    .map(Player::getName).filter(name -> !COMMAND_ACTIONS.contains(name.toLowerCase(Locale.ROOT)))
-                    .forEach(choices::add);
+            inviteGameNames(player, identity, campus, now).stream()
+                    .filter(name -> !COMMAND_ACTIONS.contains(name.toLowerCase(Locale.ROOT))).forEach(choices::add);
             return matching(choices, arguments[0]);
         }
         if (arguments.length != (inviteAlias ? 1 : 2)) return List.of();
-        List<String> choices = new ArrayList<>();
-        if (action.equals("invite")) {
-            String identity = competition.participantKey(player);
-            plugin.getServer().getOnlinePlayers().stream().filter(this::authenticated)
-                    .filter(target -> !competition.participantKey(target).equals(identity))
-                    .map(Player::getName).forEach(choices::add);
-        } else if (action.equals("remove") || action.equals("revoke")) {
-            Campus campus = campuses.get(competition.participantKey(player));
-            if (campus != null) {
-                if (action.equals("remove")) choices.addAll(campus.guests().values());
-                else campus.invitations().values().stream().filter(invite -> invite.active(Instant.now()))
-                        .map(Invitation::label).forEach(choices::add);
+        String action = inviteAlias ? "invite" : arguments[0].toLowerCase(Locale.ROOT);
+        Set<String> eligible = new HashSet<>();
+        switch (action) {
+            case "invite" -> {
+                return matching(inviteGameNames(player, identity, campus, now), arguments[arguments.length - 1]);
             }
-        } else if (List.of("accept", "decline", "join", "visit", "leave").contains(action)) {
-            Section section = action.equals("accept") || action.equals("decline") ? Section.INCOMING : Section.CAMPUSES;
-            eligibleCampuses(player, section).stream().map(Campus::ownerLabel).forEach(choices::add);
-            if (action.equals("join")) eligibleCampuses(player, Section.INCOMING).stream().map(Campus::ownerLabel).forEach(choices::add);
+            case "remove" -> { if (campus != null) eligible.addAll(campus.guests().keySet()); }
+            case "revoke" -> {
+                if (campus != null) campus.invitations().forEach((key, invite) -> { if (invite.active(now)) eligible.add(key); });
+            }
+            case "accept", "decline" -> eligibleCampuses(player, Section.INCOMING).forEach(candidate -> eligible.add(candidate.ownerKey()));
+            case "join", "visit", "leave" -> {
+                eligibleCampuses(player, Section.CAMPUSES).forEach(candidate -> eligible.add(candidate.ownerKey()));
+                if (action.equals("join")) eligibleCampuses(player, Section.INCOMING).forEach(candidate -> eligible.add(candidate.ownerKey()));
+                if (action.equals("leave")) eligible.remove(identity);
+            }
+            default -> { }
         }
-        return matching(choices, arguments[arguments.length - 1]);
+        return matching(visibleGameNames(player, eligible::contains), arguments[arguments.length - 1]);
+    }
+
+    private List<String> inviteGameNames(Player player, String owner, Campus campus, Instant now) {
+        return visibleGameNames(player, key -> {
+            if (owner.equals(key)) return false;
+            if (campus == null) return true;
+            Invitation pending = campus.invitations().get(key);
+            return !campus.guests().containsKey(key) && (pending == null || !pending.active(now));
+        });
+    }
+
+    private List<String> visibleGameNames(Player player, java.util.function.Predicate<String> eligible) {
+        // Do not complete school display names or account IDs. The menus still support choosing offline players.
+        return plugin.getServer().getOnlinePlayers().stream().filter(this::authenticated).filter(player::canSee)
+                .filter(target -> eligible.test(competition.participantKey(target))).map(Player::getName).toList();
     }
 
     private Campus ensurePersonalCampus(Player player) {
@@ -815,7 +851,8 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
     }
 
     private static String usage() {
-        return "Use /party for the menu, /invite <player> to invite, or /party join to accept and join. Owner names still work with /party accept, decline, visit or leave.";
+        return "Use /party for the menu, /party home, /invite <online player>, /party join|accept|decline|visit|leave [owner], "
+                + "or /party remove|revoke [player]. Omit the name to choose in the menu.";
     }
 
     private static List<String> matching(List<String> choices, String prefix) {

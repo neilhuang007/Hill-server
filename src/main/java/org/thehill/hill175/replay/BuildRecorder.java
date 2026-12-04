@@ -30,7 +30,6 @@ import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
 
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -412,26 +411,26 @@ public final class BuildRecorder implements Listener, AutoCloseable {
         UUID connection = player.getUniqueId();
         Active scene = active.get(connection);
         World world = player.getWorld();
-        if (!recordWorld.test(world) || !competition.isAuthenticated(player)) {
+        ReplayIdentity identity = recordWorld.test(world) ? ReplayIdentity.current(competition, player) : null;
+        if (identity == null) {
             if (scene != null) end(active.remove(connection));
             return null;
         }
-        UUID profile = UUID.nameUUIDFromBytes(("hill175-build-replay:v1:" + competition.participantKey(player)).getBytes(StandardCharsets.UTF_8));
         if (scene != null) {
-            if (scene.scene.profile().equals(profile) && scene.world.equals(world)) return scene;
+            if (scene.scene.profile().equals(identity.profile()) && scene.scene.name().equals(identity.name()) && scene.world.equals(world)) return scene;
             end(active.remove(connection));
         }
         scene = new Active(player, world);
         active.put(connection, scene);
-        begin(scene, profile, System.nanoTime());
+        begin(scene, identity.profile(), identity.name(), System.nanoTime());
         return overloaded || stopped.get() ? null : scene;
     }
 
     private boolean current(Active scene) { return active.get(scene.player.getUniqueId()) == scene; }
 
-    private void begin(Active scene, UUID profile, long at) {
+    private void begin(Active scene, UUID profile, String name, long at) {
         lastSceneStart = Math.max(lastSceneStart, System.currentTimeMillis());
-        scene.scene = new BuildJournal.Scene(profile, UUID.randomUUID(), scene.player.getName(),
+        scene.scene = new BuildJournal.Scene(profile, UUID.randomUUID(), name,
                 competition.buildReplayWorldLabel(scene.world), lastSceneStart, sequence++);
         protectedScenes.add(scene.scene.id());
         scene.startedNanos = at;
@@ -447,7 +446,7 @@ public final class BuildRecorder implements Listener, AutoCloseable {
         if (elapsed < SCENE_MILLIS && scene.records < SCENE_RECORDS && scene.bytes < SCENE_BYTES) return false;
         stage(scene, elapsed);
         retire(scene.scene.id());
-        begin(scene, scene.scene.profile(), at);
+        begin(scene, scene.scene.profile(), scene.scene.name(), at);
         return true;
     }
 

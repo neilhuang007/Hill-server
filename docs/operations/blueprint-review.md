@@ -61,7 +61,7 @@ when they next sign in.
 
 | Command | Result |
 | --- | --- |
-| `/blueprint` | Same as the Send My Build emerald. |
+| `/blueprint` | Visit the shared blueprint, even before you create a personal campus. |
 | `/blueprint send` | Same as the Send My Build emerald. `/entry submit` in a personal campus does the same. |
 | `/blueprint fix` | Same as Choose What to Keep. |
 | `/blueprint cancel` | Withdraw the waiting request (`/entry unlock` does the same). |

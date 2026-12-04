@@ -7,62 +7,81 @@ softdepend: [floodgate, WorldEdit, LuckPerms, FlashbackServer]
 authors: [The Hill School]
 description: Hill School 175th Anniversary Minecraft competition server
 commands:
+  admin:
+    description: Sign in as an administrator
+    usage: /admin [password]
   hillmenu:
     description: Open player actions or sign in
+    usage: /hillmenu [sync]
   review:
     description: Review student build requests on the blueprint with boxes around changes and conflicts
     usage: /review
   party:
     description: Open personal campus invitations and guest controls
-    usage: /party [home|invite|accept|decline|join|visit|leave|remove|revoke]
+    usage: >-
+      /party [home|invite [online-player]|accept [owner]|decline [owner]|join [owner]|visit [owner]|leave [owner]|remove [player]|revoke [player]]
   invite:
     description: Invite a friend to build in your campus
-    usage: /invite <player>
+    usage: /invite <online-player>
   blueprint:
-    description: Open the Blueprint menu to send your build for approval, see updates and choose what to keep
-    usage: /blueprint [send|fix|cancel|news|visit|history|help]
+    description: Visit the shared blueprint, submit your own build, or review campus updates
+    usage: >-
+      /blueprint [menu|send|fix|cancel|news [version]|visit|list|history|review|edit|save|approve <id> confirm [keep-blueprint|use-student]|reject <id> <reason>|backup|backups|help]
   download:
-    description: Get a private 15-minute link to a fingerprinted campus map copy
+    description: Review the terms for a private download of your own edited Java campus
     usage: /download
   hillreplay:
     description: Staff-only incident history and playback
-    usage: /hillreplay
+    usage: /hillreplay <recent|play> [minutes (1-120)] [player name]
     permission: hill175.replay
   verify:
-    description: Sign in with your Hill Microsoft account and confirm the browser code
-    usage: /verify [browser-code]
+    description: Get a Hill Microsoft sign-in link, confirm your browser code, or start a server password reset
+    usage: /verify [browser-code|reset]
   register:
-    description: Register your connected Minecraft account with a competition password
+    description: Create a server password for your connected Minecraft account
     usage: /register <password> <repeatPassword>
   login:
-    description: Authenticate with the competition password
-    usage: /login <password>
+    description: Sign in to Hill 175 with your server password
+    usage: /login [password]
   hill175:
     description: Open the Hill 175 competition menu
     aliases: [h175]
+    usage: /hill175
   competition:
     description: Open the Hill 175 competition menu
+    usage: /competition
   hub:
     description: Return to the exhibition hub
+    usage: /hub
   lobby:
     description: Return to the exhibition hub
+    usage: /lobby
   rules:
     description: Show competition rules
+    usage: /rules
   help:
     description: Show Hill 175 competition commands
+    usage: /help
   entry:
     description: Manage competition entries
+    usage: >-
+      /entry [create <category>|switch <category>|title <title>|description <description>|home|list|visit|map|website|reset|delete|submit|unlock]
   team:
     description: Manage a two-person entry team
+    usage: /team [invite <nickname>|accept <inviterNickname>|leave]
   camera:
     description: Save and manage submission camera poses
+    usage: /camera [save [1-3]|list|preview [1-3]|exit|remove <1-3>]
   campus:
     description: Open your campus map and building controls
+    usage: /campus [map|start|home|go <building-id>|undo]
   campusbackup:
     description: Save recovery points and restore individual campus areas
+    usage: /campusbackup [menu|list [page]|areas [page]|here|save|restore <snapshot-id> <area-id> [confirm]]
   hillstaff:
-    description: View roles and manage account moderation
-    usage: /hillstaff
+    description: Look up and moderate players by Minecraft username or full Hill name
+    usage: >-
+      /hillstaff [help|whoami|info <target>|role <target> <player|staff|moderator|administrator>|ban <target> <duration> <reason>|unban <target>|mute <target> <duration> <reason>|unmute <target>|kick <target> <reason>]
 permissions:
   hill175.blueprint.backup:
     description: Create and list blueprint-only recovery snapshots

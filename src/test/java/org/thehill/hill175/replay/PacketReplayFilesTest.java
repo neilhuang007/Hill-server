@@ -15,10 +15,10 @@ class PacketReplayFilesTest {
 
     @Test void retentionIncludesAbandonedPendingButNeverActiveWrites() throws Exception {
         PacketReplayFiles store = new PacketReplayFiles(directory);
-        Path oldFinal = store.reserve(UUID.randomUUID());
-        Path oldPending = Path.of(store.reserve(UUID.randomUUID()) + ".pending");
-        Path active = Path.of(store.reserve(UUID.randomUUID()) + ".pending");
-        Path recent = store.reserve(UUID.randomUUID());
+        Path oldFinal = store.reserve(UUID.randomUUID(), false);
+        Path oldPending = Path.of(store.reserve(UUID.randomUUID(), true) + ".pending");
+        Path active = Path.of(store.reserve(UUID.randomUUID(), true) + ".pending");
+        Path recent = store.reserve(UUID.randomUUID(), true);
         long expired = System.currentTimeMillis() - PacketReplayFiles.MAX_AGE_MILLIS - 60_000;
         for (Path path : new Path[]{oldFinal, oldPending, active}) {
             Files.writeString(path, "private replay");
@@ -39,8 +39,8 @@ class PacketReplayFilesTest {
     @Test void attributionNeverUsesUntrustedNamesOrArbitraryPaths() throws Exception {
         PacketReplayFiles store = new PacketReplayFiles(directory);
         UUID player = UUID.randomUUID();
-        Path file = store.reserve(player);
-        assertTrue(file.getFileName().toString().matches("\\d{13}-" + player + "-[a-f0-9-]{36}\\.flashback"));
+        Path file = store.reserve(player, true);
+        assertTrue(file.getFileName().toString().matches("\\d{13}-school-" + player + "-[a-f0-9-]{36}\\.flashback"));
         store.event("SAVED", player, file, "detail\tforged\nrow");
         String index = Files.readString(directory.resolve("segments.tsv"));
         assertEquals(1, index.lines().count());

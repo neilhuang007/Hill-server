@@ -8,6 +8,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
@@ -31,12 +32,15 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.projectiles.ProjectileSource;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.access.AccessControl;
+import org.thehill.hill175.competition.CompetitionModule;
 
 import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -47,18 +51,19 @@ import java.util.logging.Level;
 public final class IncidentReplayService implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
     private static final String PERMISSION = "hill175.replay";
     private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'").withZone(ZoneOffset.UTC);
-    private static final UUID ENVIRONMENT = new UUID(0, 0);
     private final JavaPlugin plugin;
-    private final Predicate<Player> authenticated;
+    private final CompetitionModule competition;
+    private final AccessControl access;
     private final IncidentStore store;
     private final Map<UUID, Location> lastPositions = new ConcurrentHashMap<>();
     private final List<BukkitTask> playback = new ArrayList<>();
     private BukkitTask sampler;
     private boolean registered;
 
-    public IncidentReplayService(JavaPlugin plugin, Predicate<Player> authenticated) {
+    public IncidentReplayService(JavaPlugin plugin, CompetitionModule competition, AccessControl access) {
         this.plugin = plugin;
-        this.authenticated = authenticated;
+        this.competition = competition;
+        this.access = access;
         this.store = new IncidentStore(plugin.getDataFolder().toPath().resolve("incident-replay"), plugin.getLogger());
     }
 
@@ -73,6 +78,10 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
 
     private void samplePositions() {
         for (Player player : Bukkit.getOnlinePlayers()) {
+            if (competition.usesMicrosoftAuthentication() && !competition.isAuthenticated(player)) {
+                lastPositions.remove(player.getUniqueId());
+                continue;
+            }
             Location location = player.getLocation();
             Location previous = lastPositions.put(player.getUniqueId(), location.clone());
             if (previous == null || previous.getWorld() != location.getWorld() || previous.distanceSquared(location) >= 4) {
@@ -84,9 +93,20 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     private void record(Player actor, IncidentRecord.Kind kind, Location location, String detail) {
         World world = location.getWorld();
         if (world == null) return;
-        store.append(new IncidentRecord(System.currentTimeMillis(), actor == null ? ENVIRONMENT : actor.getUniqueId(),
-                actor == null ? "environment" : actor.getName(), kind, world.getUID(), world.getName(),
-                location.getBlockX(), location.getBlockY(), location.getBlockZ(), detail));
+        boolean school = actor != null && competition.usesMicrosoftAuthentication();
+        UUID id = IncidentRecord.ENVIRONMENT;
+        String label = "environment";
+        if (school) {
+            ReplayIdentity who = ReplayIdentity.current(competition, actor);
+            if (who == null) return; // Never infer a student from a login-lobby handle or UUID.
+            id = who.profile();
+            label = who.name();
+        } else if (actor != null) {
+            id = actor.getUniqueId();
+            label = actor.getName();
+        }
+        store.append(new IncidentRecord(System.currentTimeMillis(), id, label, kind, world.getUID(), world.getName(),
+                location.getBlockX(), location.getBlockY(), location.getBlockZ(), detail, school));
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -165,17 +185,14 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     }
 
     private boolean allowed(CommandSender sender) {
-        if (!sender.hasPermission(PERMISSION)) { sender.sendMessage("You do not have access to incident replay."); return false; }
-        if (sender instanceof Player player && !authenticated.test(player)) {
-            sender.sendMessage("Only signed-in staff may review incidents."); return false;
-        }
-        return true;
+        return sender.hasPermission(PERMISSION) && (sender instanceof ConsoleCommandSender
+                || sender instanceof Player player && access.mayReviewReplays(player));
     }
 
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-        if (!allowed(sender)) return true;
-        if (args.length < 1 || args.length > 3 || (!args[0].equalsIgnoreCase("recent") && !args[0].equalsIgnoreCase("play"))) {
-            sender.sendMessage("Usage: /hillreplay recent|play [minutes: 1-120] [exact player name or UUID]"); return true;
+        if (!allowed(sender)) { sender.sendMessage("Only authorized staff may review incidents."); return true; }
+        if (args.length < 1 || (!args[0].equalsIgnoreCase("recent") && !args[0].equalsIgnoreCase("play"))) {
+            sender.sendMessage("Usage: /hillreplay recent|play [minutes: 1-120] [Minecraft username or full Hill name]"); return true;
         }
         boolean play = args[0].equalsIgnoreCase("play");
         if (play && !(sender instanceof Player)) { sender.sendMessage("Playback requires an in-game staff viewer."); return true; }
@@ -185,9 +202,13 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
             catch (NumberFormatException ignored) { sender.sendMessage("Minutes must be 1-120."); return true; }
         }
         if (minutes < 1 || minutes > 120) { sender.sendMessage("Minutes must be 1-120."); return true; }
-        String filter = args.length == 3 ? args[2] : null;
-        if (filter != null && !filter.matches("[A-Za-z0-9_.-]{1,36}")) {
-            sender.sendMessage("Use an exact player name or UUID."); return true;
+        Predicate<IncidentRecord> filter;
+        String name = String.join(" ", Arrays.asList(args).subList(Math.min(2, args.length), args.length));
+        try { filter = args.length > 2 ? filter(name) : record -> true; }
+        catch (IllegalArgumentException invalid) {
+            sender.sendMessage(competition.usesMicrosoftAuthentication() && (!name.contains(":") || name.regionMatches(true, 0, "ign:", 0, 4)) ? invalid.getMessage()
+                    : "No matching player. Use a known Minecraft username or, in school mode, a full Hill name.");
+            return true;
         }
         long since = System.currentTimeMillis() - minutes * 60_000L;
         UUID viewer = sender instanceof Player player ? player.getUniqueId() : null;
@@ -203,13 +224,13 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
                 }
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     CommandSender target = viewer == null ? sender : Bukkit.getPlayer(viewer);
-                    if (target == null || !allowed(target)) return;
+                    if (target != sender || !allowed(sender)) return;
                     if (result.partial()) target.sendMessage("Warning: query scanned only the newest 16 MiB; older events may be omitted.");
                     if (result.records().isEmpty()) { target.sendMessage("No matching recorded events in that window."); return; }
                     if (play) startPlayback((Player) target, result.records());
                     else {
                         target.sendMessage("Recent incidents (" + result.records().size() + " newest matching records):");
-                        for (IncidentRecord record : result.records()) target.sendMessage(format(record));
+                        for (IncidentRecord record : result.records()) target.sendMessage(format(record, target instanceof Player));
                     }
                 });
             });
@@ -217,9 +238,23 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
         return true;
     }
 
-    private static String format(IncidentRecord record) {
-        return CLOCK.format(Instant.ofEpochMilli(record.time())) + " " + record.name() + " [" + record.actor() + "] "
-                + record.kind() + " " + record.worldName() + " " + record.x() + "," + record.y() + "," + record.z()
+    Predicate<IncidentRecord> filter(String target) {
+        if (target.equalsIgnoreCase("source:environment")) return r -> !r.schoolProfile() && IncidentRecord.ENVIRONMENT.equals(r.actor());
+        if (target.startsWith("profile:")) {
+            String id = target.substring(8);
+            UUID profile = UUID.fromString(id);
+            if (!profile.toString().equalsIgnoreCase(id)) throw new IllegalArgumentException("Invalid profile UUID");
+            return IncidentRecord.profile(profile);
+        }
+        if (target.startsWith("transport:")) return IncidentRecord.transport(target.substring(10));
+        return competition.usesMicrosoftAuthentication()
+                ? IncidentRecord.profile(ReplayIdentity.profileId(access.replaySubject(target))) : IncidentRecord.transport(target);
+    }
+
+    private static String format(IncidentRecord record, boolean showNames) {
+        // Console output can be persisted in the general server log. Keep real names in-game only.
+        return CLOCK.format(Instant.ofEpochMilli(record.time())) + " " + (showNames ? record.name() + " " : "") + "[" + record.selector() + "] "
+                + record.kind() + " " + (showNames ? record.worldName() : record.world()) + " " + record.x() + "," + record.y() + "," + record.z()
                 + " " + record.detail();
     }
 
@@ -228,10 +263,10 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
         BukkitRunnable sequence = new BukkitRunnable() {
             int index;
             @Override public void run() {
-                if (!viewer.isOnline() || !viewer.hasPermission(PERMISSION) || !authenticated.test(viewer)) { stop(); return; }
+                if (!viewer.isOnline() || !allowed(viewer)) { stop(); return; }
                 if (index >= records.size()) { stop(); return; }
                 IncidentRecord record = records.get(index++);
-                viewer.sendMessage(format(record));
+                viewer.sendMessage(format(record, true));
                 World world = viewer.getWorld();
                 if (!world.getUID().equals(record.world())) return;
                 Location location = new Location(world, record.x() + 0.5, record.y() + 0.5, record.z() + 0.5);
@@ -245,9 +280,21 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     }
 
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (!sender.hasPermission(PERMISSION)) return List.of();
-        if (args.length == 1) return List.of("recent", "play").stream().filter(value -> value.startsWith(args[0].toLowerCase())).toList();
-        if (args.length == 2) return List.of("15", "30", "60", "120").stream().filter(value -> value.startsWith(args[1])).toList();
+        if (!allowed(sender) || args.length == 0) return List.of();
+        List<String> actions = sender instanceof Player ? List.of("recent", "play") : List.of("recent");
+        if (args.length == 1) return actions.stream().filter(value -> value.regionMatches(true, 0, args[0], 0, args[0].length())).toList();
+        if (actions.stream().noneMatch(action -> action.equalsIgnoreCase(args[0]))) return List.of();
+        if (args.length == 2) return List.of("5", "15", "30", "60", "120").stream().filter(value -> value.startsWith(args[1])).toList();
+        if (args.length >= 3) {
+            try {
+                int minutes = Integer.parseInt(args[1]);
+                if (minutes >= 1 && minutes <= 120) {
+                    String prefix = String.join(" ", Arrays.asList(args).subList(2, args.length));
+                    int offset = prefix.length() - args[args.length - 1].length();
+                    return access.replayTargets(prefix).stream().map(name -> name.substring(offset)).toList();
+                }
+            } catch (NumberFormatException ignored) { }
+        }
         return List.of();
     }
 

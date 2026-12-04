@@ -27,10 +27,8 @@ public final class GalleryHttpServer implements AutoCloseable {
     private static final String tokenPattern = "[A-Za-z0-9_-]{22,64}";
     private static final Map<String, String> pageResources = Map.of(
             "/gallery.css", "text/css; charset=utf-8", "/gallery.js", "text/javascript; charset=utf-8",
-            "/landing.css", "text/css; charset=utf-8", "/landing.js", "text/javascript; charset=utf-8",
-            "/download.js", "text/javascript; charset=utf-8",
+            "/landing.css", "text/css; charset=utf-8",
             "/map-preload.js", "text/javascript; charset=utf-8",
-            "/welcome.js", "text/javascript; charset=utf-8", "/welcome.html", "text/html; charset=utf-8",
             "/visit.js", "text/javascript; charset=utf-8", "/favicon.svg", "image/svg+xml");
     private static final Set<String> assetFiles = Set.of(
             "stone.png", "parchment.png", "wood.png", "button.png", "button-active.png", "button-disabled.png",
@@ -39,7 +37,7 @@ public final class GalleryHttpServer implements AutoCloseable {
             "footer-divider-left.png", "footer-divider-center.png", "footer-divider-right.png", "footer-divider-fill.png",
             "window-tl.png", "window-tr.png", "window-bl.png", "window-br.png", "window-tc.png", "window-bc.png",
             "window-top.png", "window-bottom.png", "window-left.png", "window-right.png",
-            "minecraft.woff2", "item-compass_16.png", "item-map.png", "item-trial_key.png", "item-ender_pearl.png");
+            "minecraft.woff2", "item-compass_16.png");
     private final EntryGalleryPublisher publisher;
     private final Path assetDirectory;
     private final CampusSiteFiles campusSite;
@@ -82,9 +80,7 @@ public final class GalleryHttpServer implements AutoCloseable {
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             securityHeaders(exchange);
-            boolean downloadPost = exchange.getRequestMethod().equals("POST")
-                    && "/downloads/hill-campus.zip".equals(exchange.getRequestURI().getRawPath());
-            if (!exchange.getRequestMethod().equals("GET") && !exchange.getRequestMethod().equals("HEAD") && !downloadPost) {
+            if (!exchange.getRequestMethod().equals("GET") && !exchange.getRequestMethod().equals("HEAD")) {
                 exchange.getResponseHeaders().set("Allow", "GET, HEAD");
                 respond(exchange, 405, "text/plain; charset=utf-8", "Method not allowed.");
                 return;
@@ -115,7 +111,7 @@ public final class GalleryHttpServer implements AutoCloseable {
         if (path.equals("/campus-pack.zip") || path.equals("/campus-map.png")) { campusAsset(exchange, path); return; }
         if (pageResources.containsKey(path)) { resource(exchange, path, pageResources.get(path)); return; }
         if (path.startsWith("/assets/")) { asset(exchange, path.substring(8)); return; }
-        if (path.equals("/gallery") || path.matches("/entries/" + idPattern) || path.matches("/preview/" + tokenPattern)) {
+        if (path.matches("/preview/" + tokenPattern) && publisher.previewManifest(path.substring(9)).isPresent()) {
             resource(exchange, "/index.html", "text/html; charset=utf-8");
             return;
         }
@@ -129,14 +125,6 @@ public final class GalleryHttpServer implements AutoCloseable {
             return;
         }
         if (query != null) { notFound(exchange); return; }
-        if (path.equals("/api/entries")) {
-            respond(exchange, 200, "application/json; charset=utf-8", publisher.publicIndexJson());
-            return;
-        }
-        if (path.matches("/api/entries/" + idPattern)) {
-            json(exchange, publisher.entryManifest(UUID.fromString(path.substring(13))));
-            return;
-        }
         if (path.matches("/api/preview/" + tokenPattern)) {
             json(exchange, publisher.previewManifest(path.substring(13)));
             return;
@@ -147,7 +135,7 @@ public final class GalleryHttpServer implements AutoCloseable {
     private void image(HttpExchange exchange, String path, String query) throws IOException {
         String[] parts = path.split("/");
         String token = imageToken(query);
-        Optional<byte[]> image = publisher.image(UUID.fromString(parts[3]), Integer.parseInt(parts[5]), token);
+        Optional<byte[]> image = publisher.previewImage(UUID.fromString(parts[3]), Integer.parseInt(parts[5]), token);
         if (image.isEmpty() || image.get().length > maxImageBytes) { notFound(exchange); return; }
         respond(exchange, 200, "image/png", image.get());
     }
@@ -212,10 +200,6 @@ public final class GalleryHttpServer implements AutoCloseable {
         headers.set("X-Frame-Options", "DENY");
         headers.set("X-Robots-Tag", "noindex, nofollow, noarchive");
         headers.set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
-        String path = exchange.getRequestURI().getRawPath();
-        if ("/download/".equals(path) || "/downloads/hill-campus.zip".equals(path)) {
-            headers.set("Content-Security-Policy", headers.getFirst("Content-Security-Policy").replace("form-action 'none'", "form-action 'self'"));
-        }
         headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
     }
 

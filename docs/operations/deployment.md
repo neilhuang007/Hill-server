@@ -294,9 +294,10 @@ assets, stops Paper before world/config changes, preserves replaced maps, instal
 the template and pinned worldgen inputs, then starts the service and verifies it.
 In Microsoft mode it also downloads checksum-pinned Geyser/Floodgate, generates
 their configuration, verifies the UDP listener, and installs/reloads the protected
-nginx site from the environment. Certificates and Cloudflare ranges are validated
-before the outage. Managed Bedrock files participate in startup rollback. Secret
-rotation needs no source changes; run the same command after updating the host file.
+nginx site from the environment. The nginx HTTPS certificate and key and the
+trusted proxy ranges are validated before the outage. Managed Bedrock files
+participate in startup rollback. Secret rotation needs no source changes; run
+the same command after updating the host file.
 It writes `eula=true`; the operator must accept Minecraft's EULA before using it.
 
 The installer waits 180 seconds for Paper to report ready and restores the previous
@@ -331,8 +332,9 @@ step height attribute warnings separately. Different registry failures, error
 levels, exceptions and datapack failures still stop deployment.
 Then run the [smoke checklist](../SMOKE_TEST.md), especially:
 
-1. Restricted lobby and authentication for the selected mode: Microsoft link/code
-   and reconnect verification, or demo registration/password login.
+1. Restricted lobby and authentication for the selected mode: first school
+   proof and password enrollment, subsequent native password admission, optional
+   `/verify` SSO admission, or demo registration/password login.
 2. Hub navigation, Journey/Place creation, permissions and submission lock.
 3. New People entry with the installed campus terrain, safe ground spawn, campus chart, reset/reentry.
 4. Owner and visitor camera previews: exit item selected, right/left-click exits,
@@ -368,8 +370,8 @@ approved isolated in-game smoke. This test cannot prove the Linux systemd/Borg/
 nginx installer, external Cloudflare/Entra/Bedrock access or player gameplay;
 the real deployment's verify step and real-client checks remain mandatory.
 
-Student map downloads require an explicitly prepared, sanitised export and a
-protected web hostname; see [map download operations](student-map-downloads.md)
+Student map downloads require personal campus mode and a protected HTTPS route.
+Remove the obsolete shared export setting and publish school instructions only in Veracross; see [map download operations](student-map-downloads.md)
 before enabling the `/download` command. Staff incident review is described in
 [incident replay operations](incident-replay.md); only authorized staff may
 inspect recordings. Players have no survival route; `/survival` and the survival
@@ -388,7 +390,7 @@ completed server/web/firewall setup.
 2. A local dirty tree, wrong Git branch/remote, unrecognized SSH host key or
    non-fast-forward server checkout is a deliberate *preflight refusal*. Review
    and preserve changes; do not `git reset --hard`, force-push or copy a JAR.
-3. Missing/invalid map packets, bad checksums, invalid Microsoft/Cloudflare
+3. Missing/invalid map packets, bad checksums, invalid Microsoft or web proxy
    configuration or missing Borg repository must be corrected at the documented
    source **before** rerunning. Never disable a safety check to get the server up.
 4. If Paper failed during startup after an outage, consult the
@@ -449,9 +451,11 @@ Do not put Minecraft ports behind the ordinary Cloudflare HTTP proxy.
 
 Browser authentication must go through a trusted HTTPS proxy to nginx and then
 reach the identity service over loopback. Restrict origin firewall ingress to the
-trusted proxy's addresses. Cloudflare uses Full (strict) and Authenticated Origin
-Pulls. An edge such as FortiGate can opt out of proxy client certificates only
-with an explicit CIDR allowlist and no Cloudflare ranges. See the
+trusted proxy's addresses. nginx requires an HTTPS server certificate and key,
+not an inbound proxy client certificate. If using Cloudflare, use Full (strict)
+with a server certificate it trusts. The nginx source IP allowlist defaults
+to Cloudflare ranges; for a school proxy such as FortiGate, set explicit
+CIDRs for its actual source addresses. See the
 [IT guide](microsoft-sso-setup.md#3-protect-the-browser-endpoint) for both setups
 and the [SSO architecture](../architecture/microsoft-sso.md) for application details.
 

@@ -1,7 +1,6 @@
 # Replace auth.example.org and certificate paths. Include inside nginx's http context.
-# Firewall TCP 443 to Cloudflare's current IPv4/IPv6 ranges; keep public TCP 80 closed.
-# Configure Full (strict), enable Authenticated Origin Pulls in Cloudflare, and
-# bypass caching for this hostname. Prefer a zone/hostname-specific AOP certificate.
+# Restrict TCP 443 to the approved proxy peers, keep public TCP 80 closed,
+# and bypass edge caching for this hostname.
 server {
     listen 443 ssl;
     listen [::]:443 ssl;
@@ -9,8 +8,7 @@ server {
 
     ssl_certificate /etc/nginx/certs/hill175-origin.pem;
     ssl_certificate_key /etc/nginx/certs/hill175-origin.key;
-    ssl_client_certificate /etc/nginx/certs/hill175-aop-ca.pem;
-    ssl_verify_client on;
+    ssl_verify_client off;
     ssl_protocols TLSv1.2 TLSv1.3;
 
     # Do not record tickets, authorization codes, cookies, or query strings.

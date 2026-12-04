@@ -45,8 +45,10 @@ Displaced staff inventories have separate recovery records under `plugins/Hill17
 ## Review an incident
 
 Open **Hill Menu**, choose **Staff**, then choose **Recent Incidents** or
-**Play Incident Timeline**. Enter a time window and optionally an exact player
-name or game UUID. Each linked Minecraft account has its own replay attribution.
+**Play Incident Timeline**. Enter a time window and optionally a Minecraft username
+or full Hill name. School-mode replay attribution uses the verified account
+subject; linked aliases share that canonical participant. The timeline does not
+backfill historical records into this attribution.
 
 ## Staff-only access
 
@@ -58,16 +60,29 @@ The local server console is an authorized operator surface. See
 
 ```text
 /hillreplay recent
-/hillreplay recent 30 ExactPlayerName
-/hillreplay play 15 64c2e6fa-31d5-4819-97ef-e525139dd247
+/hillreplay recent 30 Neil Huang
+/hillreplay play 15 ExactPlayerName
+/hillreplay play 15 profile:64c2e6fa-31d5-4819-97ef-e525139dd247
+/hillreplay play 15 transport:ExactPlayerName
+/hillreplay play 15 source:environment
 ```
 
-The optional window is 1–120 minutes (default 15), followed by an exact name or
-UUID. `recent` returns at most the newest 30 matches; `play` returns at most 40,
+The optional window is 1–120 minutes (default 15). The optional selector may be
+a Minecraft username or full Hill name (no quotes needed), a game UUID, `profile:<replay UUID>`,
+`transport:<old handle or UUID>`, or `source:environment`. In school mode, an
+ordinary name/UUID target searches by verified account subject and skips events
+whose actors were not authenticated; linked aliases resolve to the canonical
+participant. In development mode, ordinary targets retain transport-based
+searches. `profile:` selects the replay profile directly; `transport:` explicitly
+searches the historical transport identity, including an old handle. `source:environment`
+selects unattributed environmental events. There is no historical backfill from
+transport identities into school profiles.
+
+`recent` returns at most the newest 30 matches; `play` returns at most 40,
 chronologically, four ticks apart. Particle markers are sent **only to that staff
 viewer**, within 48 blocks in their current world. The viewer is not teleported;
 no entities, blocks or world time are changed. Sign-out or role/permission loss
-stops playback. Names can change; use the UUID for account attribution.
+stops playback. If a school name matches multiple people, use `ign:<Minecraft username>` to select the intended player.
 
 Raw upstream `/replay`, including `/flashbackserver:replay`, is replaced with a
 denial executor and empty completion list whenever FlashbackServer is present,
@@ -100,8 +115,8 @@ kind and short type/cause detail. It does **not** log chat, passwords, commands,
 authentication/browser codes, map bearer URLs, inventories, every plugin edit,
 redstone/fluid tick, or every player input. Cancelled attempted actions are not
 recorded. Events a different plugin changes without these Bukkit events can be
-absent. The audit records online players, including events in the login lobby;
-visual capture separately waits for successful authentication.
+absent. School-mode capture skips player events before sign-in. Events in older
+transport logs or development logs can include unauthenticated lobby activity.
 
 Files live at `plugins/Hill175/incident-replay/`:
 
@@ -116,8 +131,9 @@ Files live at `plugins/Hill175/incident-replay/`:
   security ledger. Backups and restricted operator access still matter.
 
 Set `incident-replay.enabled: false` to disable this layer. Restrict the data
-folder to the runtime account and authorized operators; unlike the dedicated
-visual directory, the legacy incident directory inherits its parent permissions.
+folder to the runtime account and authorized operators. On POSIX systems the
+plugin sets the incident directory and new log files to owner-only permissions.
+Apply equivalent private ACLs on Windows.
 
 ## Enable the optional visual recorder
 
@@ -241,7 +257,13 @@ are not native visual acceptance.
 
 Private files live under `plugins/Hill175/packet-replay/`:
 
-- `<UTC-epoch-ms>-<player-UUID>-<segment-UUID>.flashback`
+- New school-mode captures: `<UTC-epoch-ms>-school-<profile-UUID>-<segment-UUID>.flashback`.
+  The profile UUID is derived from the canonical verified account subject; linked aliases use
+  that profile.
+- Development-mode and legacy captures retain
+  `<UTC-epoch-ms>-<player-UUID>-<segment-UUID>.flashback` (no `school` marker).
+  The profile/transport UUID represented in the index corresponds to the UUID in
+  the filename.
 - `segments.tsv`, with UTC timestamp, event, requesting player UUID, archive name
   and short status (`STARTED`, `BOOTSTRAPPED`, `SEGMENT_END`, `SAVED`,
   `SAVED_WITH_GAP`, `SAVE_FAILED`, disconnect/shutdown or cleanup status).

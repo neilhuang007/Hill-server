@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.ByteBuffer;
+import java.nio.channels.Channels;
+import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.FileVisitResult;
 import java.nio.file.Files;
@@ -37,7 +39,7 @@ final class PreparedWorldArchive {
     }
 
     String build(Path destination, String fingerprint) throws IOException {
-        if (!fingerprint.matches("[A-Za-z0-9_-]{32}")) throw new IllegalArgumentException("Invalid fingerprint.");
+        if (!AnvilCopyFingerprint.isFingerprint(fingerprint)) throw new IllegalArgumentException("Invalid fingerprint.");
         if (Files.isSymbolicLink(source) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(source.resolve("level.dat"), LinkOption.NOFOLLOW_LINKS)) {
             throw new IOException("A prepared world directory with level.dat is required.");
@@ -91,30 +93,42 @@ final class PreparedWorldArchive {
             byte[] buffer = new byte[64 * 1024];
             long written = 0;
             for (Path file : files) {
-                String name = "world/" + root.relativize(file).toString().replace('\\', '/');
-                zip.putNextEntry(new ZipEntry(name));
-                byte[] pathBytes = name.getBytes(StandardCharsets.UTF_8);
-                digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
-                digest.update(pathBytes);
-                digest.update(ByteBuffer.allocate(8).putLong(Files.size(file)).array());
-                try (InputStream in = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                Path relative = root.relativize(file);
+                String name = "world/" + relative.toString().replace('\\', '/');
+                try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                    long fileSize = channel.size();
+                    if (fileSize > MAX_FILE || written + fileSize > MAX_TOTAL)
+                        throw new IOException("Export changed or exceeds size limit.");
+                    AnvilCopyFingerprint marks = AnvilCopyFingerprint.isCandidate(relative)
+                            ? AnvilCopyFingerprint.prepare(channel, fileSize, fingerprint) : null;
+                    zip.putNextEntry(new ZipEntry(name));
+                    byte[] pathBytes = name.getBytes(StandardCharsets.UTF_8);
+                    digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
+                    digest.update(pathBytes);
+                    digest.update(ByteBuffer.allocate(8).putLong(fileSize).array());
+                    InputStream in = Channels.newInputStream(channel);
                     int count;
                     long current = 0;
                     while ((count = in.read(buffer)) != -1) {
-                        current += count;
-                        written += count;
-                        if (current > MAX_FILE || written > MAX_TOTAL) throw new IOException("Export changed or exceeds size limit.");
-                        zip.write(buffer, 0, count);
+                        if (current + count > fileSize) throw new IOException("Export changed size during read.");
                         digest.update(buffer, 0, count);
+                        if (marks != null) marks.apply(current, buffer, count);
+                        zip.write(buffer, 0, count);
+                        current += count;
                     }
+                    if (current != fileSize) throw new IOException("Export changed size during read.");
+                    written += current;
+                    zip.closeEntry();
                 }
-                zip.closeEntry();
             }
             mapDigest = HexFormat.of().formatHex(digest.digest());
-            zip.setComment("Hill175 map SHA-256: " + mapDigest + "; copy fingerprint: " + fingerprint);
+            zip.setComment("Hill175 map SHA-256 (before copy markers): " + mapDigest + "; copy fingerprint: " + fingerprint);
             zip.putNextEntry(new ZipEntry("world/.hill175-copy.txt"));
-            zip.write(("Hill175 map SHA-256: " + mapDigest + "\nHill175 copy fingerprint: " + fingerprint
+            zip.write(("Hill175 map SHA-256 (before copy markers): " + mapDigest + "\nHill175 copy fingerprint: " + fingerprint
                     + "\nThis identifier does not establish who distributed a copy.\n").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("Hill-175-terms.txt"));
+            zip.write((DownloadTerms.TEXT + "\n").getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }
         return mapDigest;

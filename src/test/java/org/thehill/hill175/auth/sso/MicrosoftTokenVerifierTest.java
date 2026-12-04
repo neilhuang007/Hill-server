@@ -45,7 +45,7 @@ class MicrosoftTokenVerifierTest {
         return new JWTClaimsSet.Builder().issuer(config.issuer()).subject("app-specific-subject")
                 .audience(config.clientId().toString()).issueTime(Date.from(Instant.now().minusSeconds(2)))
                 .expirationTime(Date.from(Instant.now().plusSeconds(3600))).notBeforeTime(Date.from(Instant.now().minusSeconds(2)))
-                .claim("nonce", NONCE).claim("tid", config.tenantId().toString())
+                .claim("nonce", NONCE).claim("tid", config.tenantId().toString()).claim("acct", 0)
                 .claim("oid", "8ef143d9-8b69-43b8-b1fb-5ddc68f8b4e4").claim("roles", List.of(config.requiredRole()))
                 .claim("name", "Alex O’Neill 李");
     }
@@ -83,6 +83,7 @@ class MicrosoftTokenVerifierTest {
                 b -> b.audience(List.of(config.clientId().toString(), "another-client")),
                 b -> b.claim("azp", "another-client"), b -> b.claim("nonce", "wrong"),
                 b -> b.claim("tid", UUID.randomUUID().toString()), b -> b.claim("oid", "not-uuid"),
+                b -> b.claim("acct", 1), b -> b.claim("acct", null), b -> b.claim("acct", "unknown"),
                 b -> b.claim("roles", List.of("Teacher")), b -> b.claim("roles", null),
                 b -> b.claim("name", "\u202e\n\u0000"), b -> b.expirationTime(Date.from(Instant.now().minusSeconds(5))),
                 b -> b.expirationTime(null), b -> b.issueTime(Date.from(Instant.now().plusSeconds(60))),

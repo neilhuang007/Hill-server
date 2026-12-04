@@ -53,7 +53,7 @@ class StudentInteractionTest {
     @Test
     void recoveryPreviewBlocksEditingEvenForAnAuthenticatedBuilder() throws Exception {
         Fixture fixture = new Fixture("PreviewStaff");
-        fixture.<Set<UUID>>state("authenticatedSessions").add(fixture.player.getUniqueId());
+        fixture.signIn(fixture.player);
         when(fixture.worlds.isSurvivalWorld(any(Location.class))).thenReturn(true);
         Location location = new Location(fixture.world, 20, 72, 20);
         assertTrue(fixture.competition.mayBuild(fixture.player, location));
@@ -70,11 +70,12 @@ class StudentInteractionTest {
         when(fixture.worlds.isSharedCampus(fixture.world)).thenReturn(true);
         Location inside = new Location(fixture.world, 20, 72, 20);
         assertFalse(fixture.competition.mayBuild(fixture.player, inside));
-        fixture.<Set<UUID>>state("authenticatedSessions").add(fixture.player.getUniqueId());
+        fixture.signIn(fixture.player);
         assertTrue(fixture.competition.mayBuild(fixture.player, inside));
         Player second = mock(Player.class);
         when(second.getUniqueId()).thenReturn(UUID.randomUUID());
-        fixture.<Set<UUID>>state("authenticatedSessions").add(second.getUniqueId());
+        when(second.getName()).thenReturn("Second");
+        fixture.signIn(second);
         assertTrue(fixture.competition.mayBuild(second, inside));
         assertFalse(fixture.competition.mayBuild(second, new Location(fixture.world, 64, 72, 20)));
         assertSame(campus, fixture.competition.entryAt(inside).orElseThrow());
@@ -267,12 +268,16 @@ class StudentInteractionTest {
             return entry;
         }
 
+        private void signIn(Player player) throws Exception {
+            this.<Map<UUID, String>>state("authenticatedSessions").put(player.getUniqueId(), competition.participantKey(player));
+        }
+
         private Entry authenticateAt(Location location) throws Exception {
             Entry entry = entry();
             when(player.getLocation()).thenReturn(location);
             when(player.getEyeLocation()).thenReturn(location.clone().add(0, 1.62, 0));
             when(player.getEyeHeight()).thenReturn(1.62);
-            this.<Set<UUID>>state("authenticatedSessions").add(player.getUniqueId());
+            signIn(player);
             this.<Map<UUID, UUID>>state("currentEntryByPlayer").put(player.getUniqueId(), entry.id());
             this.<Map<UUID, String>>state("activeKitByPlayer").put(player.getUniqueId(), "owner:" + entry.id());
             return entry;

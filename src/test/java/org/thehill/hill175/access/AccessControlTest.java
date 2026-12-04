@@ -23,8 +23,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -54,8 +53,11 @@ class AccessControlTest {
         console = mock(ConsoleCommandSender.class);
     }
     private AccessControl access(boolean microsoft) throws Exception {
-        return new AccessControl(plugin, directory.resolve("moderation.json"), player -> true, microsoft,
-                Clock.fixed(NOW, ZoneOffset.UTC), AdminUnlockKey.hash(TOKEN));
+        return access(microsoft, player -> fail("Unexpected administrator login"));
+    }
+    private AccessControl access(boolean microsoft, Consumer<Player> admit) throws Exception {
+        return new AccessControl(plugin, directory.resolve("moderation.json"), player -> true, admit, microsoft,
+                Clock.fixed(NOW, ZoneOffset.UTC), AdminUnlockKey.hash(TOKEN), AccessStore.Profile::displayName);
     }
     private Player player(String name) {
         Player player = mock(Player.class);
@@ -131,7 +133,10 @@ class AccessControlTest {
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
             store.remember(java.getUniqueId(), java.getName(), "Hill Person", SCHOOL, ServerRole.PLAYER);
             store.remember(bedrock.getUniqueId(), bedrock.getName(), "Hill Person", SCHOOL, ServerRole.PLAYER);
-            store.change(SCHOOL, "ban", "Griefing", "console", NOW, Instant.MAX);
+        }
+        try (var access = access(true)) {
+            assertEquals(List.of(".BedrockName"), access.onTabComplete(console, null, "hillstaff", new String[]{"ban", ".Bed"}));
+            command(access, console, "ban", "game:" + bedrock.getUniqueId(), "permanent", "Griefing");
         }
         try (var access = access(true)) {
             for (Player player : List.of(java, bedrock)) {
@@ -194,47 +199,55 @@ class AccessControlTest {
         }
     }
 
-    @Test void hiddenUnlockIsRedactedAbsentFromMetadataAndConsumedAcrossRestart() throws Exception {
-        Player first = player("FirstAdmin");
-        CountDownLatch unlocked = new CountDownLatch(1);
-        doAnswer(call -> { if (call.getArgument(0).equals("Administrator role enabled.")) unlocked.countDown(); return null; })
-                .when(first).sendMessage(anyString());
-        try (var access = access(true)) {
-            access.authenticated(first, new VerifiedSession(SCHOOL, "Hill Person", NOW.plusSeconds(1800)));
-            var event = event(first, "/admin unlock " + TOKEN);
-            access.onCommand(event);
-            assertTrue(unlocked.await(5, TimeUnit.SECONDS));
-            verify(event).setCancelled(true); verify(event).setMessage("/admin");
-            verify(first.addAttachment(plugin)).setPermission("hill175.roles.manage", true);
-        }
-        String other = "entra:76b02f9e-4050-43db-807c-e05e683be3de:" + UUID.randomUUID();
-        try (var access = access(true)) {
-            Player next = player("NextAdmin");
-            access.authenticated(next, new VerifiedSession(other, "Other Person", NOW.plusSeconds(1800)));
-            access.onCommand(event(next, "/admin unlock " + TOKEN));
+    @Test void sharedPasswordAdmitsTwoPlayersBeforeLoginAndLeavesNoPermanentRole() throws Exception {
+        Player first = player("First"), second = player(".Second");
+        var admitted = new java.util.ArrayList<Player>();
+        try (var access = access(true, admitted::add)) {
+            for (Player player : List.of(first, second)) {
+                var request = event(player, "/admin " + TOKEN);
+                access.onCommand(request);
+                verify(request).setCancelled(true);
+                verify(request).setMessage("/admin");
+                access.authenticated(player, VerifiedSession.administrator(player.getUniqueId(), player.getName()));
+                verify(player.addAttachment(plugin)).setPermission("hill175.roles.manage", true);
+                var quit = mock(org.bukkit.event.player.PlayerQuitEvent.class);
+                when(quit.getPlayer()).thenReturn(player);
+                access.onQuit(quit);
+                assertFalse(access.mayReviewReplays(player));
+            }
+            assertEquals(List.of(first, second), admitted);
         }
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
-            assertEquals(ServerRole.ADMINISTRATOR, store.account(SCHOOL).role());
-            assertEquals(ServerRole.PLAYER, store.account(other).role());
+            assertEquals(ServerRole.PLAYER, store.account("game:" + first.getUniqueId()).role());
+            assertTrue(store.profile(first.getUniqueId()).isEmpty());
         }
-        var metadata = new org.bukkit.configuration.file.YamlConfiguration();
-        try (var input = getClass().getResourceAsStream("/plugin.yml")) {
-            metadata.load(new java.io.InputStreamReader(java.util.Objects.requireNonNull(input)));
-        }
-        assertFalse(metadata.contains("commands.admin"));
     }
 
-    @Test void unlockRequiresAuthenticationAndLimitsGuessesPerSchoolAccount() throws Exception {
-        Player first = player("First");
+    @Test void wrongPasswordsAreLimitedBeforeLoginAndBannedPlayersCannotUseThePassword() throws Exception {
+        Player first = player("First"), banned = player("Banned");
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            store.change("game:" + banned.getUniqueId(), "ban", "Reason", "console", NOW, Instant.MAX);
+        }
         try (var access = access(true)) {
-            access.onCommand(event(first, "/admin unlock " + TOKEN));
-            verify(first).sendMessage("Unknown command.");
-            access.authenticated(first, new VerifiedSession(SCHOOL, "Hill Person", NOW.plusSeconds(1800)));
-            for (int i = 0; i < 5; i++) access.onCommand(event(first, "/admin unlock wrong"));
-            access.onCommand(event(first, "/admin unlock " + TOKEN));
+            for (int i = 0; i < 5; i++) access.onCommand(event(first, "/admin wrong"));
+            access.onCommand(event(first, "/admin " + TOKEN));
+            verify(first).sendMessage("Too many administrator password attempts. Try again later.");
+            access.adminPassword(banned, TOKEN);
+            assertFalse(access.mayReviewReplays(first));
+            assertFalse(access.mayReviewReplays(banned));
+        }
+    }
+
+    @Test void signedInPlayerCanElevateWithoutReplacingTheirSchoolAccount() throws Exception {
+        Player player = player("Enrolled");
+        try (var access = access(true)) {
+            access.authenticated(player, new VerifiedSession(SCHOOL, "Student", NOW.plusSeconds(600)));
+            access.onCommand(event(player, "/admin unlock " + TOKEN));
+            verify(player.addAttachment(plugin)).setPermission("hill175.roles.manage", true);
         }
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
             assertEquals(ServerRole.PLAYER, store.account(SCHOOL).role());
+            assertEquals(SCHOOL, store.profile(player.getUniqueId()).orElseThrow().subject());
         }
     }
 }

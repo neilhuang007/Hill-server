@@ -1,10 +1,8 @@
 
 
 The plugin includes a Microsoft authentication service. IT supplies the values in
-[.env.example](../../.env.example); no source changes are needed. The current public
-demo remains in development mode until those values and the protected hostname
-are configured. A real Hill tenant and actual Java/Bedrock clients must pass the
-pilot below before student admission.
+[.env.example](../../.env.example); no source changes are needed. Do not treat configuration guidance as evidence that a real Hill tenant is
+configured or that a pilot has been accepted.
 
 Routine deployment is one local command from a clean, committed `main` checkout:
 
@@ -16,7 +14,7 @@ The command pushes to GitHub, pulls that exact revision through PuTTY, then buil
 tests, takes a cold backup, installs Java/Bedrock components, configures nginx and
 verifies startup. No plugin downloads or nginx edits are needed by the operator.
 The one-time work below remains with IT: Entra registration and student assignment,
-the protected environment file, Cloudflare DNS/TLS/AOP, and game firewall rules.
+the protected environment file, DNS/TLS, and firewall rules for web and game traffic.
 The existing host already has the map assets and Borg backup repository; a new host
 also needs the [initial host and asset setup](deployment.md).
 
@@ -41,11 +39,21 @@ Create an enabled app role with allowed member type **Users/Groups** and value
 and assign that role to the approved student group or individual students. Group
 assignment needs appropriate Entra licensing and does not include nested groups.
 Do not assign the role broadly to guests or all tenant users. The plugin requires
-the exact role in the validated ID token. [Microsoft app roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps),
+the exact role in the validated ID token and independently rejects guest accounts
+using signed `acct=0`.
+
+Before enabling Microsoft mode, in the app registration open **Token configuration**
+→ **Add optional claim** → **ID**, select `acct`, and add it. The service requires
+this signed claim to equal `0`; missing, unknown, or guest values are rejected even
+if an app role is assigned. Include an assigned guest account in pilot rejection
+tests. See [Microsoft optional claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference).
+
+[Microsoft app roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps),
 [user/group assignments](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal).
 
-The application requests `openid profile`. It uses the signed `name` claim for
-presentation and `(tid, oid)` for the student's stable identity. IT should confirm
+The application requests `openid profile`. It uses the signed directory `name`
+claim for presentation and `(tid, oid)` for the student's stable identity. Linked
+game aliases share that canonical participant and school display name. IT should confirm
 that the directory name is suitable for students to see and correct missing names
 in Entra. No Graph directory-wide permission or email-domain test is needed.
 The school account is separate from the student's Minecraft/Xbox account.
@@ -80,13 +88,14 @@ mode `0600`; systemd passes the variables to the `hill175` service account.
 | `HILL175_AUTH_PUBLIC_URL` | Approved HTTPS origin, e.g. `https://auth.example.org`, without a path |
 | `HILL175_AUTH_PORT` | `8087`, bound to `127.0.0.1` only; allowed range 1024–65535 |
 | `HILL175_MAX_LINKED_ACCOUNTS` | `4` game accounts per student; allowed range 2–20 |
-| `HILL175_ORIGIN_CERT` | `/etc/hill175/tls/origin.pem` |
+| `HILL175_ORIGIN_CERT` | nginx HTTPS server certificate, `/etc/hill175/tls/origin.pem` |
 | `HILL175_ORIGIN_KEY` | `/etc/hill175/tls/origin.key`, root-owned mode `0600` |
-| `HILL175_AOP_CA` | `/etc/hill175/tls/aop-ca.pem`, CA that signed the proxy client certificate; unused when verification is disabled |
 | `HILL175_TRUSTED_PROXY_RANGES` | `cloudflare` by default, or a comma-separated list of trusted proxy CIDRs |
-| `HILL175_REQUIRE_PROXY_CLIENT_CERT` | `true` by default; `false` is only allowed with explicit CIDRs and no `cloudflare` keyword |
 | `HILL175_BEDROCK_ENABLED` | `true` in Microsoft mode; development deployment skips Bedrock |
 | `HILL175_BEDROCK_PORT` | Base port `19132`; allowed range 1024–65534. WebRTC uses the next UDP port. |
+
+Existing environment files may still contain `HILL175_AOP_CA` and
+`HILL175_REQUIRE_PROXY_CLIENT_CERT`; both are accepted but ignored.
 
 The Java process reads environment variables at startup. Editing the file requires
 a service restart. A `.env` file in the checkout is not automatically loaded.
@@ -101,35 +110,32 @@ Choose the web ingress that Hill IT operates. In both cases, restrict origin TCP
 443 at the firewall to the actual proxy peers and keep public origin port 80
 closed. A server certificate alone does not restrict who can reach the origin.
 
-- **Cloudflare:** Create a proxied DNS record, use **Full (strict)** with a matching
-  origin certificate and key, and enable Authenticated Origin Pulls. Prefer a
-  zone- or hostname-specific AOP certificate. Allow Cloudflare's published IPv4
-  and IPv6 ranges. [Origin CA](https://developers.cloudflare.com/ssl/origin-configuration/origin-ca/),
-  [Authenticated Origin Pulls](https://developers.cloudflare.com/ssl/origin-configuration/authenticated-origin-pull/).
+- **Cloudflare:** Create a proxied DNS record and use **Full (strict)** with a
+  matching origin certificate and key that Cloudflare trusts. Allow Cloudflare's
+  published IPv4 and IPv6 ranges.
 - **FortiGate or another explicit proxy:** Point public DNS at the edge and
   re-encrypt to nginx over HTTPS. Configure the edge to validate the origin
   certificate and send the public hostname as both TLS SNI and HTTP Host. Set
   `HILL175_TRUSTED_PROXY_RANGES` to the proxy's source CIDRs as nginx sees them,
   including any source NAT. Use the narrowest ranges possible (for example, a
-  `/32` for each fixed IPv4 proxy address), not client networks. If the edge
-  cannot present a client certificate, set `HILL175_REQUIRE_PROXY_CLIENT_CERT=false`
-  and leave `HILL175_AOP_CA` unset. Do not allow general client traffic to originate
-  from the same trusted addresses. For example, replace this sample `/32` with
-  the FortiGate source address seen by nginx:
+  `/32` for each fixed IPv4 proxy address), not client networks. Do not allow
+  general client traffic to originate from the same trusted addresses. Replace
+  this sample `/32` with the FortiGate source address seen by nginx:
 
   ```dotenv
   HILL175_TRUSTED_PROXY_RANGES=192.0.2.10/32
-  HILL175_REQUIRE_PROXY_CLIENT_CERT=false
   ```
 
 The `cloudflare` keyword adds Cloudflare's published ranges and can be combined
-with explicit CIDRs. It always requires client certificate verification, including
-when the range setting is left unset. Ranges broader than IPv4 `/8` or IPv6 `/16`
-are rejected. The same proxy policy applies to the optional gallery and Bedrock
-signaling sites, which must use distinct hostnames covered by the origin certificate.
+with explicit CIDRs. It is the default when the range setting is left unset.
+Ranges broader than IPv4 `/8` or IPv6 `/16` are rejected. The same proxy policy
+applies to the optional gallery and Bedrock signaling sites, which must use
+distinct hostnames covered by the origin certificate.
 
-Install `nginx` and `openssl` and place the origin certificate and private key at
-the configured paths. Add the proxy client CA only when verification is enabled.
+Install `nginx` and `openssl` and place the HTTPS server certificate and private
+key at the configured paths. The certificate must be trusted by the chosen proxy;
+it does not have to be Cloudflare-issued. nginx does not request or verify inbound
+proxy client certificates (Authenticated Origin Pulls).
 Before stopping Paper, the installer checks the certificate hostname, expiry and
 key match. It generates `/etc/nginx/conf.d/hill175-auth.conf` with canonical Host
 and SNI checks, the proxy peer allowlist and a loopback upstream, then tests and
@@ -195,17 +201,22 @@ not merged across editions.
 
 ## 6. Student experience and pilot
 
-1. Join the server and remain in the restricted authentication lobby.
-2. Open the supplied HTTPS link and select the Hill Microsoft account.
-3. Check the name and game account on the browser page, then enter its one-time
-   code in **Sign In Menu** under **Enter Browser Code** on that same connection.
-4. Enter the hub with the school display name in chat, tab list and competition
-   menus. The overhead label includes the school name and Minecraft handle.
+The account key is the authenticated Java UUID or trusted Floodgate XUID, never a
+mutable nickname. On first login, the student stays locked after school browser
+verification and code confirmation until setting a unique server password in the
+native password setup form or with `/register <password> <repeatPassword>`. A
+legacy linked identity without a password must complete this verification once
+before setting one.
 
-Run `/verify` to replace an expired link. Every new game connection requires school
-authentication. Sessions expire no later than 30 minutes or the ID token expiry;
-reconnect and authenticate again. Role removal is enforced on the next exchange,
-not through immediate Microsoft push notifications.
+After enrollment, each connection can use the native single-password form or
+`/login <password>` without SSO, receiving a 30-minute lease. In the lobby,
+`/verify` starts fresh school proof; after confirmation the student can set a
+replacement password. An enrolled student may also use `/verify` for fresh SSO
+admission under their current Entra role. This SSO role expires no later than 30
+minutes or token expiry. Local grants and bans still apply. Password login does
+not recheck Hill membership or grant elevated Microsoft roles; IT must locally
+ban an enrolled identity to revoke its access. These flows describe intended
+operation and do not claim a real tenant pilot has passed.
 
 Before opening admission, test an assigned student in both editions, an unassigned
 school account, an external/personal account, missing role, expired link, wrong
@@ -214,13 +225,14 @@ aliases see the same entries and cannot occupy both team slots. Check name displ
 
 Use the deployed Hill hostname for the live Microsoft pilot. Hill IT should review
 origin access against the actual firewall and proxy configuration, including the
-client certificate requirement if enabled. Deployment checks local configuration
-and service health without probing the public edge or attempting a tenant sign-in.
+trusted proxy source IP allowlist. Deployment checks local configuration and
+service health without probing the public edge or attempting a tenant sign-in.
 
 ## Operations and recovery
 
-Back up `plugins/Hill175/school-identities.json` with competition data and worlds.
-It contains student identity mappings and names; restrict it and its backups.
+Back up the protected v2 `plugins/Hill175/school-identities.json` with competition
+data and worlds. It contains student identity mappings, names and per-game salted
+PBKDF2 password verifiers; restrict it and its backups.
 Back up `/etc/hill175/hill175.env` separately in protected secret storage, never Git.
 Changing tenant/client values is a migration, not routine credential rotation.
 

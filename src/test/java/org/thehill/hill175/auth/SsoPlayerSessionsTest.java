@@ -43,7 +43,7 @@ class SsoPlayerSessionsTest {
     private static final String PARTICIPANT = "entra:tenant:student";
 
     @Test
-    void waitsForDurableConfirmationBeforePublishingTheVerifiedSession() {
+    void firstConnectionWaitsForPasswordSetupAndReturningConnectionOnlyNeedsPassword() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
@@ -53,8 +53,38 @@ class SsoPlayerSessionsTest {
         f.worker.runNext();
         assertTrue(f.sessions.session(player).isEmpty());
         f.main.remove().run();
+        assertEquals(List.of(player), f.setup);
+        assertEquals(SsoPlayerSessions.Step.CREATE_PASSWORD, f.sessions.step(player));
+        assertTrue(f.sessions.session(player).isEmpty());
+        f.register(player);
         assertEquals(PARTICIPANT, f.sessions.session(player).orElseThrow().participantKey());
         assertEquals(List.of(player), f.admitted);
+        f.sessions.disconnect(player);
+        when(f.backend.hasPassword(anyString())).thenReturn(true);
+        f.sessions.connect(player);
+        assertEquals(SsoPlayerSessions.Step.LOGIN, f.sessions.step(player));
+        assertTrue(f.sessions.session(player).isEmpty());
+        f.login(player);
+        assertTrue(f.sessions.session(player).orElseThrow().viaPassword());
+        verify(f.backend, never()).begin(any(), anyString(), anyString());
+    }
+
+    @Test
+    void administratorEntersWithoutEnrollmentAndQueuedVerificationCannotReplaceTheSession() {
+        Fixture f = new Fixture();
+        Player player = f.player("Visitor");
+        f.sessions.connect(player);
+        f.sessions.confirm(player, "pending-code");
+        f.worker.runNext();
+        VerifiedSession administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
+        f.sessions.admitAdministrator(player, administrator);
+        f.main.remove().run();
+        assertEquals(administrator, f.sessions.session(player).orElseThrow());
+        assertEquals(List.of(player), f.admitted);
+        assertTrue(f.setup.isEmpty());
+        f.sessions.disconnect(player);
+        f.sessions.connect(player);
+        assertTrue(f.sessions.session(player).isEmpty());
     }
 
     @Test
@@ -79,11 +109,13 @@ class SsoPlayerSessionsTest {
         f.sessions.connect(java);
         f.sessions.connect(bedrock);
         f.confirm(java);
+        f.register(java);
         f.confirm(bedrock);
+        f.register(bedrock);
         assertTrue(f.sessions.session(java).isPresent());
         assertTrue(f.sessions.session(bedrock).isEmpty());
         f.sessions.disconnect(java);
-        f.confirm(bedrock);
+        f.login(bedrock);
         assertEquals(PARTICIPANT, f.sessions.session(bedrock).orElseThrow().participantKey());
     }
 
@@ -93,6 +125,7 @@ class SsoPlayerSessionsTest {
         Player player = f.player("Builder");
         f.sessions.connect(player);
         f.confirm(player);
+        f.register(player);
         f.clock.now = f.clock.now.plusSeconds(1800);
         assertTrue(f.sessions.session(player).isEmpty());
         List<Player> savedBeforeClosing = new ArrayList<>();
@@ -112,6 +145,7 @@ class SsoPlayerSessionsTest {
         f.sessions.connect(verified);
         f.sessions.connect(unverified);
         f.confirm(verified);
+        f.register(verified);
         verify(unverified, never()).showPlayer(f.plugin, verified);
         verify(verified).setVisibleByDefault(false);
         assertFalse(f.sessions.session(unverified).isPresent());
@@ -134,6 +168,7 @@ class SsoPlayerSessionsTest {
         private final MicrosoftSsoService backend = mock(MicrosoftSsoService.class);
         private final List<Player> online = new ArrayList<>();
         private final List<Player> admitted = new ArrayList<>();
+        private final List<Player> setup = new ArrayList<>();
         private final ArrayDeque<Runnable> main = new ArrayDeque<>();
         private final ManualExecutor worker = new ManualExecutor();
         private final MutableClock clock = new MutableClock();
@@ -160,8 +195,12 @@ class SsoPlayerSessionsTest {
             }).when(scheduler).runTask(eq(plugin), any(Runnable.class));
             when(backend.confirm(any(UUID.class), anyString())).thenAnswer(ignored ->
                     new VerifiedSession(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800)));
+            when(backend.savePassword(anyString(), any(VerifiedSession.class), any(char[].class), eq(false)))
+                    .thenAnswer(invocation -> invocation.getArgument(1));
+            when(backend.login(anyString(), any(char[].class))).thenAnswer(ignored ->
+                    VerifiedSession.passwordLogin(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800)));
             sessions = new SsoPlayerSessions(plugin, backend, player -> "java:" + player.getUniqueId(),
-                    (player, identity) -> admitted.add(player), worker, clock);
+                    (player, identity) -> admitted.add(player), worker, clock, setup::add);
         }
 
         private Player player(String name) {
@@ -171,6 +210,18 @@ class SsoPlayerSessionsTest {
             when(player.isOnline()).thenReturn(true);
             online.add(player);
             return player;
+        }
+
+        private void register(Player player) {
+            sessions.register(player, "server-secret", "server-secret");
+            worker.runNext();
+            main.remove().run();
+        }
+
+        private void login(Player player) {
+            sessions.login(player, "server-secret");
+            worker.runNext();
+            main.remove().run();
         }
 
         private void confirm(Player player) {

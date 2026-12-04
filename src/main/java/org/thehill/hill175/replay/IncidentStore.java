@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -60,6 +61,8 @@ final class IncidentStore implements AutoCloseable {
     private void writeLoop() {
         try {
             Files.createDirectories(directory);
+            if (!Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)) throw new IOException("Invalid incident directory");
+            PacketReplayFiles.protect(directory, true);
             prune();
             while (running || !pending.isEmpty()) {
                 IncidentRecord record = pending.poll(250, TimeUnit.MILLISECONDS);
@@ -98,7 +101,8 @@ final class IncidentStore implements AutoCloseable {
         } while (Files.isRegularFile(candidate, LinkOption.NOFOLLOW_LINKS) && Files.size(candidate) + bytes > SEGMENT_BYTES);
         current = candidate;
         size = Files.exists(candidate, LinkOption.NOFOLLOW_LINKS) ? Files.size(candidate) : 0;
-        output = Files.newBufferedWriter(candidate, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        output = Files.newBufferedWriter(candidate, StandardCharsets.UTF_8, StandardOpenOption.CREATE, StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS);
+        PacketReplayFiles.protect(candidate, false);
         prune();
     }
 
@@ -135,7 +139,7 @@ final class IncidentStore implements AutoCloseable {
         }
     }
 
-    Result query(long since, String actor, int limit) throws IOException {
+    Result query(long since, Predicate<IncidentRecord> actor, int limit) throws IOException {
         ArrayDeque<IncidentRecord> matches = new ArrayDeque<>();
         List<Path> files = new ArrayList<>(segments());
         files.sort(Comparator.comparing((Path path) -> path.getFileName().toString()).reversed());
@@ -153,7 +157,7 @@ final class IncidentStore implements AutoCloseable {
                 while ((line = reader.readLine()) != null) {
                     try {
                         IncidentRecord record = IncidentRecord.parse(line);
-                        if (record.matches(since, actor)) {
+                        if (record.time() >= since && actor.test(record)) {
                             inFile.addLast(record);
                             if (inFile.size() > limit) inFile.removeFirst();
                         }

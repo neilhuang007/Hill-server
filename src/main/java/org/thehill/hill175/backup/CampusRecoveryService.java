@@ -348,7 +348,8 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                     });
                 }
                 case "restore" -> {
-                    if (args.length < 3 || args.length > 4) throw new IllegalArgumentException("Use /campusbackup restore <snapshot> <area> confirm.");
+                    if (args.length < 3 || args.length > 4) throw new IllegalArgumentException(restoreUsage());
+                    if (!validSnapshotId(args[1])) throw new IllegalArgumentException("Choose an exact snapshot ID from /campusbackup list.");
                     var area = area(args[2]); requireArea(sender, area);
                     if (args.length == 3) sender.sendMessage(Component.text("Restore only " + area.name() + "? Confirm with /campusbackup restore " + args[1] + " " + area.id() + " confirm")
                             .clickEvent(ClickEvent.suggestCommand("/campusbackup restore " + args[1] + " " + area.id() + " confirm")));
@@ -361,17 +362,48 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                         } else startRestore(sender, args[1], area, null);
                     }
                 }
-                default -> sender.sendMessage("Use /campusbackup list, areas, here, save, or restore <snapshot> <area> confirm.");
+                default -> {
+                    sender.sendMessage("Use /campusbackup list [page], /campusbackup areas [page], or /campusbackup save.");
+                    if (sender instanceof Player) sender.sendMessage("Use /campusbackup here for nearby area IDs."
+                            + (menuAction == null ? "" : " Open /campusbackup for the recovery menu."));
+                    sender.sendMessage(restoreUsage());
+                }
             }
         } catch (IOException | IllegalArgumentException | IllegalStateException | SecurityException error) { sender.sendMessage("Campus recovery: " + error.getMessage()); }
         return true;
     }
 
+    private static String restoreUsage() {
+        return "Use /campusbackup restore <snapshot-id> <area-id> [confirm]. Find IDs with /campusbackup list and /campusbackup areas.";
+    }
+
+    private static boolean validSnapshotId(String id) {
+        return id.matches("[a-f0-9]{8}|[a-f0-9]{64}");
+    }
+
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         try { requireStaff(sender); } catch (SecurityException denied) { return List.of(); }
-        if (args.length == 1) return List.of("menu", "list", "areas", "here", "save", "restore").stream().filter(a -> a.startsWith(args[0])).toList();
-        if (args.length == 3 && args[0].equals("restore")) return areas.stream().filter(a -> sender.hasPermission(ALL) || sender.hasPermission(ALL + "." + a.id())).map(CampusRecoveryAreas.Area::id).filter(id -> id.startsWith(args[2])).toList();
-        if (args.length == 4 && args[0].equals("restore")) return List.of("confirm");
+        if (args.length == 1) {
+            return List.of("menu", "list", "areas", "here", "save", "restore").stream()
+                    .filter(action -> switch (action) {
+                        case "menu" -> sender instanceof Player && menuAction != null;
+                        case "here" -> sender instanceof Player;
+                        default -> true;
+                    }).filter(action -> action.startsWith(args[0])).toList();
+        }
+        if (args.length < 2) return List.of();
+        if (args.length == 2 && args[0].equals("list")) return "1".startsWith(args[1]) ? List.of("1") : List.of();
+        if (args.length == 2 && args[0].equals("areas")) {
+            long count = areas.stream().filter(a -> sender.hasPermission(ALL) || sender.hasPermission(ALL + "." + a.id())).count();
+            return java.util.stream.LongStream.rangeClosed(1, Math.max(1, (count + 9) / 10))
+                    .mapToObj(Long::toString).filter(page -> page.startsWith(args[1])).toList();
+        }
+        // Restic runs asynchronously when listing snapshots; completing a command must not invoke it.
+        if (args.length < 3 || !args[0].equals("restore") || !validSnapshotId(args[1])) return List.of();
+        var permittedIds = areas.stream().filter(a -> sender.hasPermission(ALL) || sender.hasPermission(ALL + "." + a.id()))
+                .map(CampusRecoveryAreas.Area::id);
+        if (args.length == 3) return permittedIds.filter(id -> id.startsWith(args[2])).toList();
+        if (args.length == 4 && "confirm".startsWith(args[3]) && permittedIds.anyMatch(args[2]::equals)) return List.of("confirm");
         return List.of();
     }
 

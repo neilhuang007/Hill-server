@@ -34,18 +34,18 @@ final class PacketReplayFiles {
         if (Files.isSymbolicLink(index)) throw new IOException("Replay index may not be a symlink");
     }
 
-    Path reserve(UUID player) {
-        return directory.resolve(System.currentTimeMillis() + "-" + player + "-" + UUID.randomUUID() + ".flashback");
+    Path reserve(UUID archiveId, boolean school) {
+        return directory.resolve(System.currentTimeMillis() + (school ? "-school-" : "-") + archiveId + "-" + UUID.randomUUID() + ".flashback");
     }
 
-    synchronized void event(String event, UUID player, Path file, String detail) throws IOException {
+    synchronized void event(String event, UUID archiveId, Path file, String detail) throws IOException {
         if (Files.isSymbolicLink(index)) throw new IOException("Replay index may not be a symlink");
         if (Files.isRegularFile(index, LinkOption.NOFOLLOW_LINKS) && Files.size(index) > 8L * 1024 * 1024) {
             Path previous = directory.resolve("segments.previous.tsv");
             if (Files.isSymbolicLink(previous)) throw new IOException("Replay prior index may not be a symlink");
             Files.move(index, previous, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
         }
-        String line = Instant.now() + "\t" + event + "\t" + player + "\t"
+        String line = Instant.now() + "\t" + event + "\t" + archiveId + "\t"
                 + (file == null ? "-" : file.getFileName()) + "\t" + detail.replace('\t', ' ').replace('\n', ' ').replace('\r', ' ') + "\n";
         try (FileChannel channel = FileChannel.open(index, StandardOpenOption.CREATE, StandardOpenOption.WRITE, StandardOpenOption.APPEND)) {
             protect(index, false);
@@ -67,7 +67,7 @@ final class PacketReplayFiles {
     synchronized void prune() throws IOException {
         List<Path> files;
         try (Stream<Path> entries = Files.list(directory)) {
-            files = new ArrayList<>(entries.filter(file -> file.getFileName().toString().matches("\\d{13}-[a-f0-9-]{36}-[a-f0-9-]{36}\\.flashback(?:\\.pending)?"))
+            files = new ArrayList<>(entries.filter(file -> file.getFileName().toString().matches("\\d{13}-(?:school-)?[a-f0-9-]{36}-[a-f0-9-]{36}\\.flashback(?:\\.pending)?"))
                     .filter(file -> Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)).toList());
         }
         files.sort(Comparator.comparing(file -> file.getFileName().toString()));

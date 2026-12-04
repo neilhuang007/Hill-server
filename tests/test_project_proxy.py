@@ -1,4 +1,4 @@
-"""Both public services require Cloudflare peers and authenticated origin pulls."""
+"""Both public services restrict ingress to trusted proxy peers."""
 import importlib.util
 import ipaddress
 from pathlib import Path
@@ -15,9 +15,9 @@ class ProjectProxyTest(unittest.TestCase):
                 'HILL175_GALLERY_PUBLIC_URL': 'https://builds.example.org',
                 'HILL175_BEDROCK_PUBLIC_URL': 'https://bedrock.example.org'}
 
-    def test_services_require_origin_auth_and_cloudflare(self):
+    def test_services_restrict_proxy_peers_without_client_certificates(self):
         content = proxy.render(self.config(), [ipaddress.ip_network('173.245.48.0/20')])
-        self.assertEqual(2, content.count('ssl_verify_client on;'))
+        self.assertEqual(2, content.count('ssl_verify_client off;'))
         self.assertEqual(2, content.count('if ($hill175_project_cloudflare = 0)'))
         self.assertIn('geo $realip_remote_addr', content)
         self.assertIn('proxy_pass http://127.0.0.1:8788;', content)
@@ -32,12 +32,12 @@ class ProjectProxyTest(unittest.TestCase):
         self.assertNotIn('add_header Cache-Control', campus)
         self.assertIn('add_header Cache-Control "no-store" always;', bedrock)
 
-    def test_stream_backend_keeps_origin_auth_and_original_peer(self):
+    def test_stream_backend_restricts_original_peer(self):
         content = proxy.render(self.config() | {'HILL175_NGINX_PROXY_PROTOCOL_PORT': '8444'},
                                [ipaddress.ip_network('173.245.48.0/20')])
         self.assertEqual(2, content.count('listen 127.0.0.1:8444 ssl proxy_protocol;'))
         self.assertIn('geo $proxy_protocol_addr $hill175_project_cloudflare', content)
-        self.assertEqual(2, content.count('ssl_verify_client on;'))
+        self.assertEqual(2, content.count('ssl_verify_client off;'))
         self.assertNotIn('listen 443 ssl;', content)
 
     def test_rejects_injection_and_ambiguous_hosts(self):

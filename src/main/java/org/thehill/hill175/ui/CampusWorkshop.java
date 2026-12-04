@@ -8,6 +8,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.world.BuildingCatalog;
 import org.thehill.hill175.world.WorldModule;
 
 import java.util.List;
@@ -18,13 +19,18 @@ public final class CampusWorkshop implements CommandExecutor, TabCompleter {
     private final CompetitionModule competition;
     private final WorldModule worlds;
     private CampusMapMenu map;
+    private List<String> buildingIds = List.of();
 
     public CampusWorkshop(CompetitionModule competition, WorldModule worlds) {
         this.competition = competition;
         this.worlds = worlds;
     }
 
-    public void map(CampusMapMenu map) { this.map = java.util.Objects.requireNonNull(map); }
+    public void map(CampusMapMenu map) {
+        this.map = java.util.Objects.requireNonNull(map);
+        // The template catalog reads files; load its IDs once with the campus map, not on Tab.
+        buildingIds = worlds.buildings().stream().map(BuildingCatalog.Building::id).sorted().toList();
+    }
 
     public void open(Player player) {
         if (!competition.isAuthenticated(player)) { competition.sendAuthenticationInstructions(player); return; }
@@ -55,18 +61,17 @@ public final class CampusWorkshop implements CommandExecutor, TabCompleter {
             case "undo" -> competition.undoRecentBuild(player);
             case "go" -> {
                 if (args.length == 2) competition.travelToBuilding(player, args[1]);
-                else player.sendMessage("Usage: /campus go <building>");
+                else player.sendMessage("Usage: /campus go <building-id>. Use /campus map to choose a destination by name.");
             }
-            default -> player.sendMessage("Campus controls: /campus, /campus home, /campus go <building>, /campus undo");
+            default -> player.sendMessage("Use /campus [map|start|home|undo] or /campus go <building-id>.");
         }
         return true;
     }
 
     @Override public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
         if (!(sender instanceof Player player) || !competition.isAuthenticated(player)) return List.of();
-        List<String> choices = args.length == 1 ? List.of("map", "home", "go", "undo")
-                : args.length == 2 && args[0].equalsIgnoreCase("go")
-                ? worlds.buildings().stream().map(value -> value.id()).toList() : List.of();
+        List<String> choices = args.length == 1 ? List.of("map", "start", "home", "go", "undo")
+                : args.length == 2 && args[0].equalsIgnoreCase("go") ? buildingIds : List.of();
         String prefix = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         return choices.stream().filter(value -> value.startsWith(prefix)).toList();
     }

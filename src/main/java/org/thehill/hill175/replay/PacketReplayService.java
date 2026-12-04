@@ -11,6 +11,7 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.competition.CompetitionModule;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -27,13 +28,12 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.function.Predicate;
 import java.util.logging.Level;
 
 /** Optional bounded visual capture. Requires the exact hardened upstream artifact. */
 public final class PacketReplayService implements Listener, AutoCloseable {
     private final JavaPlugin plugin;
-    private final Predicate<Player> authenticated;
+    private final CompetitionModule competition;
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final Map<UUID, Long> retryAfter = new HashMap<>();
     private final java.util.Set<UUID> firstSegmentStarted = new java.util.HashSet<>();
@@ -52,11 +52,13 @@ public final class PacketReplayService implements Listener, AutoCloseable {
     private long lastWarning;
     private long lastPrune;
     private volatile boolean closing;
-    private record Session(Player player, long rotateAt, Path file) {}
+    // Flashback and cleanup keys always identify the individual game connection. Only the private
+    // archive attribution is shared between verified connections for one Hill participant.
+    private record Session(Player player, String owner, UUID archiveId, long rotateAt, Path file) {}
 
-    public PacketReplayService(JavaPlugin plugin, Predicate<Player> authenticated) {
+    public PacketReplayService(JavaPlugin plugin, CompetitionModule competition) {
         this.plugin = plugin;
-        this.authenticated = authenticated;
+        this.competition = competition;
     }
 
     public void start() {
@@ -113,7 +115,7 @@ public final class PacketReplayService implements Listener, AutoCloseable {
             try {
                 boolean gap = Boolean.TRUE.equals(consumeGap.invoke(null, session.player().getUniqueId()));
                 if (gap) warning("REPLAY GAP: payload/action cap or snapshot limit reached for " + session.player().getUniqueId());
-                if (gap || now >= session.rotateAt() || !session.player().isOnline() || !authenticated.test(session.player())) {
+                if (gap || now >= session.rotateAt() || !session.player().isOnline() || !session.owner().equals(ReplayIdentity.currentKey(competition, session.player()))) {
                     finish(session, gap ? "LIMIT_GAP" : "SEGMENT_END");
                 }
             } catch (ReflectiveOperationException error) {
@@ -124,7 +126,7 @@ public final class PacketReplayService implements Listener, AutoCloseable {
         int wanted = 0;
         Player next = null;
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (!authenticated.test(player)) continue;
+            if (!competition.isAuthenticated(player)) continue;
             wanted++;
             if (next == null && !sessions.containsKey(player.getUniqueId()) && !saving.contains(player.getUniqueId())
                     && now >= retryAfter.getOrDefault(player.getUniqueId(), 0L)) next = player;
@@ -143,25 +145,29 @@ public final class PacketReplayService implements Listener, AutoCloseable {
 
     private void begin(Player player, long now) {
         UUID uuid = player.getUniqueId();
-        Path path = files.reserve(uuid);
+        String owner = ReplayIdentity.currentKey(competition, player);
+        if (owner == null) return;
+        boolean school = competition.usesMicrosoftAuthentication();
+        UUID archiveId = school ? ReplayIdentity.profileId(owner) : uuid;
+        Path path = files.reserve(archiveId, school);
         try {
-            files.event("STARTED", uuid, path, "authenticated server-visible POV");
+            files.event("STARTED", archiveId, path, "authenticated server-visible POV");
             java.util.function.UnaryOperator<byte[]> filter = payload -> PacketReplayMovement.visible(player, payload);
             movementFilter.invoke(null, uuid, filter);
             long interval = firstSegmentStarted.add(uuid) ? 30_000 + Math.floorMod(uuid.hashCode(), 30_001) : 60_000;
-            sessions.put(uuid, new Session(player, now + interval, path));
+            sessions.put(uuid, new Session(player, owner, archiveId, now + interval, path));
             if (!Boolean.TRUE.equals(start.invoke(recording, player))) {
                 finish(sessions.get(uuid), "START_REFUSED_CLEANUP");
                 retryAfter.put(uuid, now + 10_000);
             } else {
                 int entities = bootstrap.capture(player);
-                files.event("BOOTSTRAPPED", uuid, path, "visible tracked entity pairing packets=" + entities);
+                files.event("BOOTSTRAPPED", archiveId, path, "visible tracked entity pairing packets=" + entities);
             }
         } catch (ReflectiveOperationException | IOException | RuntimeException error) {
             retryAfter.put(uuid, now + 10_000);
             Session possibleOrphan = sessions.get(uuid);
             if (possibleOrphan != null) finish(possibleOrphan, "START_EXCEPTION_CLEANUP");
-            plugin.getLogger().log(Level.WARNING, "REPLAY GAP: could not start " + uuid, unwrap(error));
+            plugin.getLogger().warning("REPLAY GAP: could not start recorder: " + unwrap(error).getClass().getSimpleName());
         }
     }
 
@@ -173,7 +179,7 @@ public final class PacketReplayService implements Listener, AutoCloseable {
         Path pending = session.file().resolveSibling(session.file().getFileName() + ".pending");
         files.beginWrite(pending);
         try {
-            files.event(reason, uuid, session.file(), "segment capture stopped; async save pending");
+            files.event(reason, session.archiveId(), session.file(), "segment capture stopped; async save pending");
         } catch (IOException error) {
             plugin.getLogger().log(Level.WARNING, "Replay segment outcome index unavailable", error);
         }
@@ -183,14 +189,14 @@ public final class PacketReplayService implements Listener, AutoCloseable {
             CompletableFuture<?> completion = future.whenComplete((output, error) -> {
                 try {
                     if (error != null || !(output instanceof Path written)) {
-                        files.event("SAVE_FAILED", uuid, session.file(), error == null ? "no output" : error.getClass().getSimpleName());
+                        files.event("SAVE_FAILED", session.archiveId(), session.file(), error == null ? "no output" : error.getClass().getSimpleName());
                         plugin.getLogger().warning("REPLAY GAP: segment save failed for " + uuid);
                     } else {
                         PacketReplayFiles.protect(written, false);
                         Files.move(written, session.file(), StandardCopyOption.ATOMIC_MOVE);
                         files.saved(session.file());
                         boolean gap = Boolean.TRUE.equals(consumeGap.invoke(null, uuid)) || !(reason.equals("SEGMENT_END") || reason.equals("DISCONNECTED") || reason.equals("SHUTDOWN"));
-                        files.event(gap ? "SAVED_WITH_GAP" : "SAVED", uuid, session.file(), reason + ";bytes=" + Files.size(session.file()));
+                        files.event(gap ? "SAVED_WITH_GAP" : "SAVED", session.archiveId(), session.file(), reason + ";bytes=" + Files.size(session.file()));
                         files.prune();
                     }
                 } catch (IOException | ReflectiveOperationException io) { plugin.getLogger().log(Level.WARNING, "REPLAY GAP: segment finalization failed for " + uuid, io); }
@@ -207,8 +213,8 @@ public final class PacketReplayService implements Listener, AutoCloseable {
             finalizing.decrementAndGet();
             saving.remove(uuid);
             retryAfter.put(uuid, System.currentTimeMillis() + 10_000);
-            if (!closing) sessions.put(uuid, new Session(session.player(), System.currentTimeMillis() + 10_000, session.file()));
-            plugin.getLogger().log(Level.WARNING, "REPLAY GAP: could not stop segment for " + uuid + "; retained recorder remains tracked for cleanup", unwrap(error));
+            if (!closing) sessions.put(uuid, new Session(session.player(), session.owner(), session.archiveId(), System.currentTimeMillis() + 10_000, session.file()));
+            plugin.getLogger().warning("REPLAY GAP: could not stop segment; retained recorder remains tracked for cleanup: " + unwrap(error).getClass().getSimpleName());
         }
     }
 

@@ -1,5 +1,6 @@
 package org.thehill.hill175.command;
 
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -7,12 +8,13 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.model.Category;
+import org.thehill.hill175.model.Entry;
 import org.thehill.hill175.ui.MenuModule;
 
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.IntStream;
 
 public final class CommandModule implements CommandExecutor, TabCompleter {
     private final CompetitionModule competition;
@@ -44,13 +46,9 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
     }
 
     private boolean register(Player player, String[] args) {
-        if (competition.usesMicrosoftAuthentication()) {
-            competition.sendAuthenticationInstructions(player);
-            return true;
-        }
         if (args.length == 2) {
             competition.register(player, args[0], args[1]);
-        } else if (args.length == 3) {
+        } else if (args.length == 3 && !competition.usesMicrosoftAuthentication()) {
             competition.register(player, args[0], args[1], args[2]);
         } else {
             player.sendMessage("Usage: /register <password> <repeatPassword>");
@@ -59,24 +57,25 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
     }
 
     private boolean verify(Player player, String[] args) {
+        boolean school = competition.usesMicrosoftAuthentication();
         if (args.length > 1) {
-            player.sendMessage("Usage: /verify [code shown in your browser]");
-            return true;
+            player.sendMessage(school ? "Usage: /verify [browser-code|reset]" : "Usage: /verify [code shown in your browser]");
+        } else if (school && args.length == 1 && args[0].equalsIgnoreCase("reset")) {
+            competition.resetSchoolPassword(player);
+        } else {
+            competition.verify(player, args.length == 0 ? null : args[0]);
         }
-        competition.verify(player, args.length == 0 ? null : args[0]);
         return true;
     }
 
     private boolean login(Player player, String[] args) {
-        if (competition.usesMicrosoftAuthentication()) {
-            competition.sendAuthenticationInstructions(player);
-            return true;
-        }
-        if (args.length != 1) {
+        if (args.length == 0 && competition.usesMicrosoftAuthentication()) {
+            competition.openSchoolPasswordForm(player);
+        } else if (args.length != 1) {
             player.sendMessage("Usage: /login <password>");
-            return true;
+        } else {
+            competition.login(player, args[0]);
         }
-        competition.login(player, args[0]);
         return true;
     }
 
@@ -189,7 +188,10 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                             () -> player.sendMessage("Open one of your entries first.")
                     );
             case "unlock" -> competition.unlock(player);
-            default -> player.sendMessage("Entry commands: create, home, list, visit, reset, delete, switch, title, description, submit, unlock");
+            default -> {
+                player.sendMessage("Use /entry [home|list|visit|map|website|reset|delete|submit|unlock].");
+                player.sendMessage("/entry create|switch <journey|place|people>; /entry title <title>; /entry description <description>.");
+            }
         }
         return true;
     }
@@ -219,7 +221,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                 }
             }
             case "leave" -> competition.leaveTeam(player);
-            default -> player.sendMessage("Team commands: invite, accept, leave");
+            default -> player.sendMessage("Use /team invite <nickname>, /team accept <inviterNickname>, or /team leave.");
         }
         return true;
     }
@@ -271,28 +273,57 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                     player.sendMessage("Camera index must be 1, 2, or 3.");
                 }
             }
-            default -> player.sendMessage("Camera commands: save, list, preview, exit, remove <1-3>");
+            default -> player.sendMessage("Use /camera [list|exit], /camera save [1-3], /camera preview [1-3], or /camera remove <1-3>.");
         }
         return true;
     }
 
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] args) {
-        if (command.getName().equalsIgnoreCase("entry")) {
-            if (args.length == 1) {
-                return filter(args[0], List.of("create", "home", "list", "visit", "map", "website", "reset", "delete", "switch", "title", "description", "submit", "unlock"));
-            }
-            if (args.length == 2 && (args[0].equalsIgnoreCase("create") || args[0].equalsIgnoreCase("switch"))) {
-                return filter(args[1], List.of("journey", "place", "people"));
-            }
-        }
-        if (command.getName().equalsIgnoreCase("team") && args.length == 1) {
-            return filter(args[0], List.of("invite", "accept", "leave"));
-        }
-        if (command.getName().equalsIgnoreCase("camera") && args.length == 1) {
-            return filter(args[0], List.of("save", "list", "preview", "exit", "remove"));
-        }
-        return List.of();
+        if (!(sender instanceof Player player) || args.length == 0) return List.of();
+        String name = command.getName().toLowerCase(Locale.ROOT);
+        if (!List.of("entry", "team", "camera").contains(name) || !competition.isAuthenticated(player)) return List.of();
+        String action = args[0].toLowerCase(Locale.ROOT);
+        List<String> choices = switch (name) {
+            case "entry" -> args.length == 1
+                    ? List.of("create", "home", "list", "visit", "map", "website", "reset", "delete", "switch", "title", "description", "submit", "unlock")
+                    : args.length == 2 && (action.equals("create") || action.equals("switch")) ? List.of("journey", "place", "people") : List.of();
+            case "team" -> args.length == 1 ? List.of("invite", "accept", "leave")
+                    : args.length != 2 ? List.of() : switch (action) {
+                        case "invite" -> teamInviteTargets(player);
+                        case "accept" -> competition.pendingInviter(player).stream().toList();
+                        default -> List.of();
+                    };
+            case "camera" -> args.length == 1 ? List.of("save", "list", "preview", "exit", "remove")
+                    : args.length == 2 ? cameraSlots(player, action) : List.of();
+            default -> List.of();
+        };
+        return filter(args[args.length - 1], choices);
+    }
+
+    private List<String> teamInviteTargets(Player player) {
+        Entry entry = competition.currentEntry(player).orElse(null);
+        if (entry == null || competition.isPersonalCampus(entry) || !competition.canEditEntry(player, entry)
+                || entry.members().size() >= 2) return List.of();
+        String inviter = competition.participantKey(player);
+        return Bukkit.getOnlinePlayers().stream()
+                .filter(target -> player.canSee(target) && competition.isAuthenticated(target))
+                .filter(target -> {
+                    String key = competition.participantKey(target);
+                    if (inviter.equals(key)) return false;
+                    List<Entry> memberships = competition.entriesFor(key);
+                    return memberships.size() < 2 && memberships.stream().noneMatch(existing -> existing.category() == entry.category());
+                })
+                .map(Player::getName).sorted(String.CASE_INSENSITIVE_ORDER).toList();
+    }
+
+    private List<String> cameraSlots(Player player, String action) {
+        if (!List.of("save", "preview", "remove").contains(action)) return List.of();
+        Entry entry = competition.currentEntry(player).orElse(null);
+        if (entry == null || (!action.equals("preview") && !competition.canEditEntry(player, entry))) return List.of();
+        return IntStream.rangeClosed(1, Entry.MAX_CAMERA_SLOTS)
+                .filter(slot -> action.equals("save") || entry.cameraPose(slot).isPresent())
+                .mapToObj(Integer::toString).toList();
     }
 
     private static String joinFrom(String[] args, int start) {
@@ -301,12 +332,6 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
 
     private static List<String> filter(String prefix, List<String> choices) {
         String normalized = prefix.toLowerCase(Locale.ROOT);
-        List<String> result = new ArrayList<>();
-        for (String choice : choices) {
-            if (choice.startsWith(normalized)) {
-                result.add(choice);
-            }
-        }
-        return result;
+        return choices.stream().filter(choice -> choice.toLowerCase(Locale.ROOT).startsWith(normalized)).toList();
     }
 }

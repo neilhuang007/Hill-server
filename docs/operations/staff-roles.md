@@ -3,9 +3,8 @@
 The plugin separates ordinary players, staff, moderators and administrators.
 These capabilities are server roles and do not require Minecraft operator status.
 They are available after sign in. Every Hill permission defaults to off, so
-Minecraft operator status grants no Hill staff tools; only the roles below do. The existing development preview still does
-not verify school membership. Microsoft admission requires Hill IT configuration
-and a real tenant pilot.
+Minecraft operator status grants no Hill staff tools; only the roles below do. Role guidance describes intended behavior; it does not claim that Hill IT has
+configured a real tenant or completed a pilot.
 
 | Role | Capabilities |
 | :--- | :--- |
@@ -34,6 +33,12 @@ to particular areas. A scoped LuckPerms grant does not grant a general staff rol
 
 ## Assigning roles
 
+At the login screen, enter `/admin <password>` or type `/admin` to open the
+password form. The correct administrator password admits the player directly
+to the hub with the Administrator role for that connection. Any player can use
+the same password. The server uses the key in `plugins/Hill175/admin-unlock-key.txt`
+unless `HILL175_ADMIN_UNLOCK_SHA256` supplies the password digest.
+
 Microsoft roles come from the validated ID token. Hill IT can define these four
 Users/Groups app roles on the same Entra application:
 
@@ -47,14 +52,17 @@ Users/Groups app roles on the same Entra application:
 Values must be distinct. Any one of these assigned roles permits school admission
 within the exact configured tenant. When several are present, the highest role
 applies. IT must limit assignments to the intended school members. A staff member
-does not need a student role as well. The role is refreshed on the next Microsoft
-exchange, and the current verification lease lasts at most 30 minutes.
+does not need a student role as well. An optional `/verify` performs a fresh Microsoft exchange and admits using the
+current Entra role, which expires no later than 30 minutes or token expiry. Local
+grants and bans continue to apply. Password admission does not recheck Hill
+membership or confer elevated Microsoft roles; IT must locally ban an enrolled
+identity to revoke its access.
 [Microsoft app role instructions](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps).
 
 The console can also appoint an administrator after their first sign in:
 
 ```text
-hillstaff role <game-name-or-UUID> administrator
+hillstaff role <player name> administrator
 ```
 
 An administrator can appoint staff and moderators in game:
@@ -94,11 +102,7 @@ Durations accept minutes (`m`), hours (`h`) and days (`d`), up to 365 days, or
 Moderators can act only on lower roles. These commands do not grant general
 WorldEdit, LuckPerms, filesystem, console or Minecraft operator access.
 
-Use the exact game name of a previously signed in player, their game UUID, or
-their full `entra:<tenant>:<object>` account identifier. Names that map to multiple
-participants are rejected. Microsoft display names and email addresses are never
-moderation identifiers. The info command shows known game names, UUIDs and school
-display names. New records are added as players sign in after this update.
+Type a known Minecraft username or the full Hill directory name, even if the player is offline. For example, `/hillstaff info Neil Huang` lists linked accounts and `/hillstaff ban Neil Huang 7d Griefing` bans that participant. No quotes or IDs are needed. Tab completes names for authorized staff. If two people match, the command stops: choose the intended Minecraft username using `ign:<username>`. Names only select an account; the sanction always uses the resolved account identifier.
 
 In Microsoft mode a ban attaches to the immutable tenant and user object IDs.
 Known game aliases are rejected on connection or before school verification.
@@ -109,13 +113,21 @@ unmute use the same account record. This blocks use of the Hill Minecraft server
 it does not disable the person's Microsoft account or change their Microsoft 365
 access. [Microsoft identity claim reference](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference).
 
-The explicit `game:<UUID>` target can block one transport identity independently.
-To remove such a separate sanction, use that same explicit identifier. Normal
-game names and UUID targets resolve to their linked school account when known.
+In Microsoft mode, known aliases always resolve to their canonical participant,
+including when targeted explicitly as `game:<UUID>`; that form cannot bypass a
+school-account ban. To lift an existing legacy game-only sanction, use `game:<Minecraft username>` as the target for unban or unmute. An unknown explicit `game:<UUID>` target is transport-only.
 Development mode has only game UUID sanctions and provides no Microsoft account
 ban assurance.
 
 ## Names and private storage
+
+The authenticated game identity is its Java UUID or trusted Floodgate XUID,
+never a mutable nickname. First-time school proof leaves the player locked until
+they set a unique server password using the native setup form or
+`/register <password> <repeatPassword>`; legacy links without a password must
+verify once. Subsequent connections use the native single-password form or
+`/login <password>` for a 30-minute lease without SSO. In the lobby `/verify`
+performs fresh school proof and allows setting a replacement password.
 
 School mode continues to use the sanitized Microsoft `name` claim in chat and the
 player list. Verified viewers see the school name alongside the Minecraft handle

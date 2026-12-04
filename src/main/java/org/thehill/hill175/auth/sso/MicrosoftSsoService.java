@@ -2,6 +2,8 @@ package org.thehill.hill175.auth.sso;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import org.thehill.hill175.auth.PasswordHasher;
+import org.thehill.hill175.auth.sso.SchoolIdentityStore.GameCredential;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -15,12 +17,14 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayDeque;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ScheduledExecutorService;
@@ -32,18 +36,28 @@ public final class MicrosoftSsoService implements AutoCloseable {
     private static final Duration LEASE_LIFETIME = Duration.ofMinutes(30);
     private static final String COOKIE = "__Host-hill175";
     private static final int MAX_PENDING = 1024;
+    private static final int MAX_PASSWORD_PROOFS = 4096;
+    private static final int MAX_PASSWORD_LIMIT_KEYS = 8192;
+    private static final int PASSWORD_FAILURE_LIMIT = 5;
+    private static final Duration PASSWORD_FAILURE_WINDOW = Duration.ofMinutes(15);
+    private static final String PASSWORD_FAILURE = "Couldn’t sign in. Check your server password in /hillmenu. After five tries, wait 15 minutes or use /verify reset.";
+    private static final String FRESH_PROOF_REQUIRED = "A fresh school verification for this game account is required.";
     private final SsoConfig config;
     private final Clock clock;
     private final OidcClient oidc;
     private final SchoolIdentityStore identities;
+    private final PasswordHasher passwordHasher = new PasswordHasher();
+    private final String tenantPrefix;
     private final SecureRandom random = new SecureRandom();
     private final byte[] hashKey = new byte[32];
     private final Map<UUID, Challenge> challenges = new HashMap<>();
     private final Map<String, Instant> lastRequests = new HashMap<>();
+    private final Map<String, PasswordProof> passwordProofs = new ConcurrentHashMap<>();
+    private final Map<String, PasswordAttempts> passwordAttempts = new HashMap<>();
     private final ThreadPoolExecutor workers;
     private final ScheduledExecutorService housekeeping;
     private HttpServer server;
-    private boolean closed;
+    private volatile boolean closed;
     private volatile java.util.function.Consumer<String> admissionGuard = participant -> { };
 
     public MicrosoftSsoService(SsoConfig config, Path identityStore) throws IOException {
@@ -52,6 +66,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     MicrosoftSsoService(SsoConfig config, Path identityStore, Clock clock, OidcClient oidc) throws IOException {
         this.config = config;
+        tenantPrefix = "entra:" + config.tenantId() + ":";
         this.clock = clock;
         this.oidc = oidc;
         identities = new SchoolIdentityStore(identityStore);
@@ -66,7 +81,14 @@ public final class MicrosoftSsoService implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
-        housekeeping.scheduleAtFixedRate(this::purgeExpired, 30, 30, TimeUnit.SECONDS);
+        housekeeping.scheduleAtFixedRate(() -> {
+            purgeExpired();
+            Instant now = clock.instant();
+            passwordProofs.values().removeIf(grant -> !grant.proof.expiresAt().isAfter(now));
+            synchronized (passwordAttempts) {
+                passwordAttempts.values().removeIf(attempts -> attempts.emptyAt(now));
+            }
+        }, 30, 30, TimeUnit.SECONDS);
     }
 
     public synchronized void start() throws IOException {
@@ -80,10 +102,24 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
 
     public synchronized String begin(UUID connectionId, String gameIdentity, String gameLabel) {
+        Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
+        return config.publicUrl() + "/auth/start?ticket=" + challenge.ticket;
+    }
+
+    public synchronized String previewAuthorizationLink(UUID connectionId, String gameIdentity, String gameLabel) {
+        Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
+        try {
+            return openBrowser(challenge.ticket).url();
+        } finally {
+            challenges.remove(connectionId);
+        }
+    }
+
+    private Challenge issueChallenge(UUID connectionId, String gameIdentity, String gameLabel) {
         ensureOpen();
         if (connectionId == null) throw new IllegalArgumentException("Connection identifier is required.");
         GameIdentity.validate(gameIdentity);
-        identities.participantLookup(gameIdentity).ifPresent(admissionGuard);
+        requireGameAdmission(gameIdentity);
         if (gameLabel == null || gameLabel.isBlank() || gameLabel.length() > 64) throw new IllegalArgumentException("Invalid game account label.");
         purgeExpired();
         Instant now = clock.instant();
@@ -98,43 +134,205 @@ public final class MicrosoftSsoService implements AutoCloseable {
             throw new SsoException("School sign-in is busy. Try again shortly.");
         }
         challenges.remove(connectionId);
+        discardPasswordProof(connectionId);
         Challenge challenge = new Challenge(connectionId, gameIdentity, gameLabel, token(), now.plus(CHALLENGE_LIFETIME));
         challenges.put(connectionId, challenge);
         lastRequests.put(gameIdentity, now);
-        return config.publicUrl() + "/auth/start?ticket=" + challenge.ticket;
+        return challenge;
     }
 
     /** No network access. Success is returned only after the immutable identity association is durable. */
     public VerifiedSession confirm(UUID connectionId, String code) {
         Challenge challenge;
-        Instant expiry;
+        PasswordProof grant;
         synchronized (this) {
-        ensureOpen();
-        purgeExpired();
-        challenge = challenges.get(connectionId);
-        if (challenge == null || challenge.identity == null || challenge.confirmationHash == null) {
-            throw new SsoException("Finish Microsoft sign-in in your browser, then enter its confirmation code here.");
+            ensureOpen();
+            purgeExpired();
+            challenge = challenges.get(connectionId);
+            if (challenge == null || challenge.identity == null || challenge.confirmationHash == null) {
+                throw new SsoException("Finish Microsoft sign-in in your browser, then enter its confirmation code here.");
+            }
+            String normalized = code == null ? "" : code.replace("-", "").toUpperCase(java.util.Locale.ROOT);
+            if (!normalized.matches("[A-HJ-NP-Z2-9]{10}")
+                    || !MessageDigest.isEqual(challenge.confirmationHash, hash(normalized))) {
+                if (++challenge.attempts >= 5) challenges.remove(connectionId);
+                throw new SsoException("Invalid confirmation code. After five attempts, request a new sign-in link.");
+            }
+            Instant now = clock.instant();
+            Instant expiry = challenge.identity.tokenExpiresAt().isBefore(now.plus(LEASE_LIFETIME))
+                    ? challenge.identity.tokenExpiresAt() : now.plus(LEASE_LIFETIME);
+            // Consume even when persistence refuses a conflict; the browser proof cannot be replayed.
+            challenges.remove(connectionId);
+            if (!expiry.isAfter(now)) throw new SsoException("School authorization expired. Request a new sign-in link.");
+            if (!passwordProofs.containsKey(challenge.gameIdentity) && passwordProofs.size() >= MAX_PASSWORD_PROOFS) {
+                throw new SsoException("School sign-in is busy. Try again shortly.");
+            }
+            grant = new PasswordProof(connectionId, new VerifiedSession(challenge.identity.participantKey(),
+                    challenge.identity.displayName(), expiry, challenge.identity.role()));
+            // Publish the grant before leaving the monitor so a concurrent cancel invalidates it too.
+            passwordProofs.put(challenge.gameIdentity, grant);
         }
-        String normalized = code == null ? "" : code.replace("-", "").toUpperCase(java.util.Locale.ROOT);
-        if (!normalized.matches("[A-HJ-NP-Z2-9]{10}")
-                || !MessageDigest.isEqual(challenge.confirmationHash, hash(normalized))) {
-            if (++challenge.attempts >= 5) challenges.remove(connectionId);
-            throw new SsoException("Invalid confirmation code. After five attempts, request a new sign-in link.");
+        try {
+            admissionGuard.accept(challenge.identity.participantKey());
+            identities.link(challenge.gameIdentity, challenge.identity, config.maxLinkedAccounts());
+            requireFreshProof(challenge.gameIdentity, grant);
+            return grant.proof;
+        } catch (RuntimeException exception) {
+            passwordProofs.remove(challenge.gameIdentity, grant);
+            throw exception;
         }
-        expiry = challenge.identity.tokenExpiresAt().isBefore(clock.instant().plus(LEASE_LIFETIME))
-                ? challenge.identity.tokenExpiresAt() : clock.instant().plus(LEASE_LIFETIME);
-        // Consume even when persistence refuses a conflict; the browser proof cannot be replayed.
-        challenges.remove(connectionId);
-        if (!expiry.isAfter(clock.instant())) throw new SsoException("School authorization expired. Request a new sign-in link.");
-        }
-        admissionGuard.accept(challenge.identity.participantKey());
-        identities.link(challenge.gameIdentity, challenge.identity, config.maxLinkedAccounts());
-        return new VerifiedSession(challenge.identity.participantKey(), challenge.identity.displayName(), expiry, challenge.identity.role());
     }
 
-    public synchronized void cancel(UUID connectionId) { challenges.remove(connectionId); }
+    public synchronized void cancel(UUID connectionId) {
+        challenges.remove(connectionId);
+        discardPasswordProof(connectionId);
+    }
+
+    private void discardPasswordProof(UUID connectionId) {
+        passwordProofs.values().removeIf(grant -> grant.connectionId.equals(connectionId));
+    }
+
+    /** In-memory only. A link from another tenant is not an enrolled account. */
+    public boolean hasPassword(String gameIdentity) {
+        ensureOpen();
+        GameIdentity.validate(gameIdentity);
+        GameCredential credential = identities.credentialLookup(gameIdentity);
+        return credential != null && inTenant(credential.participantKey());
+    }
+
+    /** Worker thread only. The caller owns and clears the password array. */
+    public VerifiedSession savePassword(String gameIdentity, VerifiedSession proof, char[] password, boolean replaceExisting) {
+        GameIdentity.validate(gameIdentity);
+        PasswordProof grant = passwordProofs.get(gameIdentity);
+        if (proof == null || proof.viaPassword() || grant == null || grant.proof != proof
+                || !inTenant(proof.participantKey())) throw new SsoException(FRESH_PROOF_REQUIRED);
+        // Serialize reuse of the same proof without making the browser monitor wait for PBKDF2 or disk.
+        synchronized (grant) {
+            requireFreshProof(gameIdentity, grant);
+            if (identities.participantLookup(gameIdentity).filter(proof.participantKey()::equals).isEmpty()) {
+                throw new SsoException(FRESH_PROOF_REQUIRED);
+            }
+            admissionGuard.accept(proof.participantKey());
+            if (!replaceExisting && identities.credentialLookup(gameIdentity) != null) {
+                throw new SsoException("A password is already set. Use the password reset option to replace it.");
+            }
+            if (!validPassword(password)) {
+                throw new SsoException("Choose a password of 8–128 characters with no whitespace or control characters.");
+            }
+            var record = passwordHasher.hash(password);
+            requireFreshProof(gameIdentity, grant);
+            identities.savePassword(gameIdentity, proof.participantKey(), record, replaceExisting, () -> {
+                // Check again after staging/fsync and immediately before replacing the private file.
+                try { admissionGuard.accept(proof.participantKey()); }
+                catch (RuntimeException exception) { throw new SsoException("School authorization could not be confirmed."); }
+                requireFreshProof(gameIdentity, grant);
+            });
+            requireFreshProof(gameIdentity, grant);
+            if (!passwordProofs.remove(gameIdentity, grant)) throw new SsoException(FRESH_PROOF_REQUIRED);
+            synchronized (passwordAttempts) {
+                for (String key : java.util.List.of(gameIdentity, proof.participantKey())) {
+                    PasswordAttempts attempts = passwordAttempts.get(key);
+                    if (attempts != null) attempts.failures.clear();
+                }
+            }
+            return proof;
+        }
+    }
+
+    /** Worker thread only. The caller owns and clears the password array. */
+    public VerifiedSession login(String gameIdentity, char[] password) {
+        try {
+            ensureOpen();
+            GameIdentity.validate(gameIdentity);
+            GameCredential credential = identities.credentialLookup(gameIdentity);
+            if (credential == null || !inTenant(credential.participantKey())) throw passwordFailure();
+            String participant = credential.participantKey();
+            admissionGuard.accept(participant);
+            PasswordAttempt attempt = reservePasswordAttempt(gameIdentity, participant);
+            boolean verified = false;
+            try {
+                var record = credential.password();
+                verified = validPassword(password) && passwordHasher.verify(password, record.saltBase64(),
+                        record.hashBase64(), record.iterations());
+                if (!verified) throw passwordFailure();
+            } finally {
+                finishPasswordAttempt(attempt, verified);
+            }
+            admissionGuard.accept(participant);
+            ensureOpen();
+            // Check that the verified record is still current and the store is still usable.
+            GameCredential current = identities.credentialLookup(gameIdentity);
+            if (current == null || !current.participantKey().equals(participant)
+                    || !current.password().equals(credential.password())) throw passwordFailure();
+            return VerifiedSession.passwordLogin(participant, current.displayName(), clock.instant().plus(LEASE_LIFETIME));
+        } catch (RuntimeException exception) {
+            // Do not leak whether this alias has a password, is rate-limited, or is banned.
+            throw passwordFailure();
+        }
+    }
+
+    private void requireFreshProof(String gameIdentity, PasswordProof grant) {
+        ensureOpen();
+        if (passwordProofs.get(gameIdentity) != grant || !grant.proof.expiresAt().isAfter(clock.instant())) {
+            throw new SsoException(FRESH_PROOF_REQUIRED);
+        }
+    }
+
+    private boolean inTenant(String participant) { return participant != null && participant.startsWith(tenantPrefix); }
+
+    private static boolean validPassword(char[] password) {
+        if (password == null || password.length < 8 || password.length > 128) return false;
+        for (char c : password) {
+            if (Character.isWhitespace(c) || Character.isSpaceChar(c) || Character.isISOControl(c)) return false;
+        }
+        return true;
+    }
+
+    private PasswordAttempt reservePasswordAttempt(String game, String participant) {
+        synchronized (passwordAttempts) {
+            ensureOpen();
+            Instant now = clock.instant();
+            PasswordAttempts gameAttempts = passwordAttempts.get(game);
+            PasswordAttempts participantAttempts = passwordAttempts.get(participant);
+            if ((gameAttempts != null && gameAttempts.limitedAt(now))
+                    || (participantAttempts != null && participantAttempts.limitedAt(now))) throw passwordFailure();
+            int missing = (gameAttempts == null ? 1 : 0) + (participantAttempts == null ? 1 : 0);
+            // Never evict a live limit to make space, which would let other aliases bypass it.
+            if (passwordAttempts.size() + missing > MAX_PASSWORD_LIMIT_KEYS) throw passwordFailure();
+            if (gameAttempts == null) {
+                gameAttempts = new PasswordAttempts();
+                passwordAttempts.put(game, gameAttempts);
+            }
+            if (participantAttempts == null) {
+                participantAttempts = new PasswordAttempts();
+                passwordAttempts.put(participant, participantAttempts);
+            }
+            gameAttempts.inFlight++;
+            participantAttempts.inFlight++;
+            return new PasswordAttempt(game, participant);
+        }
+    }
+
+    private void finishPasswordAttempt(PasswordAttempt attempt, boolean success) {
+        synchronized (passwordAttempts) {
+            Instant now = clock.instant();
+            finishPasswordAttempt(attempt.game, success, now);
+            finishPasswordAttempt(attempt.participant, success, now);
+        }
+    }
+
+    private void finishPasswordAttempt(String key, boolean success, Instant now) {
+        PasswordAttempts attempts = passwordAttempts.get(key);
+        if (attempts == null) return; // Service closed while a worker was still finishing.
+        attempts.inFlight--;
+        if (!success) attempts.failures.addLast(now);
+        if (attempts.emptyAt(now)) passwordAttempts.remove(key);
+    }
+
+    private static SsoException passwordFailure() { return new SsoException(PASSWORD_FAILURE); }
 
     public Optional<String> nameLookup(String participantKey) { return identities.nameLookup(participantKey); }
+    public void requireGameAdmission(String gameIdentity) { identities.participantLookup(gameIdentity).ifPresent(admissionGuard); }
     public void admissionGuard(java.util.function.Consumer<String> guard) { admissionGuard = java.util.Objects.requireNonNull(guard); }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -206,8 +404,9 @@ public final class MicrosoftSsoService implements AutoCloseable {
             BrowserProof proof = completeBrowser(query.get("state"), cookie, query.get("code"));
             exchange.getResponseHeaders().set("Set-Cookie", COOKIE + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
             page(exchange, 200, "Confirm your Hill 175 sign-in", "Signed in as " + proof.displayName + ". Game account: "
-                    + proof.gameLabel + ". Only continue if this is your own Minecraft connection. Return to that game and type /verify "
-                    + proof.code + ". Do not share this code. This page does not sign the game in automatically.");
+                    + proof.gameLabel + ". Only continue if this is your own Minecraft connection. Return to that game to enter the code "
+                    + "in the sign-in menu, or type /verify " + proof.code + ". Follow the instructions in Minecraft to finish. "
+                    + "Do not share this code. Set or enter your Hill 175 game password only inside the game.");
         } catch (SsoException exception) {
             page(exchange, 400, "Sign-in not completed", exception.getMessage());
         }
@@ -236,7 +435,10 @@ public final class MicrosoftSsoService implements AutoCloseable {
             ensureOpen();
             purgeExpired();
             if (challenges.get(challenge.connectionId) != challenge) throw unavailable();
-            if (!identity.tokenExpiresAt().isAfter(clock.instant())) { challenges.remove(challenge.connectionId); throw unavailable(); }
+            if (!inTenant(identity.participantKey()) || !identity.tokenExpiresAt().isAfter(clock.instant())) {
+                challenges.remove(challenge.connectionId);
+                throw unavailable();
+            }
             String confirmation = confirmationCode();
             challenge.confirmationHash = hash(confirmation);
             challenge.identity = identity;
@@ -319,16 +521,48 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
     private static String escape(String value) { return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"); }
 
-    @Override public synchronized void close() {
-        if (closed) return;
-        closed = true;
-        challenges.clear();
-        lastRequests.clear();
+    @Override public void close() {
+        synchronized (this) {
+            if (closed) return;
+            closed = true;
+            challenges.clear();
+            lastRequests.clear();
+            passwordProofs.clear();
+            java.util.Arrays.fill(hashKey, (byte) 0);
+        }
         if (server != null) server.stop(0);
         workers.shutdownNow();
         housekeeping.shutdownNow();
+        synchronized (passwordAttempts) { passwordAttempts.clear(); }
         try { identities.close(); } catch (IOException ignored) { }
-        java.util.Arrays.fill(hashKey, (byte) 0);
+    }
+
+    private static final class PasswordProof {
+        final UUID connectionId;
+        final VerifiedSession proof;
+        PasswordProof(UUID connectionId, VerifiedSession proof) {
+            this.connectionId = connectionId;
+            this.proof = proof;
+        }
+    }
+
+    private record PasswordAttempt(String game, String participant) { }
+
+    private static final class PasswordAttempts {
+        final ArrayDeque<Instant> failures = new ArrayDeque<>();
+        int inFlight;
+
+        private void purge(Instant now) {
+            failures.removeIf(failure -> !failure.plus(PASSWORD_FAILURE_WINDOW).isAfter(now));
+        }
+        boolean limitedAt(Instant now) {
+            purge(now);
+            return failures.size() + inFlight >= PASSWORD_FAILURE_LIMIT;
+        }
+        boolean emptyAt(Instant now) {
+            purge(now);
+            return failures.isEmpty() && inFlight == 0;
+        }
     }
 
     interface OidcClient { SchoolIdentity exchange(String code, String pkceVerifier, String nonce); }

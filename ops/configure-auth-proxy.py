@@ -24,20 +24,10 @@ TARGET = Path("/etc/nginx/conf.d/hill175-auth.conf")
 def certificate_paths(values):
     cert = PurePosixPath(values.get("HILL175_ORIGIN_CERT", "/etc/hill175/tls/origin.pem"))
     key = PurePosixPath(values.get("HILL175_ORIGIN_KEY", "/etc/hill175/tls/origin.key"))
-    ca = (PurePosixPath(values.get("HILL175_AOP_CA", "/etc/hill175/tls/aop-ca.pem"))
-          if CONFIG.require_proxy_client_cert(values) else None)
-    for path in (cert, key, ca):
-        if path is None:
-            continue
+    for path in (cert, key):
         if not path.is_absolute() or not re.fullmatch(r"/[A-Za-z0-9_./-]+", str(path)) or ".." in path.parts:
             raise ValueError("Certificate paths must be absolute Linux paths without spaces or nginx syntax")
-    return cert, key, ca
-
-
-def nginx_client_tls(ca):
-    if ca is None:
-        return "    ssl_verify_client off;\n"
-    return f"    ssl_client_certificate {ca};\n    ssl_verify_client on;\n"
+    return cert, key
 
 
 def check_ranges(ranges):
@@ -85,7 +75,7 @@ def render(values, ranges):
     host = urlsplit(values["HILL175_AUTH_PUBLIC_URL"]).hostname.lower()
     if len(host) > 253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}", host):
         raise ValueError("The public auth URL must use a DNS hostname")
-    cert, key, ca = certificate_paths(values)
+    cert, key = certificate_paths(values)
     template = (ROOT / "ops/nginx/hill175-auth.conf.example").read_text(encoding="utf-8")
     template = template[template.index("server {"):]
     listeners, peer = nginx_ingress(values)
@@ -94,7 +84,6 @@ def render(values, ranges):
     for old, new in (("/etc/nginx/certs/hill175-origin.pem", cert),
                      ("/etc/nginx/certs/hill175-origin.key", key)):
         template = template.replace(old, str(new))
-    template = template.replace(nginx_client_tls("/etc/nginx/certs/hill175-aop-ca.pem"), nginx_client_tls(ca))
     # realip_remote_addr retains the TCP peer even if a global real-IP rule rewrites remote_addr.
     peers = f"geo {peer} $hill175_cloudflare_peer {{\n    default 0;\n"
     peers += "".join(f"    {network} 1;\n" for network in ranges)
@@ -119,12 +108,10 @@ def run(*args, conflict_hosts=None):
 
 
 def validate_certificates(values):
-    cert_path, key_path, ca = certificate_paths(values)
+    cert_path, key_path = certificate_paths(values)
     cert, key = Path(cert_path), Path(key_path)
     if not cert.is_file() or not key.is_file():
         raise ValueError("Place the origin certificate and private key at the configured paths first")
-    if ca is not None and not Path(ca).is_file():
-        raise ValueError("Place the proxy client CA at HILL175_AOP_CA when client certificates are required")
     if key.stat().st_uid != 0 or key.stat().st_mode & 0o077:
         raise ValueError("Origin private key must be root-owned with mode 0600")
     host = urlsplit(values["HILL175_AUTH_PUBLIC_URL"]).hostname
@@ -133,8 +120,6 @@ def validate_certificates(values):
     if b"does match certificate" not in match:
         raise ValueError("Origin certificate does not cover the authentication hostname")
     run("openssl", "x509", "-in", str(cert), "-noout", "-checkend", "86400")
-    if ca is not None:
-        run("openssl", "x509", "-in", str(ca), "-noout", "-checkend", "86400")
     public_cert = run("openssl", "x509", "-in", str(cert), "-pubkey", "-noout")
     public_key = run("openssl", "pkey", "-in", str(key), "-passin", "pass:", "-pubout")
     if public_cert.strip() != public_key.strip():

@@ -163,7 +163,7 @@ public final class CompetitionModule {
     private final CameraCaptureService captures;
     private final Map<UUID, SubmissionPreparation> preparingSubmissions = new HashMap<>();
     private final NamespacedKey itemKey;
-    private final Set<UUID> authenticatedSessions = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, String> authenticatedSessions = new ConcurrentHashMap<>();
     private final Set<UUID> pendingRegistrations = ConcurrentHashMap.newKeySet();
     private final Map<UUID, UUID> currentEntryByPlayer = new HashMap<>();
     private final Map<String, TeamInvite> invitesByTarget = new HashMap<>();
@@ -206,7 +206,7 @@ public final class CompetitionModule {
         this.worlds = worlds;
         this.passwordHasher = passwordHasher;
         this.identityLinker = identityLinker;
-        this.schoolSessions = schoolIdentity == null ? null : new SsoPlayerSessions(plugin, schoolIdentity, this::authenticateSchool);
+        this.schoolSessions = schoolIdentity == null ? null : new SsoPlayerSessions(plugin, schoolIdentity, this::authenticateSchool, this::openHillMenu);
         this.survivalInventories = new SurvivalInventoryStore(plugin.getDataFolder(), plugin.getLogger());
         this.cameraBridge = ClientCameraBridge.create(plugin);
         try {
@@ -252,22 +252,23 @@ public final class CompetitionModule {
         return captures.status(entry, slot);
     }
 
-    public String galleryLink(Entry entry) {
+    public String galleryLink(Player player, Entry entry) {
+        if (!isAuthenticated(player) || !entry.isMember(participantKey(player))) return null;
         String configured = System.getenv("HILL175_GALLERY_PUBLIC_URL");
         String base = (configured == null || configured.isBlank()
                 ? plugin.getConfig().getString("gallery.public-base-url", "http://localhost:8788")
                 : configured).replaceAll("/+$", "");
-        return base + (entry.submitted() ? "/entries/" + entry.id() : "/preview/" + entry.previewToken());
+        return base + "/preview/" + entry.previewToken();
     }
 
     public void sendGalleryLink(Player player, Entry entry) {
         if (!isAuthenticated(player)) return;
-        if (!entry.submitted() && !entry.isMember(participantKey(player))) {
-            message(player, NamedTextColor.RED, "Draft website previews are available only to entry owners.");
+        String link = galleryLink(player, entry);
+        if (link == null) {
+            message(player, NamedTextColor.RED, "Private website previews are available only to the entry team.");
             return;
         }
-        String link = galleryLink(entry);
-        player.sendMessage(Component.text(entry.submitted() ? "View your published entry: " : "Open your private draft preview: ", NamedTextColor.AQUA)
+        player.sendMessage(Component.text("Open your private entry preview: ", NamedTextColor.AQUA)
                 .append(Component.text(link, NamedTextColor.WHITE).clickEvent(ClickEvent.openUrl(link))));
     }
 
@@ -302,9 +303,15 @@ public final class CompetitionModule {
         player.teleport(worlds.authenticationSpawn());
         showAuthenticationTitle(player);
         sendAuthenticationInstructions(player);
-        if (parties == null) sendNavigationTip(player);
-        if (schoolSessions != null) {
-            schoolSessions.requestLink(player);
+        if (schoolSessions == null) {
+            if (parties == null) sendNavigationTip(player);
+        } else if (schoolSignInStep(player) == SsoPlayerSessions.Step.LOGIN) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline() && plugin.getServer().getPlayer(player.getUniqueId()) == player
+                        && !isAuthenticated(player) && schoolSignInStep(player) == SsoPlayerSessions.Step.LOGIN) openHillMenu(player);
+            }, 10L);
+        } else {
+            schoolSessions.requestLink(player, false);
         }
     }
 
@@ -332,7 +339,7 @@ public final class CompetitionModule {
     }
 
     public boolean isAuthenticated(Player player) {
-        return accessAllowed.test(player) && (schoolSessions == null ? authenticatedSessions.contains(player.getUniqueId()) : schoolSessions.session(player).isPresent());
+        return accessAllowed.test(player) && (schoolSessions == null ? authenticatedSessions.containsKey(player.getUniqueId()) : schoolSessions.session(player).isPresent());
     }
 
     public boolean usesMicrosoftAuthentication() {
@@ -345,14 +352,27 @@ public final class CompetitionModule {
             return schoolSessions.session(player).map(VerifiedSession::participantKey)
                     .orElse("unauthenticated:" + player.getUniqueId());
         }
-        return nicknameKey(player.getName());
+        String participant = authenticatedSessions.get(player.getUniqueId());
+        return participant == null ? nicknameKey(player.getName()) : participant;
+    }
+
+    public SsoPlayerSessions.Step schoolSignInStep(Player player) {
+        return schoolSessions.step(player);
+    }
+
+    public void openSchoolPasswordForm(Player player) {
+        if (schoolSessions != null) schoolSessions.openPasswordForm(player);
+    }
+
+    public void resetSchoolPassword(Player player) {
+        if (schoolSessions != null) schoolSessions.requestLink(player, true);
     }
 
     public void verify(Player player, String code) {
         if (schoolSessions == null) {
             message(player, NamedTextColor.YELLOW, "Microsoft verification is not enabled on this development server.");
         } else if (code == null) {
-            schoolSessions.requestLink(player);
+            schoolSessions.requestLink(player, false);
         } else {
             schoolSessions.confirm(player, code);
         }
@@ -368,7 +388,8 @@ public final class CompetitionModule {
     }
 
     public void register(Player player, String password, String repeatedPassword) {
-        register(player, player.getName(), password, repeatedPassword);
+        if (schoolSessions != null) schoolSessions.register(player, password, repeatedPassword);
+        else register(player, player.getName(), password, repeatedPassword);
     }
 
     public void register(Player player, String nicknameArgument, String password, String repeatedPassword) {
@@ -425,6 +446,7 @@ public final class CompetitionModule {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             IdentityLinker.LinkResult result = identityLinker.complete(ticket);
             pendingRegistrations.remove(player.getUniqueId());
+            if (player.isOnline() && isAuthenticated(player)) return;
             if (!result.approved()) {
                 message(player, NamedTextColor.RED, result.message());
                 return;
@@ -441,7 +463,7 @@ public final class CompetitionModule {
             );
             store.saveAccount(account);
             if (player.isOnline()) {
-                authenticatedSessions.add(player.getUniqueId());
+                authenticatedSessions.put(player.getUniqueId(), account.nicknameKey());
                 authenticate(player, account.nicknameKey(), account.displayName(), "Registration complete. Development link approved.");
             }
         }, plugin.getConfig().getLong("authentication.stub-link-delay-ticks", 20L));
@@ -458,7 +480,7 @@ public final class CompetitionModule {
 
     public void login(Player player, String password) {
         if (schoolSessions != null) {
-            sendAuthenticationInstructions(player);
+            schoolSessions.login(player, password);
             return;
         }
         if (isAuthenticated(player)) {
@@ -494,15 +516,33 @@ public final class CompetitionModule {
             return;
         }
         loginFailures.remove(player.getUniqueId());
-        authenticatedSessions.add(player.getUniqueId());
+        authenticatedSessions.put(player.getUniqueId(), account.nicknameKey());
         authenticate(player, account.nicknameKey(), account.displayName(), "Login successful.");
+    }
+
+    public void admitAdministrator(Player player) {
+        VerifiedSession session = VerifiedSession.administrator(player.getUniqueId(), player.getName());
+        if (schoolSessions != null) {
+            schoolSessions.admitAdministrator(player, session);
+        } else {
+            authenticatedSessions.put(player.getUniqueId(), session.participantKey());
+            authenticate(player, session, "Administrator role enabled.");
+        }
     }
 
     public void sendAuthenticationInstructions(Player player) {
         player.sendMessage(Component.text("[Open Sign In Menu]  You can also use an empty hand on the lobby floor.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         if (schoolSessions != null) {
-            message(player, NamedTextColor.GOLD, "Use /verify to open Hill Microsoft sign-in, then /verify <browser-code>.");
-            message(player, NamedTextColor.GRAY, "Never enter a code supplied by someone else. School passwords belong only on Microsoft's sign-in page.");
+            switch (schoolSignInStep(player)) {
+                case VERIFY_SCHOOL -> message(player, NamedTextColor.GOLD, schoolSessions.isLinkOnlyPreview()
+                        ? "Click Open Microsoft sign-in in chat. This preview stops at Microsoft; no code or password is needed."
+                        : "Open your Hill sign-in link, then enter your browser code with /verify <code>. Need a new link? Use /verify.");
+                case CREATE_PASSWORD -> message(player, NamedTextColor.GOLD, "Choose a new server password in the menu. Never use your Microsoft password.");
+                case LOGIN -> {
+                    message(player, NamedTextColor.GOLD, "Welcome back, " + player.getName() + "! Enter your server password in the sign-in form. Use /login to reopen it.");
+                    player.sendMessage(Component.text("[Forgot your password?]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/verify reset")));
+                }
+            }
             return;
         }
         if (store.account(participantKey(player)).isPresent()) {
@@ -578,7 +618,11 @@ public final class CompetitionModule {
 
     private String authenticationHint(Player player) {
         if (schoolSessions != null) {
-            return "Use /verify to sign in with your Hill Microsoft account";
+            return switch (schoolSignInStep(player)) {
+                case VERIFY_SCHOOL -> "Verify your Hill account with the link in chat";
+                case CREATE_PASSWORD -> "Choose a server password in /hillmenu";
+                case LOGIN -> "Enter your server password in the sign-in form";
+            };
         }
         if (store.account(participantKey(player)).isPresent()) {
             return "Use /login <password> to enter Hill 175";
@@ -615,8 +659,7 @@ public final class CompetitionModule {
         message(player, NamedTextColor.GOLD, "Hill 175 Commands");
         if (!isAuthenticated(player)) {
             if (schoolSessions != null) {
-                message(player, NamedTextColor.WHITE, "/verify - request your Hill Microsoft sign-in link");
-                message(player, NamedTextColor.WHITE, "/verify <browser-code> - confirm this Minecraft connection");
+                sendAuthenticationInstructions(player);
             } else {
                 message(player, NamedTextColor.WHITE, "/register <password> <repeatPassword>");
                 message(player, NamedTextColor.WHITE, "/login <password>");
@@ -625,6 +668,15 @@ public final class CompetitionModule {
             return;
         }
         sendNavigationTip(player);
+        if (player.hasPermission("hill175.staff")) {
+            message(player, NamedTextColor.WHITE, "/hillstaff shows your staff commands. Press Tab for actions and player names.");
+        }
+        if (player.hasPermission("hill175.moderation")) {
+            message(player, NamedTextColor.WHITE, "/hillstaff ban <player> <10m|2h|7d|permanent> <reason>" + (schoolSessions != null ? " bans all of that participant’s linked accounts." : " bans that game account."));
+        }
+        if (player.hasPermission("hill175.replay")) {
+            message(player, NamedTextColor.WHITE, "/hillreplay recent [minutes] [player] lists incidents. Use play instead of recent to watch.");
+        }
         if (parties != null) {
             message(player, NamedTextColor.WHITE, "/campus opens the map of the campus you are building in. /campus home returns to yours.");
             message(player, NamedTextColor.WHITE, "/party manages invitations and guests. /invite <player> invites an online friend.");
@@ -635,9 +687,6 @@ public final class CompetitionModule {
                 message(player, NamedTextColor.GOLD, "Staff: /review shows each request on the blueprint with boxes around changed areas and conflicts.");
             }
             return;
-        }
-        if (player.hasPermission("hill175.replay")) {
-            message(player, NamedTextColor.WHITE, "/hillreplay: staff incident history and playback");
         }
         if (worlds.sharedCampusEntry().isPresent()) {
             message(player, NamedTextColor.WHITE, "/campus: open the campus image and choose a building or location");
@@ -1668,13 +1717,14 @@ public final class CompetitionModule {
     }
 
     private void authenticate(Player player, String participantKey, String displayName, String successMessage) {
-        authenticate(player, participantKey, displayName, successMessage, org.thehill.hill175.access.ServerRole.PLAYER);
+        authenticate(player, new VerifiedSession(participantKey, displayName, Instant.MAX), successMessage);
     }
 
-    private void authenticate(Player player, String participantKey, String displayName, String successMessage,
-                              org.thehill.hill175.access.ServerRole role) {
+    private void authenticate(Player player, VerifiedSession session, String successMessage) {
+        String participantKey = session.participantKey();
+        String displayName = session.displayName();
         try {
-            admission.accept(player, new VerifiedSession(participantKey, displayName, Instant.MAX, role));
+            admission.accept(player, session);
         } catch (SecurityException denied) {
             authenticatedSessions.remove(player.getUniqueId());
             if (schoolSessions != null) schoolSessions.disconnect(player);
@@ -1702,8 +1752,8 @@ public final class CompetitionModule {
     }
 
     private void authenticateSchool(Player player, VerifiedSession session) {
-        authenticate(player, session.participantKey(), session.displayName(),
-                "Hill Microsoft identity verified. Your linked Minecraft accounts share competition entries.", session.role());
+        authenticate(player, session, session.origin() == VerifiedSession.Origin.ADMIN_PASSWORD
+                ? "Administrator role enabled." : "You’re signed in. Welcome to Hill 175!");
     }
 
     public void resetEntry(Player player, Entry entry) {
@@ -2669,7 +2719,7 @@ public final class CompetitionModule {
     private void showAuthenticationTitle(Player player) {
         player.showTitle(net.kyori.adventure.title.Title.title(
                 Component.text("Hill 175", NamedTextColor.GOLD, TextDecoration.BOLD),
-                Component.text("Please sign in using your Hill credentials", NamedTextColor.WHITE),
+                Component.text(schoolSessions == null ? "Sign in with your competition account" : authenticationHint(player), NamedTextColor.WHITE),
                 Title.Times.times(Duration.ZERO, Duration.ofSeconds(3), Duration.ZERO)
         ));
     }

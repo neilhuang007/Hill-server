@@ -1,4 +1,4 @@
-"""Prepare a private local campus website from the explicitly selected source world.
+"""Prepare a view-only campus website from the explicitly selected source world.
 
 Run with uv run --python 3.13 --with nbtlib python ops/prepare-campus-site.py.
 World files, rendered tiles and artwork remain in ignored runtime storage.
@@ -87,7 +87,15 @@ def write_preload_manifest(web):
     settings = json.loads((map_root / 'settings.json').read_text())
     app_settings['startLocation'] = map_id + ':' + OPENING_LOCATION.split(':', 1)[1]
     app_settings['hiresSliderDefault'] = OPENING_DETAIL_DISTANCE
+    app_settings['styles'] = ['./assets/campus-tour.css']
     app_settings_path.write_text(json.dumps(app_settings) + '\n', encoding='utf-8')
+    (web / 'assets/campus-tour.css').write_text(
+        '/* Keep navigation and view controls; hide the technical XYZ input strip. */\n'
+        '.control-bar .position-input { display: none; }\n', encoding='utf-8')
+    index = web / 'index.html'
+    html = index.read_text(encoding='utf-8')
+    index.write_text(html.replace('user-scalable=no, width=device-width, initial-scale=1, maximum-scale=1',
+                                  'width=device-width, initial-scale=1'), encoding='utf-8')
     start = app_settings['startLocation'].split(':')
     center_x, center_z = float(start[1]), float(start[3])
     tile_x, tile_z = settings['hires']['tileSize']
@@ -248,25 +256,13 @@ def prepare(output, logo, render, selection_path):
             for path in sorted(pack_root.rglob('*')):
                 if path.is_file():
                     pack.write(path, path.relative_to(pack_root).as_posix())
-    normalized = normalize_render_states(snapshot, output)
-    downloads = output / 'downloads'
-    downloads.mkdir(exist_ok=True)
-    archive = downloads / 'hill-campus.zip'
-    if not archive.exists() or normalized:
-        temporary = archive.with_suffix('.zip.tmp')
-        with zipfile.ZipFile(temporary, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as bundle:
-            for path in sorted(snapshot.rglob('*')):
-                if path.is_file():
-                    bundle.write(path, 'Hill 175 Campus/' + path.relative_to(snapshot).as_posix())
-        with zipfile.ZipFile(temporary) as bundle:
-            if bundle.testzip() is not None:
-                raise ValueError('World archive did not pass its integrity check.')
-        temporary.replace(archive)
+    normalize_render_states(snapshot, output)
     assets = output / 'assets'
     assets.mkdir(exist_ok=True)
     shutil.copy2(ROOT / 'runtime/gallery-assets/minecraft.woff2', assets / 'minecraft.woff2')
-    if logo:
-        shutil.copy2(logo, assets / 'hill-175-gold.png')
+    shutil.copy2(logo, assets / 'hill-school-minecraft-edition.png')
+    screenshot = (ROOT / selection['workspace'] / selection['native_screenshot']).resolve(strict=True)
+    shutil.copy2(screenshot, assets / 'campus-garden.png')
     config = output / 'bluemap/config'
     (config / 'maps').mkdir(parents=True, exist_ok=True)
     (config / 'storages').mkdir(exist_ok=True)
@@ -300,8 +296,6 @@ storage: "file"
     shutil.copy2(snapshot / 'resources.zip', packs / 'hill-asphalt.zip')
     manifest = {
         'revision': revision, 'label': selection['label'], 'edition': 'Java Edition', 'gameVersion': selection['game_version'],
-        'download': '/downloads/hill-campus.zip', 'bytes': archive.stat().st_size,
-        'sha256': hashlib.file_digest(archive.open('rb'), 'sha256').hexdigest(),
         'selectedOn': selection['selected_on'],
         'status': 'Campus draft', 'mapReady': False,
     }
@@ -313,27 +307,88 @@ storage: "file"
     (output / 'provenance.json').write_text(json.dumps({'source': str(source), 'selection': selection}, indent=2) + '\n', encoding='utf-8')
     if render:
         java = Path(os.environ['LOCALAPPDATA']) / 'Hill175/jdk25/bin/java.exe'
+        data_root.mkdir(parents=True, exist_ok=True)
+        for name in ('minecraft-client-1.21.11.jar', 'resourceExtensions.zip'):
+            cached = ROOT / 'runtime/campus-site/bluemap/data' / name
+            destination = data_root / name
+            if cached.is_file() and not destination.exists():
+                shutil.copy2(cached, destination)
         subprocess.run([str(java), '-Xmx4G', '-jar', str(ROOT / 'runtime/tools/bluemap/bluemap-5.23-cli.jar'),
                         '-c', str(config), '-v', '1.21.11', '-g', '-s', '-r', '-f', '--markers',
                         '-l', str(output / 'bluemap/render.log')], check=True)
         if not (web / 'maps' / map_id / 'settings.json').is_file():
             raise ValueError('BlueMap did not produce the selected campus.')
+        write_preload_manifest(web)
         manifest['mapReady'] = True
         manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
-    if manifest['mapReady']:
+    elif manifest['mapReady']:
         write_preload_manifest(web)
     print(f'Campus site assets: {output}', flush=True)
 
 
+def package_public_site(output, destination):
+    """Package generated browser files only; never include the snapshot or live data."""
+    manifest = output / 'campus.json'
+    campus = json.loads(manifest.read_text())
+    if not campus.get('mapReady') or 'download' in campus:
+        raise ValueError('Prepare and render the view-only site before packaging.')
+    web = output / 'map'
+    inventory = json.loads((web / 'ready.json').read_text())
+    revision = campus['revision']
+    if inventory['map'] != revision.replace('-', '_') or not inventory['tiles']:
+        raise ValueError('The rendered mesh inventory does not match the campus revision.')
+    if destination.exists():
+        raise ValueError('Use a new deployment archive path to preserve the previous handoff.')
+    entries = {'campus-site/campus.json': manifest}
+    for artwork in ('campus-garden.png', 'hill-school-minecraft-edition.png', 'minecraft.woff2'):
+        entries[f'campus-site/assets/{artwork}'] = output / 'assets' / artwork
+    map_files = re.compile(r'index\.html|(?:settings|ready|preload)\.json|'
+                           r'assets/[A-Za-z0-9_.-]+\.(?:css|js|png|svg|ttf|webmanifest)|'
+                           r'lang/[A-Za-z0-9_-]+\.conf|maps/' + re.escape(inventory['map']) +
+                           r'/(?:settings\.json|textures\.json\.gz|tiles/[0-9]+/[xz0-9/-]+\.(?:prbm\.gz|png))')
+    for path in web.rglob('*'):
+        relative = path.relative_to(web).as_posix()
+        if path.is_file() and map_files.fullmatch(relative):
+            entries[f'campus-site/map/{relative}'] = path
+    # Public tour and existing capability-preview artwork, but not game/world files.
+    gallery_assets = ROOT / 'runtime/gallery-assets'
+    for name in ('arrow-next', 'arrow-back', 'button', 'button-active', 'button-disabled', 'crest',
+                 'divider-center', 'divider-fill', 'divider-left', 'divider-right', 'footer-divider-center',
+                 'footer-divider-fill', 'footer-divider-left', 'footer-divider-right', 'frame', 'item-compass_16',
+                 'parchment', 'stone', 'wood', 'window-bc', 'window-bl', 'window-bottom', 'window-br', 'window-left',
+                 'window-right', 'window-tc', 'window-tl', 'window-top', 'window-tr'):
+        entries[name + '.png'] = gallery_assets / (name + '.png')
+    entries['minecraft.woff2'] = gallery_assets / 'minecraft.woff2'
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = destination.with_suffix('.zip.tmp')
+    checksums = []
+    try:
+        with zipfile.ZipFile(temporary, 'x', zipfile.ZIP_DEFLATED, compresslevel=3) as bundle:
+            for relative, path in sorted(entries.items()):
+                if path.is_symlink():
+                    raise ValueError(f'Refusing to package linked file: {relative}')
+                bundle.write(path, relative)
+                with path.open('rb') as stream:
+                    checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {relative}')
+            bundle.writestr('SHA256SUMS', '\n'.join(checksums) + '\n')
+        temporary.replace(destination)
+    finally:
+        temporary.unlink(missing_ok=True)
+    print(f'Public website deployment archive ({revision}): {destination}', flush=True)
+
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--output', type=Path, default=ROOT / 'runtime/campus-site')
-    parser.add_argument('--logo', type=Path)
+    parser.add_argument('--output', type=Path, default=ROOT / 'runtime/campus-site-v79')
+    parser.add_argument('--logo', type=Path, default=ROOT / 'runtime/title-blockbench/hill-school-minecraft-edition.png')
     parser.add_argument('--selection', type=Path, default=ROOT / 'server-assets/campus-website-source.json')
     parser.add_argument('--render', action='store_true')
     parser.add_argument('--preload-only', action='store_true', help='Prepare the opening view cache from an existing map render')
+    parser.add_argument('--deployment-archive', type=Path, help='Package an existing prepared render without the source world')
     args = parser.parse_args()
     if args.preload_only:
         write_preload_manifest(args.output.resolve() / 'map')
-    else:
+    elif not args.deployment_archive or args.render:
         prepare(args.output.resolve(), args.logo, args.render, args.selection.resolve())
+    if args.deployment_archive:
+        package_public_site(args.output.resolve(), args.deployment_archive.resolve())

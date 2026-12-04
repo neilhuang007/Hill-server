@@ -14,7 +14,7 @@ import java.util.UUID;
 
 final class MapDownloadAudit {
     private static final long MAX_FILE_BYTES = 64L * 1024 * 1024;
-    private static final Set<String> EVENTS = Set.of("ISSUED", "READY", "BUILD_FAILED", "STARTED", "COMPLETED",
+    private static final Set<String> EVENTS = Set.of(DownloadTerms.ACCEPT_EVENT, "ISSUED", "READY", "BUILD_FAILED", "STARTED", "COMPLETED",
             "LINK_EXPIRED", "EXPIRED", "DISCONNECTED");
     private static final int OUTCOME_RESERVATION = 512;
     private final Path file;

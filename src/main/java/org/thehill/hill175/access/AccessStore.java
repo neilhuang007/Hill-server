@@ -72,10 +72,11 @@ final class AccessStore implements AutoCloseable {
         var updatedProfiles = new HashMap<>(profiles);
         Profile profile = new Profile(subject, gameName, displayName);
         Account old = account(subject);
-        if (profile.equals(profiles.get(id)) && old.microsoft == microsoft) return;
+        ServerRole lastVerified = microsoft == null ? old.microsoft : microsoft;
+        if (profile.equals(profiles.get(id)) && old.microsoft == lastVerified) return;
         updatedProfiles.put(id, profile);
         var updated = new HashMap<>(accounts);
-        updated.put(subject, new Account(old.assigned, microsoft, old.ban, old.mute));
+        updated.put(subject, new Account(old.assigned, lastVerified, old.ban, old.mute));
         persist(updated, updatedProfiles, audit);
     }
 
@@ -99,17 +100,11 @@ final class AccessStore implements AutoCloseable {
         persist(updated, profiles, events);
     }
 
-    synchronized void claimAdministrator(String subject, String keyHash, Instant now) throws IOException {
+    synchronized void recordAdministratorLogin(String subject, Instant now) throws IOException {
         validateSubject(subject);
-        if (consumedUnlocks.contains(keyHash)) throw new SecurityException("Unknown command.");
-        Account old = account(subject);
-        var updated = new HashMap<>(accounts);
-        updated.put(subject, new Account(ServerRole.ADMINISTRATOR, old.microsoft, old.ban, old.mute));
         var events = new ArrayList<>(audit);
-        events.add(Map.of("at", now.toString(), "actor", subject, "subject", subject, "action", "administrator-unlock", "value", "ADMINISTRATOR"));
-        var consumed = new java.util.HashSet<>(consumedUnlocks);
-        consumed.add(keyHash);
-        persist(updated, profiles, events, consumed);
+        events.add(Map.of("at", now.toString(), "actor", subject, "subject", subject, "action", "administrator-login", "value", "ADMINISTRATOR"));
+        persist(accounts, profiles, events);
     }
 
     static void validateSubject(String subject) {
@@ -184,9 +179,6 @@ final class AccessStore implements AutoCloseable {
     }
 
     private void persist(Map<String, Account> updated, Map<UUID, Profile> updatedProfiles, List<Map<String, String>> events) throws IOException {
-        persist(updated, updatedProfiles, events, consumedUnlocks);
-    }
-    private void persist(Map<String, Account> updated, Map<UUID, Profile> updatedProfiles, List<Map<String, String>> events, Set<String> consumed) throws IOException {
         if (failed) throw new IOException("Moderation storage is unavailable.");
         Map<String, Object> accountJson = new HashMap<>();
         updated.forEach((key, account) -> {
@@ -198,7 +190,7 @@ final class AccessStore implements AutoCloseable {
         Map<String, Object> profileJson = new HashMap<>();
         updatedProfiles.forEach((id, profile) -> profileJson.put(id.toString(), Map.of("subject", profile.subject,
                 "gameName", profile.gameName, "displayName", profile.displayName)));
-        String json = JSONObjectUtils.toJSONString(Map.of("version", 1, "accounts", accountJson, "profiles", profileJson, "audit", events, "consumedUnlocks", consumed.stream().sorted().toList()));
+        String json = JSONObjectUtils.toJSONString(Map.of("version", 1, "accounts", accountJson, "profiles", profileJson, "audit", events, "consumedUnlocks", consumedUnlocks.stream().sorted().toList()));
         Path temporary = Files.createTempFile(file.getParent(), "moderation-", ".tmp");
         try {
             restrict(temporary);
@@ -214,7 +206,6 @@ final class AccessStore implements AutoCloseable {
             accounts = Map.copyOf(updated);
             profiles = Map.copyOf(updatedProfiles);
             audit = List.copyOf(events);
-            consumedUnlocks = Set.copyOf(consumed);
         } catch (IOException | RuntimeException exception) {
             failed = true;
             throw exception;

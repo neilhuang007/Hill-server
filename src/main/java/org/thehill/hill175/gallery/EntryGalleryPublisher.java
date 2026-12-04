@@ -21,7 +21,7 @@ import java.util.Properties;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
-/** Only explicitly submitted entries are public. HTTP callers never receive participant records or world coordinates. */
+/** Capability-only browser previews omit participant records and world coordinates. */
 public final class EntryGalleryPublisher {
     private final Path root;
     private final Map<UUID, PublishedEntry> entries = new LinkedHashMap<>();
@@ -114,10 +114,10 @@ public final class EntryGalleryPublisher {
                 .map(entry -> manifest(entry, false));
     }
 
-    public synchronized Optional<byte[]> image(UUID id, int slot, String token) {
+    public synchronized Optional<byte[]> previewImage(UUID id, int slot, String token) {
         PublishedEntry entry = entries.get(id);
         if (entry == null || !entry.images().containsKey(slot)
-                || (!entry.isPublic() && !(validToken(token) && entry.token().equals(token)))) {
+                || !validToken(token) || !entry.token().equals(token)) {
             return Optional.empty();
         }
         try {
