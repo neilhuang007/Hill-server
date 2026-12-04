@@ -80,7 +80,6 @@ def package(root: Path, destination: Path, campus: Path, hub: Path,
                 pack_files[source.relative_to(resource_pack).as_posix()] = source.read_bytes()
         files['resourcepacks/Hill175-campus-resources.zip'] = archive_bytes(pack_files)
     files['README.txt'] = (root / 'ops/handoff/README.txt').read_bytes()
-    files['AGENTS.md'] = (root / 'ops/handoff/AGENTS.md').read_bytes()
     files['SHA256SUMS'] = ''.join(
         f'{hashlib.sha256(data).hexdigest()}  {name}\n' for name, data in sorted(files.items())
     ).encode('utf-8')
