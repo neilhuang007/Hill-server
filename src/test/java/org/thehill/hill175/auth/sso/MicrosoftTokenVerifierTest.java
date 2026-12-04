@@ -77,14 +77,24 @@ class MicrosoftTokenVerifierTest {
         assertEquals(org.thehill.hill175.access.ServerRole.MODERATOR, identity.role());
     }
 
-    @Test void rejectsWrongClaimsAndMissingEntitlements() throws Exception {
+    @Test void hillDirectoryUsersReceivePlayerAccessWithoutAnAppRole() throws Exception {
+        for (Object accountType : java.util.Arrays.asList(0, 1, null)) {
+            var token = claims().claim("acct", accountType).claim("roles", null).build();
+            var identity = verifier().verify(sign(token, key, "first"), NONCE);
+            assertEquals(org.thehill.hill175.access.ServerRole.PLAYER, identity.role());
+            assertEquals("Alex O’Neill 李", identity.displayName());
+        }
+        var unknownRole = claims().claim("roles", List.of("Teacher")).build();
+        assertEquals(org.thehill.hill175.access.ServerRole.PLAYER,
+                verifier().verify(sign(unknownRole, key, "first"), NONCE).role());
+    }
+
+    @Test void rejectsWrongIdentityAndTokenClaims() throws Exception {
         List<Consumer<JWTClaimsSet.Builder>> mutations = List.of(
                 b -> b.issuer("https://evil.test"), b -> b.audience(UUID.randomUUID().toString()),
                 b -> b.audience(List.of(config.clientId().toString(), "another-client")),
                 b -> b.claim("azp", "another-client"), b -> b.claim("nonce", "wrong"),
                 b -> b.claim("tid", UUID.randomUUID().toString()), b -> b.claim("oid", "not-uuid"),
-                b -> b.claim("acct", 1), b -> b.claim("acct", null), b -> b.claim("acct", "unknown"),
-                b -> b.claim("roles", List.of("Teacher")), b -> b.claim("roles", null),
                 b -> b.claim("name", "\u202e\n\u0000"), b -> b.expirationTime(Date.from(Instant.now().minusSeconds(5))),
                 b -> b.expirationTime(null), b -> b.issueTime(Date.from(Instant.now().plusSeconds(60))),
                 b -> b.notBeforeTime(Date.from(Instant.now().plusSeconds(60))));

@@ -13,7 +13,7 @@ Routine deployment is one local command from a clean, committed `main` checkout:
 The command pushes to GitHub, pulls that exact revision through PuTTY, then builds,
 tests, takes a cold backup, installs Java/Bedrock components, configures nginx and
 verifies startup. No plugin downloads or nginx edits are needed by the operator.
-The one-time work below remains with IT: Entra registration and student assignment,
+The one-time work below remains with IT: Entra registration and staff role assignments,
 the protected environment file, DNS/TLS, and firewall rules for web and game traffic.
 The existing host already has the map assets and Borg backup repository; a new host
 also needs the [initial host and asset setup](deployment.md).
@@ -34,19 +34,10 @@ identifier. Store it only in the protected host environment file. Set a rotation
 reminder before expiry; this release uses a client secret, not certificate-based
 client authentication.
 
-Create an enabled app role with allowed member type **Users/Groups** and value
-`Hill175.Student`. In the enterprise application, set **Assignment required = Yes**
-and assign that role to the approved student group or individual students. Group
-assignment needs appropriate Entra licensing and does not include nested groups.
-Do not assign the role broadly to guests or all tenant users. The plugin requires
-the exact role in the validated ID token and independently rejects guest accounts
-using signed `acct=0`.
-
-Before enabling Microsoft mode, in the app registration open **Token configuration**
-→ **Add optional claim** → **ID**, select `acct`, and add it. The service requires
-this signed claim to equal `0`; missing, unknown, or guest values are rejected even
-if an app role is assigned. Include an assigned guest account in pilot rejection
-tests. See [Microsoft optional claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/optional-claims-reference).
+In the enterprise application, set **Assignment required** to **No**. Members
+and guests of Hill’s directory can sign in as players. For elevated access,
+assign the corresponding staff, moderator or administrator role to the intended
+accounts. The server checks these roles in the signed ID token.
 
 [Microsoft app roles](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps),
 [user/group assignments](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal).
@@ -84,7 +75,7 @@ mode `0600`; systemd passes the variables to the `hill175` service account.
 | `HILL175_ENTRA_TENANT_ID` | Hill tenant GUID |
 | `HILL175_ENTRA_CLIENT_ID` | Application/client GUID |
 | `HILL175_ENTRA_CLIENT_SECRET` | Current client secret **value** |
-| `HILL175_ENTRA_REQUIRED_ROLE` | `Hill175.Student` |
+| `HILL175_ENTRA_REQUIRED_ROLE` | Legacy student role name. Directory users receive Player access by default. |
 | `HILL175_AUTH_PUBLIC_URL` | Approved HTTPS origin, e.g. `https://auth.example.org`, without a path |
 | `HILL175_AUTH_PORT` | `8087`, bound to `127.0.0.1` only; allowed range 1024–65535 |
 | `HILL175_MAX_LINKED_ACCOUNTS` | `4` game accounts per student; allowed range 2–20 |
@@ -218,8 +209,9 @@ not recheck Hill membership or grant elevated Microsoft roles; IT must locally
 ban an enrolled identity to revoke its access. These flows describe intended
 operation and do not claim a real tenant pilot has passed.
 
-Before opening admission, test an assigned student in both editions, an unassigned
-school account, an external/personal account, missing role, expired link, wrong
+Before opening admission, verify that a directory member and an invited guest can
+join as players with no role assignment, and that an account outside Hill’s directory
+cannot join. In both editions, test an expired link, a wrong
 confirmation code, disconnect/rejoin, and switching linked devices. Confirm both
 aliases see the same entries and cannot occupy both team slots. Check name display, browser links and the code entry form on actual Bedrock devices. Repeat the camera exit and campus smoke tests.
 

@@ -62,26 +62,17 @@ final class MicrosoftTokenVerifier {
                     || !claims.getAudience().equals(List.of(config.clientId().toString()))) {
                 throw new IllegalArgumentException();
             }
-            if (claims.getClaim("acct") == null) {
-                throw new SsoException("Microsoft did not include your school membership status. Ask Hill IT to enable the acct claim in ID tokens for the Minecraft app.");
-            }
-            if (!"0".equals(String.valueOf(claims.getClaim("acct")))) {
-                throw new SsoException("This account is not a member of the Hill directory. Sign in with your Hill member account.");
-            }
             List<String> roles = claims.getStringListClaim("roles");
             if (roles == null) roles = List.of();
             ServerRole role;
             if (roles.contains(config.administratorRole())) role = ServerRole.ADMINISTRATOR;
             else if (roles.contains(config.moderatorRole())) role = ServerRole.MODERATOR;
             else if (roles.contains(config.staffRole())) role = ServerRole.STAFF;
-            else if (roles.contains(config.requiredRole())) role = ServerRole.PLAYER;
-            else throw new SsoException("Your account has no eligible Minecraft app role. Ask Hill IT to check your assignment to the Minecraft app.");
+            else role = ServerRole.PLAYER;
             String objectId = SsoConfig.uuid(claims.getStringClaim("oid")).toString();
             String name = sanitizeName(claims.getStringClaim("name"));
             return new SchoolIdentity("entra:" + config.tenantId() + ":" + objectId, name,
                     claims.getExpirationTime().toInstant(), role);
-        } catch (SsoException exception) {
-            throw exception;
         } catch (Exception exception) {
             throw new SsoException("Microsoft could not verify an eligible Hill account. Check the account and contact Hill IT.");
         }

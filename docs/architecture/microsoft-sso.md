@@ -11,7 +11,7 @@ Do not infer real Hill tenant or pilot acceptance from implementation.
 | Concept | Authority |
 | --- | --- |
 | School participant | Immutable Entra `(tid, oid)`, stored as `entra:<tenant>:<object>` |
-| School eligibility | Exact configured Hill tenant and an explicitly configured player, staff, moderator or administrator app role |
+| School eligibility | A verified user identity in the configured Hill tenant, including invited guests |
 | Java account | UUID authenticated by an online-mode Paper server |
 | Bedrock account | XUID returned by the trusted Floodgate API |
 | Game identity | Authenticated Java UUID or trusted Floodgate XUID; never a mutable nickname |
@@ -21,9 +21,7 @@ Do not infer real Hill tenant or pilot acceptance from implementation.
 | Survival state | Game UUID; inventories are not merged between editions |
 
 Email addresses, Minecraft names and display names never establish school
-eligibility or account ownership. The exact tenant alone is insufficient: guests,
-staff and students can coexist in a tenant, so the application also requires an
-eligible role assigned by IT. Staff roles and participant based moderation are
+eligibility or account ownership. Members and guests of Hill’s directory receive Player access by default. Staff roles and participant based moderation are
 described in the [staff guide](../operations/staff-roles.md).
 A recreated directory object has a new identity and needs
 operator-reviewed recovery. [Microsoft claims reference](https://learn.microsoft.com/en-us/entra/identity-platform/id-token-claims-reference).
@@ -46,7 +44,7 @@ sequenceDiagram
     Entra-->>Browser: Redirect with authorization code
     Browser->>Web: Callback with browser cookie and state
     Web->>Entra: Redeem code with client credential and PKCE
-    Web->>Web: Validate token and required Hill role
+    Web->>Web: Validate Hill directory identity and read optional staff roles
     Web-->>Browser: School name, game label, one-time confirmation code
     Game->>Paper: Confirm browser code in the game menu
     Paper->>Web: Confirm exact live connection
@@ -67,10 +65,7 @@ Microsoft endpoints are derived from the configured tenant, never browser input.
 The service exchanges the authorization code over bounded HTTPS requests and uses
 Nimbus OIDC for cryptographic ID-token verification. Application checks require
 RS256, Microsoft signing keys, the exact
-issuer and audience, current token lifetime, nonce, tenant, object ID, role, the
-signed optional `acct` claim with value `0` (member account), and a usable school
-name. Missing, unknown or guest (`acct=1`) values reject authentication even when
-a role is assigned. Tokens and client credentials are never sent to the Minecraft
+issuer and audience, current token lifetime, nonce, tenant, object ID and a usable school name. Signed staff roles grant the corresponding server permissions. Tokens and client credentials are never sent to the Minecraft
 client or persisted in the identity store. The flow requests `openid profile`,
 without `offline_access` or a Graph directory permission.
 [Nimbus OIDC validation](https://connect2id.com/blog/how-to-validate-an-openid-connect-id-token).
@@ -122,10 +117,8 @@ both places on a team. One participant can have only one active connection.
 
 ## Presentation and privacy
 
-Chat, player list and competition menus use the school display name. Private
-viewer scoreboards add the school name above the player's Minecraft handle;
-the authenticated game profile itself is unchanged. Unauthenticated viewers are
-hidden from other players and do not receive their school nameplates. School mode
+Chat, player list and competition menus use the school display name. Verified viewers see the school name on a text display above each visible player.
+Their scoreboard hides the native Minecraft name tag. School mode
 suppresses public player samples, join/quit, death and advancement broadcasts.
 The Hill command allowlist also applies in survival, preventing vanilla message
 commands from bypassing authenticated chat audiences. Names are plain text,

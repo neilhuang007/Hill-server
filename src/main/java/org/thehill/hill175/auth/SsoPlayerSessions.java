@@ -36,6 +36,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN }
 
     private final JavaPlugin plugin;
+    private final SchoolNameplates nameplates;
     private final Consumer<Player> openSetup;
     private final MicrosoftSsoService service;
     private final Function<Player, String> identityResolver;
@@ -60,6 +61,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
                       BiConsumer<Player, VerifiedSession> onAuthenticated, ExecutorService confirmations, Clock clock,
                       Consumer<Player> openSetup) {
         this.plugin = plugin;
+        this.nameplates = new SchoolNameplates(plugin, this::verifiedNameplate);
         this.openSetup = openSetup;
         this.service = service;
         this.identityResolver = identityResolver;
@@ -102,6 +104,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     private void removeConnection(Player player) {
+        nameplates.removePlayer(player);
         Connection connection = connections.remove(player.getUniqueId());
         if (connection != null) {
             service.cancel(connection.id);
@@ -327,6 +330,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     public void expireSessions(Consumer<Player> beforeClosing) {
+        nameplates.tick();
         for (Player player : plugin.getServer().getOnlinePlayers()) {
             if (sessions.containsKey(player.getUniqueId()) && session(player).isEmpty()) {
                 // Save gameplay state before either kick or the next authentication-lock teleport.
@@ -344,9 +348,14 @@ public final class SsoPlayerSessions implements AutoCloseable {
     public void displayRoleName(Player player, Component name) {
         Connection connection = connections.get(player.getUniqueId());
         if (connection == null || session(player).isEmpty()) return;
-        Component previous = connection.displayName;
         connection.displayName = name;
-        if (previous != null && !previous.equals(name)) updateSubject(player);
+    }
+
+    private Component verifiedNameplate(Player player) {
+        VerifiedSession identity = session(player).orElse(null);
+        if (identity == null) return null;
+        Component decorated = connections.get(player.getUniqueId()).displayName;
+        return decorated == null ? Component.text(identity.displayName()) : decorated;
     }
 
     private void synchronizeViewer(Player viewer) {
@@ -392,9 +401,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (visible) {
             Team team = board.subjectTeams.computeIfAbsent(subject.getUniqueId(),
                     ignored -> board.scoreboard.registerNewTeam("h175p" + board.nextTeam++));
-            Component name = connections.get(subject.getUniqueId()).displayName;
-            if (name == null) name = Component.text(identity.orElseThrow().displayName());
-            team.prefix(name.color(NamedTextColor.GOLD).append(Component.text(" · ", NamedTextColor.GRAY)));
+            team.setOption(Team.Option.NAME_TAG_VISIBILITY, Team.OptionStatus.NEVER);
             team.addEntry(subject.getName());
         } else {
             Team removed = board.subjectTeams.remove(subject.getUniqueId());
@@ -407,6 +414,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     @Override
     public void close() {
         closed = true;
+        nameplates.clear();
         confirmations.shutdownNow();
         for (Connection connection : connections.values()) {
             service.cancel(connection.id);

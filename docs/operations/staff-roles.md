@@ -49,10 +49,8 @@ Users/Groups app roles on the same Entra application:
 | `HILL175_ENTRA_MODERATOR_ROLE` | `Hill175.Moderator` | Moderator |
 | `HILL175_ENTRA_ADMINISTRATOR_ROLE` | `Hill175.Administrator` | Administrator |
 
-Values must be distinct. Any one of these assigned roles permits school admission
-within the exact configured tenant. When several are present, the highest role
-applies. IT must limit assignments to the intended school members. A staff member
-does not need a student role as well. An optional `/verify` performs a fresh Microsoft exchange and admits using the
+Members and guests who verify through the Hill directory receive Player access by default.
+Role values must be distinct. When a token contains multiple staff roles, the highest applies. An optional `/verify` performs a fresh Microsoft exchange and admits using the
 current Entra role, which expires no later than 30 minutes or token expiry. Local
 grants and bans continue to apply. Password admission does not recheck Hill
 membership or confer elevated Microsoft roles; IT must locally ban an enrolled
@@ -130,8 +128,8 @@ verify once. Subsequent connections use the native single-password form or
 performs fresh school proof and allows setting a replacement password.
 
 School mode continues to use the sanitized Microsoft `name` claim in chat and the
-player list. Verified viewers see the school name alongside the Minecraft handle
-in the nameplate. Unverified viewers cannot see those names. The Minecraft profile
+player list. Verified viewers see the school name
+in the overhead nameplate. Unverified viewers cannot see those names. The Minecraft profile
 and transport UUID remain unchanged. Names do not control authorization. Actual
 Java and Bedrock presentation with Hill accounts still needs the tenant pilot.
 
