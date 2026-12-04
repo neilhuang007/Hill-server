@@ -132,26 +132,24 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         catch (RuntimeException unavailable) { return false; }
     }
 
-    /** Main thread admission, before gameplay unlocks. Writes are serialized away from the game thread. */
+    /** Main thread admission, before gameplay unlocks. */
     public void authenticated(Player player, VerifiedSession identity) {
         UUID id = player.getUniqueId();
         if (id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0) {
             throw new SecurityException("Your Minecraft account could not be identified. Reconnect with your game account.");
         }
         boolean adminLogin = identity.origin() == VerifiedSession.Origin.ADMIN_PASSWORD;
-        String subject = adminLogin ? subject(player) : microsoft ? identity.participantKey() : gameSubject(player.getUniqueId());
+        String subject = microsoft ? identity.participantKey() : gameSubject(id);
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
         String gameName = player.getName();
-        boolean directEntry = identity.origin() == VerifiedSession.Origin.ADMIN_GRANT;
+        if (adminLogin) saveAdministratorGrant(id, subject, gameName, identity.displayName());
+        boolean directEntry = adminLogin || identity.origin() == VerifiedSession.Origin.ADMIN_GRANT;
         if (directEntry && !hasAdministratorGrant(subject)) throw new SecurityException("Your administrator grant has changed. Reconnect to sign in.");
         ServerRole verifiedRole = directEntry || identity.viaPassword() ? ServerRole.PLAYER : identity.role();
         sessions.put(id, new Session(subject, verifiedRole, identity.expiresAt(), gameName, identity.displayName(), directEntry));
         applyPermissions(player);
-        if (adminLogin) {
-            submit(() -> store.recordAdministratorLogin(gameSubject(id), clock.instant()), () -> { });
-            return;
-        }
+        if (adminLogin) return;
         submit(() -> store.remember(id, gameName, identity.displayName(), subject, directEntry || identity.viaPassword() ? null : identity.role()), () -> { });
     }
 
@@ -280,12 +278,20 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                 admitAdministrator.accept(player);
                 return;
             }
-            submit(() -> store.recordAdministratorLogin(subject, now), () -> { });
-            sessions.put(id, new Session(subject, ServerRole.ADMINISTRATOR, session.expiresAt, session.gameName, session.displayName, false));
+            saveAdministratorGrant(id, session.subject, session.gameName, session.displayName);
             applyPermissions(player);
-            player.sendMessage("Administrator role enabled.");
+            player.sendMessage("Permanent Administrator access saved. You can join directly next time.");
         } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); }
     }
+    private void saveAdministratorGrant(UUID id, String subject, String gameName, String displayName) {
+        try {
+            store.grantAdministratorLogin(id, new AccessStore.Profile(subject, gameName, displayName), clock.instant());
+        } catch (IOException failure) {
+            plugin.getLogger().severe("The permanent administrator grant could not be saved.");
+            throw new SecurityException("Administrator access could not be saved. Contact the server operator.", failure);
+        }
+    }
+
     private static final class Attempts {
         private final Instant until;
         private int failures;

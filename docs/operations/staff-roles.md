@@ -34,9 +34,10 @@ to particular areas. A scoped LuckPerms grant does not grant a general staff rol
 ## Assigning roles
 
 At the login screen, enter `/admin <password>` or type `/admin` to open the
-password form. The correct administrator password admits the player directly
-to the hub with the Administrator role for that connection. Any player can use
-the same password. The server uses the key in `plugins/Hill175/admin-unlock-key.txt`
+password form. A successful password entry admits the player to the hub and
+saves a permanent Administrator grant. The same password can grant access to
+multiple accounts. Rotating the password preserves existing grants. To revoke
+one, run `hillstaff role <player> player` from the console. The server uses the key in `plugins/Hill175/admin-unlock-key.txt`
 unless `HILL175_ADMIN_UNLOCK_SHA256` supplies the password digest.
 
 Microsoft roles come from the validated ID token. Hill IT can define these four
@@ -57,7 +58,7 @@ membership or confer elevated Microsoft roles; IT must locally ban an enrolled
 identity to revoke its access.
 [Microsoft app role instructions](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps).
 
-On the school server, a permanent Administrator grant admits the authenticated Minecraft account directly to the hub when it joins. Linked accounts use their saved school identity and display name. The shared administrator password applies to one connection. Microsoft administrator roles require fresh Microsoft verification.
+On the school server, a permanent Administrator grant admits the authenticated Minecraft account directly to the hub when it joins. Linked accounts use their saved school identity and display name. Microsoft administrator roles require fresh Microsoft verification.
 
 The console can also appoint an administrator after their first sign in:
 

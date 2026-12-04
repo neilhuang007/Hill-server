@@ -61,6 +61,10 @@ class MicrosoftSsoServiceTest {
             var connection = UUID.randomUUID();
             service.confirm(connection, authorize(service, connection, gameIdentity).code());
             assertTrue(service.assignedAdministrator(gameIdentity, player, "Builder").isEmpty());
+            var passwordAdmin = service.passwordAdministrator(gameIdentity, player, "Builder");
+            assertEquals(person.participantKey(), passwordAdmin.participantKey());
+            assertEquals(person.displayName(), passwordAdmin.displayName());
+            assertEquals(VerifiedSession.Origin.ADMIN_PASSWORD, passwordAdmin.origin());
             service.administratorGrant(person.participantKey()::equals);
             var verified = service.assignedAdministrator(gameIdentity, player, "Renamed").orElseThrow();
             assertEquals(person.participantKey(), verified.participantKey());

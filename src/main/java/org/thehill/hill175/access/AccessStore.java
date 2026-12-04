@@ -100,11 +100,24 @@ final class AccessStore implements AutoCloseable {
         persist(updated, profiles, events);
     }
 
-    synchronized void recordAdministratorLogin(String subject, Instant now) throws IOException {
+    synchronized void grantAdministratorLogin(UUID id, Profile profile, Instant now) throws IOException {
+        String actor = "game:" + id;
+        validateSubject(actor);
+        String subject = profile.subject();
         validateSubject(subject);
+        Account old = account(subject);
+        Sanction gameBan = account(actor).ban();
+        if ((gameBan != null && gameBan.active(now)) || (old.ban != null && old.ban.active(now))) {
+            throw new SecurityException("Banned accounts cannot use the administrator password.");
+        }
+        var updated = new HashMap<>(accounts);
+        updated.put(subject, new Account(ServerRole.ADMINISTRATOR, old.microsoft, old.ban, old.mute));
+        var updatedProfiles = new HashMap<>(profiles);
+        updatedProfiles.put(id, profile);
         var events = new ArrayList<>(audit);
-        events.add(Map.of("at", now.toString(), "actor", subject, "subject", subject, "action", "administrator-login", "value", "ADMINISTRATOR"));
-        persist(accounts, profiles, events);
+        events.add(Map.of("at", now.toString(), "actor", actor, "subject", subject,
+                "action", "administrator-login", "value", "ADMINISTRATOR", "grant", "permanent"));
+        persist(updated, updatedProfiles, events);
     }
 
     static void validateSubject(String subject) {

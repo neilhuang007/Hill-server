@@ -530,12 +530,12 @@ public final class CompetitionModule {
     }
 
     public void admitAdministrator(Player player) {
-        VerifiedSession session = VerifiedSession.administrator(player.getUniqueId(), player.getName());
         if (schoolSessions != null) {
-            schoolSessions.admitAdministrator(player, session);
+            schoolSessions.admitAdministrator(player);
         } else {
+            VerifiedSession session = VerifiedSession.administrator(player.getUniqueId(), player.getName());
             authenticatedSessions.put(player.getUniqueId(), session.participantKey());
-            authenticate(player, session, "Administrator role enabled.");
+            authenticate(player, session, "Permanent Administrator access saved. You can join directly next time.");
         }
     }
 
@@ -1772,7 +1772,7 @@ public final class CompetitionModule {
 
     private void authenticateSchool(Player player, VerifiedSession session) {
         authenticate(player, session, session.origin() == VerifiedSession.Origin.ADMIN_PASSWORD
-                ? "Administrator role enabled." : "You’re signed in. Welcome to Hill 175!");
+                ? "Permanent Administrator access saved. You can join directly next time." : "You’re signed in. Welcome to Hill 175!");
     }
 
     public void resetEntry(Player player, Entry entry) {

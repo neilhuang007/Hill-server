@@ -181,11 +181,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
     }
 
-    public void admitAdministrator(Player player, VerifiedSession administrator) {
+    public void admitAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
         if (closed || connection == null || session(player).isPresent()) return;
-        service.requireGameAdmission(connection.gameIdentity);
-        admit(player, connection, administrator);
+        admit(player, connection, service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName()));
     }
 
     private void showLink(Player player, Connection connection, String url, String heading) {

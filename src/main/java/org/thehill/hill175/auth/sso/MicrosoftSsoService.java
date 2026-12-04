@@ -338,16 +338,26 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
 
     public Optional<VerifiedSession> assignedAdministrator(String gameIdentity, UUID playerId, String gameName) {
+        return administratorSession(gameIdentity, playerId, gameName, VerifiedSession.Origin.ADMIN_GRANT);
+    }
+
+    public VerifiedSession passwordAdministrator(String gameIdentity, UUID playerId, String gameName) {
+        return administratorSession(gameIdentity, playerId, gameName, VerifiedSession.Origin.ADMIN_PASSWORD)
+                .orElseThrow(() -> new SsoException("Your Minecraft account could not be identified for administrator access."));
+    }
+
+    private Optional<VerifiedSession> administratorSession(String gameIdentity, UUID playerId, String gameName,
+                                                          VerifiedSession.Origin origin) {
         GameIdentity.validate(gameIdentity);
         if (gameIdentity.startsWith("java:") && !gameIdentity.equals("java:" + playerId)) return Optional.empty();
         Optional<String> linked = identities.participantLookup(gameIdentity);
         if (linked.isPresent() && !inTenant(linked.get())) return Optional.empty();
         String subject = linked.orElse("game:" + playerId);
-        if (!administratorGrant.test(subject)) return Optional.empty();
+        if (origin == VerifiedSession.Origin.ADMIN_GRANT && !administratorGrant.test(subject)) return Optional.empty();
         admissionGuard.accept(subject);
         String name = linked.flatMap(identities::nameLookup).orElse(gameName);
         return Optional.of(new VerifiedSession(subject, name, Instant.MAX,
-                org.thehill.hill175.access.ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT));
+                org.thehill.hill175.access.ServerRole.ADMINISTRATOR, origin));
     }
 
     public Optional<String> nameLookup(String participantKey) { return identities.nameLookup(participantKey); }

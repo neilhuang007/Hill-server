@@ -40,6 +40,32 @@ class AccessStoreTest {
         }
     }
 
+    @Test void oldLoginEventsAreHistoricalAndNewGrantsIdentifyTheAccountAndTransport() throws Exception {
+        Path file = directory.resolve("moderation.json");
+        UUID id = UUID.randomUUID();
+        String actor = "game:" + id;
+        Files.writeString(file, """
+                {"version":1,"accounts":{},"profiles":{},"audit":[{"at":"%s","actor":"%s","subject":"%s",
+                "action":"administrator-login","value":"ADMINISTRATOR"}]}
+                """.formatted(NOW, actor, actor));
+        var profile = new AccessStore.Profile(SUBJECT, "Builder", "Hill Person");
+        try (var store = new AccessStore(file)) {
+            assertEquals(ServerRole.PLAYER, store.account(actor).assigned());
+            store.grantAdministratorLogin(id, profile, NOW);
+            store.grantAdministratorLogin(id, profile, NOW);
+        }
+        try (var store = new AccessStore(file)) {
+            assertEquals(profile, store.profile(id).orElseThrow());
+            assertEquals(ServerRole.ADMINISTRATOR, store.account(SUBJECT).assigned());
+            assertEquals(ServerRole.PLAYER, store.account(actor).assigned());
+            var json = com.nimbusds.jose.util.JSONObjectUtils.parse(Files.readString(file));
+            var audit = com.nimbusds.jose.util.JSONObjectUtils.getJSONArray(json, "audit");
+            assertEquals(3, audit.size());
+            assertEquals(java.util.Map.of("at", NOW.toString(), "actor", actor, "subject", SUBJECT,
+                    "action", "administrator-login", "value", "ADMINISTRATOR", "grant", "permanent"), audit.getLast());
+        }
+    }
+
     @Test void refreshedMicrosoftRoleDoesNotEraseLocalRoleOrSanctions() throws Exception {
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
             UUID id = UUID.randomUUID();

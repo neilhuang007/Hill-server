@@ -233,7 +233,7 @@ class AccessControlTest {
         verify(server, never()).shutdown();
     }
 
-    @Test void sharedPasswordAdmitsTwoPlayersBeforeLoginAndLeavesNoPermanentRole() throws Exception {
+    @Test void sharedPasswordSavesTwoIndependentGrantsThatSurviveRestart() throws Exception {
         Player first = player("First"), second = player(".Second");
         var admitted = new java.util.ArrayList<Player>();
         try (var access = access(true, admitted::add)) {
@@ -252,8 +252,19 @@ class AccessControlTest {
             assertEquals(List.of(first, second), admitted);
         }
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
-            assertEquals(ServerRole.PLAYER, store.account("game:" + first.getUniqueId()).role());
-            assertTrue(store.profile(first.getUniqueId()).isEmpty());
+            for (Player player : admitted) {
+                String subject = "game:" + player.getUniqueId();
+                assertEquals(ServerRole.ADMINISTRATOR, store.account(subject).assigned());
+                assertEquals(ServerRole.PLAYER, store.account(subject).microsoft());
+                assertEquals(subject, store.profile(player.getUniqueId()).orElseThrow().subject());
+            }
+        }
+        try (var access = access(true)) {
+            for (Player player : admitted) {
+                access.authenticated(player, new VerifiedSession("game:" + player.getUniqueId(), player.getName(),
+                        Instant.MAX, ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT));
+                assertTrue(access.mayReviewReplays(player));
+            }
         }
     }
 
@@ -269,6 +280,8 @@ class AccessControlTest {
             access.adminPassword(banned, TOKEN);
             assertFalse(access.mayReviewReplays(first));
             assertFalse(access.mayReviewReplays(banned));
+            assertFalse(access.hasAdministratorGrant("game:" + first.getUniqueId()));
+            assertFalse(access.hasAdministratorGrant("game:" + banned.getUniqueId()));
         }
     }
 
@@ -280,7 +293,9 @@ class AccessControlTest {
             verify(player.addAttachment(plugin)).setPermission("hill175.roles.manage", true);
         }
         try (var store = new AccessStore(directory.resolve("moderation.json"))) {
-            assertEquals(ServerRole.PLAYER, store.account(SCHOOL).role());
+            assertEquals(ServerRole.ADMINISTRATOR, store.account(SCHOOL).assigned());
+            assertEquals(ServerRole.PLAYER, store.account(SCHOOL).microsoft());
+            assertEquals(ServerRole.PLAYER, store.account("game:" + player.getUniqueId()).assigned());
             assertEquals(SCHOOL, store.profile(player.getUniqueId()).orElseThrow().subject());
         }
     }

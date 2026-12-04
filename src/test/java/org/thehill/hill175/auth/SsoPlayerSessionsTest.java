@@ -134,7 +134,9 @@ class SsoPlayerSessionsTest {
         f.sessions.confirm(player, "pending-code");
         f.worker.runNext();
         VerifiedSession administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
-        f.sessions.admitAdministrator(player, administrator);
+        when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
+                .thenReturn(administrator);
+        f.sessions.admitAdministrator(player);
         f.main.remove().run();
         assertEquals(administrator, f.sessions.session(player).orElseThrow());
         assertEquals(List.of(player), f.admitted);
