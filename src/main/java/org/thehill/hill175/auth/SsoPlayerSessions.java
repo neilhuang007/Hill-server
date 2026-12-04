@@ -3,6 +3,7 @@ package org.thehill.hill175.auth;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scoreboard.Scoreboard;
@@ -118,6 +119,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         return service.nameLookup(participantKey);
     }
 
+    public boolean isLinkOnlyPreview() { return Boolean.getBoolean("hill175.preview.linkOnly"); }
+
     public void requestLink(Player player) {
         if (session(player).isPresent()) {
             player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
@@ -128,6 +131,13 @@ public final class SsoPlayerSessions implements AutoCloseable {
             return;
         }
         try {
+            if (isLinkOnlyPreview()) {
+                String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
+                player.sendMessage(Component.text("Link preview: ", NamedTextColor.GOLD)
+                        .append(Component.text("[Open Microsoft sign-in]", NamedTextColor.AQUA)
+                                .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+                return;
+            }
             String url = service.begin(connection.id, connection.gameIdentity, player.getName());
             player.sendMessage(Component.text("Sign in with your Hill Microsoft account: ", NamedTextColor.GOLD)
                     .append(Component.text(url, NamedTextColor.AQUA).clickEvent(ClickEvent.openUrl(url))));

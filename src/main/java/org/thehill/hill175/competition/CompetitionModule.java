@@ -501,6 +501,10 @@ public final class CompetitionModule {
     public void sendAuthenticationInstructions(Player player) {
         player.sendMessage(Component.text("[Open Sign In Menu]  You can also use an empty hand on the lobby floor.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         if (schoolSessions != null) {
+            if (schoolSessions.isLinkOnlyPreview()) {
+                message(player, NamedTextColor.GOLD, "Click Open Microsoft sign-in in chat. This preview stops at Microsoft; no code or password is needed.");
+                return;
+            }
             message(player, NamedTextColor.GOLD, "Use /verify to open Hill Microsoft sign-in, then /verify <browser-code>.");
             message(player, NamedTextColor.GRAY, "Never enter a code supplied by someone else. School passwords belong only on Microsoft's sign-in page.");
             return;

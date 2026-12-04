@@ -80,6 +80,20 @@ public final class MicrosoftSsoService implements AutoCloseable {
     }
 
     public synchronized String begin(UUID connectionId, String gameIdentity, String gameLabel) {
+        Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
+        return config.publicUrl() + "/auth/start?ticket=" + challenge.ticket;
+    }
+
+    public synchronized String previewAuthorizationLink(UUID connectionId, String gameIdentity, String gameLabel) {
+        Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
+        try {
+            return openBrowser(challenge.ticket).url();
+        } finally {
+            challenges.remove(connectionId);
+        }
+    }
+
+    private Challenge issueChallenge(UUID connectionId, String gameIdentity, String gameLabel) {
         ensureOpen();
         if (connectionId == null) throw new IllegalArgumentException("Connection identifier is required.");
         GameIdentity.validate(gameIdentity);
@@ -101,7 +115,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
         Challenge challenge = new Challenge(connectionId, gameIdentity, gameLabel, token(), now.plus(CHALLENGE_LIFETIME));
         challenges.put(connectionId, challenge);
         lastRequests.put(gameIdentity, now);
-        return config.publicUrl() + "/auth/start?ticket=" + challenge.ticket;
+        return challenge;
     }
 
     /** No network access. Success is returned only after the immutable identity association is durable. */
