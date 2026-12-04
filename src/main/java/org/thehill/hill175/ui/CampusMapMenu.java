@@ -47,6 +47,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     static final int pageSize = 12;
     static final Duration sessionLifetime = Duration.ofMinutes(5);
     private final JavaPlugin plugin;
+    private final List<CampusMapLabels.Destination> bedrockBuildings;
     private List<CampusMapLabels.Destination> destinations;
     private CampusMapLabels labels;
     private final CampusMapPack pack;
@@ -70,8 +71,9 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         Objects.requireNonNull(campusBounds);
         // Kept for constructor compatibility. Close now returns directly to gameplay.
         Objects.requireNonNull(onBack);
-        this.destinations = buildings.stream().sorted(Comparator.comparingInt(BuildingCatalog.Building::mapNumber)
+        this.bedrockBuildings = buildings.stream().sorted(Comparator.comparingInt(BuildingCatalog.Building::mapNumber)
                 .thenComparing(BuildingCatalog.Building::name)).map(CampusMapLabels.Destination::fromBuilding).toList();
+        this.destinations = bedrockBuildings;
         this.pack = pack;
         this.bedrock = new BedrockForms(plugin);
         this.canUse = Objects.requireNonNull(canUse);
@@ -104,8 +106,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
             choices.add(new Choice("Buildings", next -> openBuildings(next, 0)));
             if (undoAction != null) choices.add(new Choice("Undo Last 15 Seconds", next -> undoAction.accept(next)));
             if (recoveryAction != null && canRecover.test(player)) choices.add(new Choice("Staff Recovery", next -> recoveryAction.accept(next)));
-            // Older Bedrock map packs have fixed button indices. Staff tools use a native form.
-            String title = undoAction == null ? "Campus Navigation" : canRecover.test(player) ? "Campus Map and Staff Tools" : "Hill Campus Map";
+            String title = canRecover.test(player) ? "Campus Map and Staff Tools" : "Campus Navigation";
             showBedrock(player, session, title, "Choose Buildings, then a numbered destination.", choices);
             return;
         }
@@ -146,6 +147,17 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
 
     private void openBuildings(Player player, int page) {
         if (!isAvailable(player)) return;
+        if (bedrock.isBedrock(player)) {
+            var choices = new ArrayList<Choice>();
+            for (var building : bedrockBuildings) {
+                var target = labels == null ? building : labels.destination(building.number())
+                        .filter(destination -> !destination.available() || building.building().equals(destination.building())).orElse(building);
+                choices.add(new Choice(building.label(), next -> selectDestination(next, target)));
+            }
+            choices.add(new Choice("Back to Map", this::openMap));
+            showBedrock(player, begin(player, View.buildings, 0), "Hill Campus Map", "Choose a numbered building.", choices);
+            return;
+        }
         int lastPage = Math.max(0, (destinations.size() - 1) / pageSize);
         int currentPage = Math.clamp(page, 0, lastPage);
         Session session = begin(player, View.buildings, currentPage);
@@ -155,7 +167,6 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         }
         if (currentPage > 0) choices.add(new Choice("Previous Buildings", next -> openBuildings(next, currentPage - 1)));
         if (currentPage < lastPage) choices.add(new Choice("More Buildings", next -> openBuildings(next, currentPage + 1)));
-        if (bedrock.isBedrock(player)) choices.add(new Choice("Back to Map", this::openMap));
         String instructions = "Choose a building number from the school map. Page " + (currentPage + 1) + " of " + (lastPage + 1) + ".";
         show(player, session, "Choose a Building", List.of(message(instructions)), instructions, choices);
     }

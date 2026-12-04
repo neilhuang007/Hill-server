@@ -191,8 +191,9 @@ public final class SsoPlayerSessions implements AutoCloseable {
         try {
             if (isLinkOnlyPreview()) {
                 String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
-                player.sendMessage(Component.text("Link preview: ", NamedTextColor.GOLD)
-                        .append(Component.text("[Open Microsoft sign-in]", NamedTextColor.AQUA)
+                boolean bedrock = connection.gameIdentity.startsWith("bedrock:");
+                player.sendMessage(Component.text(bedrock ? "Open this Microsoft link in your browser: " : "Link preview: ", NamedTextColor.GOLD)
+                        .append(Component.text(bedrock ? url : "[Open Microsoft sign-in]", NamedTextColor.AQUA)
                                 .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
                 return;
             }
