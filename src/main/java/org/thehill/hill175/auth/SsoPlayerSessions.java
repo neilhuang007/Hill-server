@@ -42,6 +42,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
     private final Map<String, UUID> activeParticipants = new HashMap<>();
     private final Map<UUID, ViewerBoard> viewerBoards = new HashMap<>();
     private volatile boolean closed;
+    private Optional<PreviewOperatorCredential> cachedOperator = Optional.empty();
+    private java.time.Instant operatorRefreshAt = java.time.Instant.MIN;
+    private int operatorAttempts;
+    private java.time.Instant operatorWindowEnd = java.time.Instant.MIN;
 
     public SsoPlayerSessions(JavaPlugin plugin, MicrosoftSsoService service,
                              BiConsumer<Player, VerifiedSession> onAuthenticated) {
@@ -121,9 +125,63 @@ public final class SsoPlayerSessions implements AutoCloseable {
 
     public boolean isLinkOnlyPreview() { return Boolean.getBoolean("hill175.preview.linkOnly"); }
 
+    private Optional<PreviewOperatorCredential> operatorCredential(Player player, boolean refresh) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (closed || !isLinkOnlyPreview() || !plugin.getServer().getOnlineMode() || connection == null
+                || !connection.gameIdentity.equals("java:" + player.getUniqueId()) || session(player).isPresent()) return Optional.empty();
+        var now = clock.instant();
+        if (refresh || !operatorRefreshAt.isAfter(now)) {
+            cachedOperator = PreviewOperatorCredential.read(plugin.getDataFolder().toPath().resolve("preview-operator.properties"));
+            operatorRefreshAt = now.plusSeconds(5);
+        }
+        return cachedOperator.filter(credential -> credential.account().equals(player.getUniqueId()));
+    }
+
+    public boolean canOpenOperatorLogin(Player player) { return operatorCredential(player, false).isPresent(); }
+
+    public void loginOperator(Player player, String password) {
+        var credential = operatorCredential(player, false).orElse(null);
+        var connection = connections.get(player.getUniqueId());
+        if (credential == null || connection == null || connection.confirming || password == null || password.length() > 128) return;
+        var now = clock.instant();
+        if (!operatorWindowEnd.isAfter(now)) { operatorAttempts = 0; operatorWindowEnd = now.plusSeconds(900); }
+        if (operatorAttempts >= 5) { player.sendMessage("Too many operator login attempts. Try again in 15 minutes."); return; }
+        operatorAttempts++;
+        connection.confirming = true;
+        char[] input = password.toCharArray();
+        try {
+            confirmations.execute(() -> {
+                boolean matched;
+                try { matched = credential.matches(input); }
+                catch (RuntimeException unavailable) { matched = false; }
+                finally { java.util.Arrays.fill(input, '\0'); }
+                boolean accepted = matched;
+                if (!closed) plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (closed || !player.isOnline() || connections.get(player.getUniqueId()) != connection) return;
+                    connection.confirming = false;
+                    if (!accepted || operatorCredential(player, true).filter(credential::equals).isEmpty()) {
+                        player.sendMessage("Operator sign-in was not accepted.");
+                        return;
+                    }
+                    try { service.requireGameAdmission(connection.gameIdentity); }
+                    catch (SsoException denied) { player.sendMessage("Operator admission denied."); return; }
+                    operatorAttempts = 0;
+                    service.cancel(connection.id);
+                    complete(player, connection, new VerifiedSession("game:" + player.getUniqueId(), player.getName(),
+                            clock.instant().plusSeconds(900), org.thehill.hill175.access.ServerRole.ADMINISTRATOR,
+                            VerifiedSession.Origin.LOCAL_OPERATOR), null);
+                });
+            });
+        } catch (RejectedExecutionException busy) {
+            java.util.Arrays.fill(input, '\0');
+            connection.confirming = false;
+            player.sendMessage("Operator sign-in is busy. Try again shortly.");
+        }
+    }
+
     public void requestLink(Player player) {
         if (session(player).isPresent()) {
-            player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
+            player.sendMessage(Component.text("You are already signed in on this connection.", NamedTextColor.YELLOW));
             return;
         }
         Connection connection = connections.get(player.getUniqueId());

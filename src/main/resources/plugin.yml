@@ -7,6 +7,9 @@ softdepend: [floodgate, WorldEdit, LuckPerms, FlashbackServer]
 authors: [The Hill School]
 description: Hill School 175th Anniversary Minecraft competition server
 commands:
+  admin:
+    description: Open administrator sign-in or staff controls
+    usage: /admin
   hillmenu:
     description: Open player actions or sign in
   review:

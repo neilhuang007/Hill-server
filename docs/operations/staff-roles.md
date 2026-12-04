@@ -32,6 +32,32 @@ boundary checks. [Recovery instructions](shared-campus.md#staff-recovery)
 describe the workflow and the optional LuckPerms permissions for staff restricted
 to particular areas. A scoped LuckPerms grant does not grant a general staff role.
 
+## Operator sign-in during a link-only pilot
+
+The game and the Microsoft chat link share one Minecraft address. In a link-only
+pilot the browser can open Microsoft, but ordinary players cannot finish school
+admission. A server operator can privately enroll **one online Java account**
+for a separate administrator session without claiming a Hill identity:
+
+```bash
+python3 ops/enroll-preview-admin.py --runtime /path/to/the/paper/runtime
+```
+
+Run this in the server owner's interactive terminal. Confirm the Minecraft account
+and choose a unique password; do not put it in chat, a command or an environment
+file. In the game, type `/admin` with **no arguments** and enter that password in
+the form. The operator reaches the hub and has Hill administrator tools for 15
+minutes, not Minecraft OP. Use `/hillstaff role <known-player> staff` to appoint
+staff. For someone who has never verified on this server, use their exact Hill
+`entra:<tenant>:<object>` account ID from IT, not an unlinked nickname. Logging out ends the session. Other accounts cannot use this login even if
+they know the password. It is disabled in full Microsoft mode.
+
+Use `--replace` to rotate the credential or change the designated account.
+Removing `plugins/Hill175/preview-operator.properties` prevents further operator
+logins; disconnect any current operator session to revoke it immediately. In full
+Microsoft mode, `/admin` opens staff tools for a signed-in administrator, or the
+existing one-time bootstrap form for a signed-in account.
+
 ## Assigning roles
 
 Microsoft roles come from the validated ID token. Hill IT can define these four

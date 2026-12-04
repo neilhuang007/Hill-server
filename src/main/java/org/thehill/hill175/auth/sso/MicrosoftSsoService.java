@@ -93,11 +93,15 @@ public final class MicrosoftSsoService implements AutoCloseable {
         }
     }
 
-    private Challenge issueChallenge(UUID connectionId, String gameIdentity, String gameLabel) {
+    public synchronized void requireGameAdmission(String gameIdentity) {
         ensureOpen();
-        if (connectionId == null) throw new IllegalArgumentException("Connection identifier is required.");
         GameIdentity.validate(gameIdentity);
         identities.participantLookup(gameIdentity).ifPresent(admissionGuard);
+    }
+
+    private Challenge issueChallenge(UUID connectionId, String gameIdentity, String gameLabel) {
+        if (connectionId == null) throw new IllegalArgumentException("Connection identifier is required.");
+        requireGameAdmission(gameIdentity);
         if (gameLabel == null || gameLabel.isBlank() || gameLabel.length() > 64) throw new IllegalArgumentException("Invalid game account label.");
         purgeExpired();
         Instant now = clock.instant();

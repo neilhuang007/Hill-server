@@ -40,7 +40,7 @@ import java.util.function.Predicate;
 
 /** Canonical account moderation shared by Java, Bedrock, school admission, chat and recovery. */
 public final class AccessControl implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
-    private record Session(String subject, ServerRole microsoft) { }
+    private record Session(String subject, ServerRole assertedRole, Instant operatorUntil) { }
     private static final Set<String> MUTED_COMMANDS = Set.of("hillmenu", "verify", "login", "register", "help", "rules",
             "campus", "campusbackup", "hill175", "h175", "competition", "hub", "lobby", "camera", "entry", "hillstaff",
             "download", "hillreplay", "party", "invite", "blueprint", "review");
@@ -88,10 +88,17 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     /** Main thread admission, before gameplay unlocks. Writes are serialized away from the game thread. */
     public void authenticated(Player player, VerifiedSession identity) {
         String subject = microsoft ? identity.participantKey() : gameSubject(player.getUniqueId());
+        if (identity.localOperator() && (!microsoft || !Boolean.getBoolean("hill175.preview.linkOnly") || !plugin.getServer().getOnlineMode()
+                || !subject.equals(gameSubject(player.getUniqueId())) || identity.role() != ServerRole.ADMINISTRATOR
+                || !identity.expiresAt().isAfter(clock.instant()) || !allowed(player))) throw new SecurityException("Operator admission denied.");
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
-        sessions.put(player.getUniqueId(), new Session(subject, identity.role()));
+        sessions.put(player.getUniqueId(), new Session(subject, identity.role(), identity.localOperator() ? identity.expiresAt() : null));
         applyPermissions(player);
+        if (identity.localOperator()) {
+            submit(() -> store.recordOperatorLogin(subject, clock.instant()), () -> { });
+            return;
+        }
         UUID id = player.getUniqueId();
         String gameName = player.getName();
         submit(() -> store.remember(id, gameName, identity.displayName(), subject, identity.role()), () -> { });
@@ -106,16 +113,21 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     }
     private ServerRole role(Player player) {
         Session session = sessions.get(player.getUniqueId());
-        if (session == null || !authenticated.test(player)) return ServerRole.PLAYER;
+        if (session == null || !authenticated.test(player)
+                || session.operatorUntil != null && !session.operatorUntil.isAfter(clock.instant())) return ServerRole.PLAYER;
         ServerRole assigned = store.account(session.subject).assigned();
-        return assigned.ordinal() > session.microsoft.ordinal() ? assigned : session.microsoft;
+        return assigned.ordinal() > session.assertedRole.ordinal() ? assigned : session.assertedRole;
     }
     private AccessStore.Sanction ban(UUID id, String subject) {
         AccessStore.Sanction game = store.account(gameSubject(id)).ban();
-        return active(game) ? game : store.account(subject).ban();
+        if (active(game)) return game;
+        if (subject.equals(gameSubject(id))) subject = store.profile(id).map(AccessStore.Profile::subject).orElse(subject);
+        return store.account(subject).ban();
     }
     private boolean muted(Player player) {
-        return active(store.account(subject(player)).mute()) || active(store.account(gameSubject(player.getUniqueId())).mute());
+        UUID id = player.getUniqueId();
+        return active(store.account(subject(player)).mute()) || active(store.account(gameSubject(id)).mute())
+                || store.profile(id).map(profile -> active(store.account(profile.subject()).mute())).orElse(false);
     }
 
     public boolean mayReviewReplays(Player player) {
@@ -165,6 +177,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
+        if (event.getMessage().strip().equalsIgnoreCase("/admin")) return;
         if (event.getMessage().split("\\s+", 2)[0].equalsIgnoreCase("/admin")) {
             String request = event.getMessage();
             event.setCancelled(true);
@@ -182,9 +195,14 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         }
     }
 
+    public boolean isAdministrator(Player player) { return role(player) == ServerRole.ADMINISTRATOR; }
+
+    public void bootstrap(Player player, String key) { unlock(player, "/admin unlock " + key); }
+
     private void unlock(Player player, String request) {
         String[] args = request.strip().split("\\s+");
-        if (!authenticated.test(player) || !sessions.containsKey(player.getUniqueId()) || !allowed(player)) {
+        Session session = sessions.get(player.getUniqueId());
+        if (!authenticated.test(player) || session == null || session.operatorUntil != null || !allowed(player)) {
             player.sendMessage("Unknown command."); return;
         }
         Instant now = clock.instant();
@@ -246,7 +264,12 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             }
             requireRole(sender, action.equals("info") ? ServerRole.STAFF : action.equals("role") ? ServerRole.ADMINISTRATOR : ServerRole.MODERATOR);
             if (args.length < 2) throw new IllegalArgumentException("Specify a known game name, game UUID, or exact school account identifier.");
-            String target = resolve(args[1]);
+            String resolved = resolve(args[1]);
+            String target = microsoft && action.equals("role") && resolved.startsWith("game:")
+                    ? store.profile(UUID.fromString(resolved.substring(5))).map(AccessStore.Profile::subject)
+                    .filter(subject -> subject.startsWith("entra:")).orElseThrow(() -> new IllegalArgumentException(
+                            "For a school role, use the verified player's game name or their exact entra:<tenant>:<object> account ID."))
+                    : resolved;
             if (action.equals("info")) {
                 var account = store.account(target);
                 sender.sendMessage("Account: " + target + ". Role: " + account.role().label() + ". Banned: " + active(account.ban()) + ". Muted: " + active(account.mute()) + ".");
@@ -275,9 +298,16 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             Instant expiration = until;
             // The worker rechecks authority before persisting, so queued demotions cannot retain privileges.
             ServerRole actorRole = sender instanceof Player player ? role(player) : ServerRole.ADMINISTRATOR;
+            UUID actorId = sender instanceof Player player ? player.getUniqueId() : null;
+            Session actorSession = actorId == null ? null : sessions.get(actorId);
             submit(() -> {
                 if (sender instanceof Player) {
                     ServerRole current = store.account(actor).role();
+                    if (actorSession != null && actorSession.operatorUntil != null) {
+                        if (sessions.get(actorId) != actorSession || !actorSession.operatorUntil.isAfter(clock.instant())
+                                || active(ban(actorId, actor))) throw new SecurityException("Operator session expired or revoked.");
+                        current = actorSession.assertedRole;
+                    }
                     if (current.ordinal() < actorRole.ordinal()) throw new SecurityException("Your role changed before this request was saved.");
                     if (targetRole(target).ordinal() >= current.ordinal()) throw new SecurityException("You cannot manage a peer or a higher role.");
                 }
@@ -321,6 +351,12 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         }
     }
     private ServerRole targetRole(String target) {
+        for (var entry : sessions.entrySet()) {
+            Session session = entry.getValue();
+            if (session.operatorUntil != null && session.operatorUntil.isAfter(clock.instant())
+                    && (session.subject.equals(target) || store.profile(entry.getKey()).map(AccessStore.Profile::subject)
+                    .filter(target::equals).isPresent())) return ServerRole.ADMINISTRATOR;
+        }
         ServerRole role = store.account(target).role();
         if (target.startsWith("game:")) {
             var profile = store.profile(UUID.fromString(target.substring(5)));

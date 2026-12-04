@@ -19,7 +19,6 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
-import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
@@ -57,7 +56,6 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     private final Map<UUID, Session> sessions = new HashMap<>();
     private final Set<UUID> offeredPack = new HashSet<>();
     private final Set<UUID> loadedPack = new HashSet<>();
-    private final Set<UUID> unavailablePack = new HashSet<>();
     private Consumer<Player> undoAction;
     private Predicate<Player> canRecover = player -> false;
     private Consumer<Player> recoveryAction;
@@ -90,12 +88,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     public void open(Player player) {
         if (!isAvailable(player)) return;
         player.closeInventory();
-        offerPack(player);
         openMap(player);
-    }
-
-    private void offerPack(Player player) {
-        if (pack != null && !bedrock.isBedrock(player) && offeredPack.add(player.getUniqueId())) pack.offer(player);
     }
 
     /**
@@ -120,8 +113,9 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
             Session session = begin(player, View.main, 0);
             boolean hasLabels = labels != null && pack != null && labels.matchesPack(pack.sha1Hex());
             showImage(player, session, hasLabels ? labelArtwork(session, false) : mapArtwork(false));
-        } else if (pack != null && offeredPack.contains(id) && !unavailablePack.contains(id)) {
-            showImage(player, begin(player, View.main, 0), message("Loading the school map..."));
+        } else if (pack != null && offeredPack.add(id)) {
+            begin(player, View.main, 0);
+            pack.offer(player);
         } else openBuildings(player, 0);
     }
 
@@ -252,14 +246,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         sessions.remove(id);
         offeredPack.remove(id);
         loadedPack.remove(id);
-        unavailablePack.remove(id);
         bedrock.clear(event.getPlayer());
-    }
-
-    /** Offer the map image soon after joining so it is ready the first time the map is opened. */
-    @EventHandler public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        Bukkit.getScheduler().runTaskLater(plugin, () -> { if (!isClosed && player.isOnline()) offerPack(player); }, 40L);
     }
 
     private void invalidate(Player player) {
@@ -281,10 +268,8 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         if (status == PlayerResourcePackStatusEvent.Status.ACCEPTED || status == PlayerResourcePackStatusEvent.Status.DOWNLOADED) return;
         if (status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) {
             loadedPack.add(player.getUniqueId());
-            unavailablePack.remove(player.getUniqueId());
         } else {
             loadedPack.remove(player.getUniqueId());
-            unavailablePack.add(player.getUniqueId());
         }
         Session current = sessions.get(player.getUniqueId());
         if (current == null || !current.canRefresh(System.nanoTime()) || !isAvailable(player)) return;
@@ -300,7 +285,6 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         sessions.clear();
         offeredPack.clear();
         loadedPack.clear();
-        unavailablePack.clear();
         bedrock.close();
     }
 

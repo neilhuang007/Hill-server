@@ -205,6 +205,18 @@ public final class PlayerActions implements Listener, AutoCloseable {
         screen.show(p);
     }
 
+    public void admin(Player player) {
+        if (!access.allowed(player)) return;
+        if (competition.isAuthenticated(player)) {
+            if (access.isAdministrator(player)) staff(player);
+            else fields(player, "Administrator setup", "Enter the server's one-time administrator key.",
+                    List.of(field("Key", "", 128)), values -> access.bootstrap(player, values.getFirst()));
+        } else if (competition.canOpenOperatorLogin(player)) {
+            fields(player, "Operator sign-in", "Enter your local operator password, not your Microsoft password.",
+                    List.of(field("Password", "", 128)), values -> competition.loginOperator(player, values.getFirst()));
+        } else player.sendMessage("Sign in with Microsoft first, or ask the server operator to enroll your Java account for the test.");
+    }
+
     private void authentication(Player p) {
         if (competition.usesMicrosoftAuthentication()) {
             show(p, "School Sign In", "Open your school sign in link in chat, then enter the code from your browser.", List.of(

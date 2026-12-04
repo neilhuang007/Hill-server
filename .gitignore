@@ -51,6 +51,8 @@ school-identities.json.*
 moderation.json
 moderation.json.*
 admin-unlock-key.txt
+preview-operator.properties
+.preview-operator-*.tmp
 download-password.properties
 hill175.env
 *.log

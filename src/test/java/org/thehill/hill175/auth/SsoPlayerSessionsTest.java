@@ -129,6 +129,42 @@ class SsoPlayerSessionsTest {
         assertTrue(f.admitted.isEmpty());
     }
 
+    @Test void previewOperatorNeedsBothTheNamedJavaAccountAndItsOwnPassword(@org.junit.jupiter.api.io.TempDir java.nio.file.Path directory) throws Exception {
+        Fixture fixture = new Fixture();
+        Player operator = fixture.player("Operator");
+        Player other = fixture.player("Other");
+        when(fixture.plugin.getDataFolder()).thenReturn(directory.toFile());
+        when(fixture.plugin.getServer().getOnlineMode()).thenReturn(true);
+        String password = "operator fixture password";
+        var verifier = new PasswordHasher().hash(password.toCharArray());
+        var file = directory.resolve("preview-operator.properties");
+        java.nio.file.Files.write(file, List.of(operator.getUniqueId().toString(), verifier.saltBase64(), verifier.hashBase64()));
+        if (java.nio.file.Files.getFileStore(file).supportsFileAttributeView("posix"))
+            java.nio.file.Files.setPosixFilePermissions(file, java.nio.file.attribute.PosixFilePermissions.fromString("rw-------"));
+        String previous = System.getProperty("hill175.preview.linkOnly");
+        try {
+            System.setProperty("hill175.preview.linkOnly", "true");
+            fixture.sessions.connect(operator);
+            fixture.sessions.connect(other);
+            fixture.sessions.loginOperator(other, password);
+            fixture.sessions.loginOperator(operator, "wrong password");
+            fixture.worker.runNext(); fixture.main.remove().run();
+            assertTrue(fixture.admitted.isEmpty());
+            fixture.sessions.loginOperator(operator, password);
+            fixture.worker.runNext(); fixture.main.remove().run();
+            var session = fixture.sessions.session(operator).orElseThrow();
+            assertTrue(session.localOperator());
+            assertEquals("game:" + operator.getUniqueId(), session.participantKey());
+            assertEquals(List.of(operator), fixture.admitted);
+            fixture.clock.now = fixture.clock.now.plusSeconds(900);
+            assertTrue(fixture.sessions.session(operator).isEmpty());
+        } finally {
+            fixture.sessions.close();
+            if (previous == null) System.clearProperty("hill175.preview.linkOnly");
+            else System.setProperty("hill175.preview.linkOnly", previous);
+        }
+    }
+
     private static final class Fixture {
         private final JavaPlugin plugin = mock(JavaPlugin.class);
         private final MicrosoftSsoService backend = mock(MicrosoftSsoService.class);

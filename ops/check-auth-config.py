@@ -20,7 +20,7 @@ SUPPORTED = {
     "HILL175_AUTH_PUBLIC_URL", "HILL175_AUTH_PORT", "HILL175_MAX_LINKED_ACCOUNTS",
     "HILL175_ORIGIN_CERT", "HILL175_ORIGIN_KEY", "HILL175_AOP_CA",
     "HILL175_BEDROCK_ENABLED", "HILL175_BEDROCK_PORT",
-    "HILL175_GALLERY_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL",
+    "HILL175_GALLERY_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL", "HILL175_CAMPUS_PACK_PUBLIC_URL",
     "HILL175_NGINX_PROXY_PROTOCOL_PORT", "HILL175_TRUSTED_PROXY_RANGES", "HILL175_REQUIRE_PROXY_CLIENT_CERT",
     "HILL175_ADMIN_UNLOCK_SHA256", "HILL175_PACKET_REPLAY_ENABLED",
     "HILL175_STUDENT_DOWNLOAD_EXPORT", "HILL175_STUDENT_DOWNLOAD_URL", "HILL175_STUDENT_DOWNLOAD_PORT",
@@ -68,6 +68,28 @@ def require_proxy_client_cert(values):
     return requirement == "true"
 
 
+def validate_pack_origin(value: str) -> None:
+    # Full-match an origin: no credentials, paths, escapes, queries, or fragments.
+    match = re.fullmatch(r"(https?)://(\[::1\]|[A-Za-z0-9.-]+)(?::([0-9]{1,5}))?/?", value)
+    if match and (match[3] is None or 1 <= int(match[3]) <= 65535):
+        scheme, host, _ = match.groups()
+        if scheme == "https":
+            if len(host) <= 253 and re.fullmatch(r"(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", host):
+                return
+        elif host in {"localhost", "127.0.0.1", "[::1]"}:
+            return
+        else:
+            try:
+                ip = ipaddress.IPv4Address(host)
+            except ipaddress.AddressValueError:
+                pass
+            else:
+                # At runtime the plugin also checks this against Paper's explicit server-ip.
+                if any(ip in ipaddress.IPv4Network(net) for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+                    return
+    raise ValueError("HILL175_CAMPUS_PACK_PUBLIC_URL must be an HTTPS DNS origin or an HTTP private LAN or loopback origin")
+
+
 def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[str, int]:
     mode = values.get("HILL175_AUTH_MODE", "")
     if mode not in {"development", "microsoft"}:
@@ -86,6 +108,8 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
     if "HILL175_NGINX_PROXY_PROTOCOL_PORT" in values:
         if not 1024 <= int(values["HILL175_NGINX_PROXY_PROTOCOL_PORT"]) <= 65535:
             raise ValueError("HILL175_NGINX_PROXY_PROTOCOL_PORT must be between 1024 and 65535")
+    if "HILL175_CAMPUS_PACK_PUBLIC_URL" in values:
+        validate_pack_origin(values["HILL175_CAMPUS_PACK_PUBLIC_URL"])
     project_hosts = set()
     for key in ("HILL175_GALLERY_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL"):
         if key not in values:

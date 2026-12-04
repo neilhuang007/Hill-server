@@ -194,7 +194,7 @@ class AccessControlTest {
         }
     }
 
-    @Test void hiddenUnlockIsRedactedAbsentFromMetadataAndConsumedAcrossRestart() throws Exception {
+    @Test void bootstrapIsRedactedAndConsumedAcrossRestart() throws Exception {
         Player first = player("FirstAdmin");
         CountDownLatch unlocked = new CountDownLatch(1);
         doAnswer(call -> { if (call.getArgument(0).equals("Administrator role enabled.")) unlocked.countDown(); return null; })
@@ -217,11 +217,33 @@ class AccessControlTest {
             assertEquals(ServerRole.ADMINISTRATOR, store.account(SCHOOL).role());
             assertEquals(ServerRole.PLAYER, store.account(other).role());
         }
-        var metadata = new org.bukkit.configuration.file.YamlConfiguration();
-        try (var input = getClass().getResourceAsStream("/plugin.yml")) {
-            metadata.load(new java.io.InputStreamReader(java.util.Objects.requireNonNull(input)));
+    }
+
+    @Test void namedOperatorManagesLowerRolesButDoesNotPersistSchoolOrAdminElevation() throws Exception {
+        Player operator = player("NamedOperator");
+        String actor = "game:" + operator.getUniqueId();
+        var identity = new VerifiedSession(actor, operator.getName(), NOW.plusSeconds(900),
+                ServerRole.ADMINISTRATOR, VerifiedSession.Origin.LOCAL_OPERATOR);
+        String previous = System.getProperty("hill175.preview.linkOnly");
+        try (var access = access(true)) {
+            System.setProperty("hill175.preview.linkOnly", "false");
+            when(server.getOnlineMode()).thenReturn(true);
+            assertThrows(SecurityException.class, () -> access.authenticated(operator, identity));
+            System.setProperty("hill175.preview.linkOnly", "true");
+            assertThrows(SecurityException.class, () -> access.authenticated(player("Other"), identity));
+            access.authenticated(operator, identity);
+            command(access, operator, "role", SCHOOL, "administrator");
+            verify(operator).sendMessage("You can manage only lower roles. Use the server console to appoint or change administrators.");
+            command(access, operator, "role", SCHOOL, "staff");
+        } finally {
+            if (previous == null) System.clearProperty("hill175.preview.linkOnly");
+            else System.setProperty("hill175.preview.linkOnly", previous);
         }
-        assertFalse(metadata.contains("commands.admin"));
+        try (var store = new AccessStore(directory.resolve("moderation.json"))) {
+            assertEquals(ServerRole.STAFF, store.account(SCHOOL).assigned());
+            assertEquals(ServerRole.PLAYER, store.account(actor).role());
+            assertTrue(store.profile(operator.getUniqueId()).isEmpty());
+        }
     }
 
     @Test void unlockRequiresAuthenticationAndLimitsGuessesPerSchoolAccount() throws Exception {

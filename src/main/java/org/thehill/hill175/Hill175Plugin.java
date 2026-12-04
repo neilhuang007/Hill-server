@@ -164,6 +164,13 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         menus = new MenuModule(competition, worlds);
         actions = new org.thehill.hill175.ui.PlayerActions(this, competition, menus, blueprint, access);
+        var adminCommand = Objects.requireNonNull(getCommand("admin"));
+        adminCommand.setExecutor((sender, command, label, args) -> {
+            if (sender instanceof org.bukkit.entity.Player player && args.length == 0) actions.admin(player);
+            else sender.sendMessage("Use /admin in game without arguments. Server operators can use hillstaff at the console.");
+            return true;
+        });
+        adminCommand.setTabCompleter((sender, command, label, args) -> java.util.List.of());
         var hillMenu = Objects.requireNonNull(getCommand("hillmenu"));
         hillMenu.setExecutor((sender, command, label, args) -> {
             if (sender instanceof Player player) {
@@ -338,9 +345,10 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         CampusMapPack pack = null;
         if (java.nio.file.Files.isRegularFile(assets.resolve("campus-pack.zip"))) {
-            String publicUrl = System.getenv("HILL175_GALLERY_PUBLIC_URL");
+            String publicUrl = System.getenv("HILL175_CAMPUS_PACK_PUBLIC_URL");
+            if (publicUrl == null || publicUrl.isBlank()) publicUrl = System.getenv("HILL175_GALLERY_PUBLIC_URL");
             if (publicUrl == null || publicUrl.isBlank()) publicUrl = getConfig().getString("gallery.public-base-url", "http://localhost:8788");
-            try { pack = new CampusMapPack(assets, publicUrl); }
+            try { pack = new CampusMapPack(assets, publicUrl, getServer().getIp()); }
             catch (IOException | IllegalArgumentException exception) {
                 getLogger().log(java.util.logging.Level.WARNING, "Campus imagery is unavailable. Named selection remains active.", exception);
             }

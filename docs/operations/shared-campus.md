@@ -19,8 +19,9 @@ Every signed in student arrives in the same Creative campus and can edit
 anywhere inside its boundary. Hotbar slot 9 holds the campus map. Holding it
 shows the official school illustration, even without a resource pack. Right
 click it or use `/campus` to open the larger map screen. Java uses a native
-dialog without the inventory panel. Accept the optional resource pack for
-the larger illustration and its building zoom. Hover a printed map number to
+dialog without the inventory panel. Opening the map offers Java players the
+optional illustration pack once per connection, never on join or during sign-in.
+Accept it for the larger illustration and its building zoom. Hover a printed map number to
 see its name, then click that number to teleport directly. The Buildings list
 also teleports directly. Named choices remain available if the pack is declined.
 Bedrock uses native forms with building choices.
@@ -44,6 +45,16 @@ the previous map assets and install `campus-pack.zip`, `campus-map.png`,
 `plugins/Hill175/gallery-assets`. Restart to load the held artwork and new pack
 hash. Keep these generated assets outside Git. The source selection is recorded
 in `server-assets/campus-map-source.json`.
+
+To serve only the pack without a gallery, expose **only** `campus-pack.zip`
+from a static directory and set `HILL175_CAMPUS_PACK_PUBLIC_URL` to that
+listener's origin (no filename). This setting overrides the gallery URL without
+enabling the gallery. Use an HTTPS DNS origin for public clients. On the school
+LAN, `http://10.99.47.102:18789` works when Paper explicitly binds
+`server-ip=10.99.47.102`; a wildcard bind does not qualify for private LAN HTTP.
+Loopback HTTP is only useful for a client on the same machine. Keep
+`resource-pack=` blank, `require-resource-pack=false` and `gallery.enabled=false`
+for the map-only setup. The held map and named destinations do not need the pack.
 
 Verify clickable artwork with
 `uv run --python 3.13 --with pillow --with pymupdf python ops/check-official-map-labels.py --assets <assets-folder>`.

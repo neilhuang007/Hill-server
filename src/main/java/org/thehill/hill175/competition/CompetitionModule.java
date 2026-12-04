@@ -348,6 +348,14 @@ public final class CompetitionModule {
         return nicknameKey(player.getName());
     }
 
+    public boolean canOpenOperatorLogin(Player player) {
+        return schoolSessions != null && accessAllowed.test(player) && schoolSessions.canOpenOperatorLogin(player);
+    }
+
+    public void loginOperator(Player player, String password) {
+        if (canOpenOperatorLogin(player)) schoolSessions.loginOperator(player, password);
+    }
+
     public void verify(Player player, String code) {
         if (schoolSessions == null) {
             message(player, NamedTextColor.YELLOW, "Microsoft verification is not enabled on this development server.");
@@ -1672,13 +1680,14 @@ public final class CompetitionModule {
     }
 
     private void authenticate(Player player, String participantKey, String displayName, String successMessage) {
-        authenticate(player, participantKey, displayName, successMessage, org.thehill.hill175.access.ServerRole.PLAYER);
+        authenticate(player, new VerifiedSession(participantKey, displayName, Instant.MAX), successMessage);
     }
 
-    private void authenticate(Player player, String participantKey, String displayName, String successMessage,
-                              org.thehill.hill175.access.ServerRole role) {
+    private void authenticate(Player player, VerifiedSession identity, String successMessage) {
+        String participantKey = identity.participantKey();
+        String displayName = identity.displayName();
         try {
-            admission.accept(player, new VerifiedSession(participantKey, displayName, Instant.MAX, role));
+            admission.accept(player, identity);
         } catch (SecurityException denied) {
             authenticatedSessions.remove(player.getUniqueId());
             if (schoolSessions != null) schoolSessions.disconnect(player);
@@ -1706,8 +1715,9 @@ public final class CompetitionModule {
     }
 
     private void authenticateSchool(Player player, VerifiedSession session) {
-        authenticate(player, session.participantKey(), session.displayName(),
-                "Hill Microsoft identity verified. Your linked Minecraft accounts share competition entries.", session.role());
+        authenticate(player, session, session.localOperator()
+                ? "Local operator signed in for 15 minutes. Use /hillstaff to manage staff."
+                : "Hill Microsoft identity verified. Your linked Minecraft accounts share competition entries.");
     }
 
     public void resetEntry(Player player, Entry entry) {

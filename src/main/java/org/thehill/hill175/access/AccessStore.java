@@ -99,6 +99,13 @@ final class AccessStore implements AutoCloseable {
         persist(updated, profiles, events);
     }
 
+    synchronized void recordOperatorLogin(String subject, Instant now) throws IOException {
+        validateSubject(subject);
+        var events = new ArrayList<>(audit);
+        events.add(Map.of("at", now.toString(), "actor", subject, "subject", subject, "action", "local-operator-login", "value", "session"));
+        persist(accounts, profiles, events);
+    }
+
     synchronized void claimAdministrator(String subject, String keyHash, Instant now) throws IOException {
         validateSubject(subject);
         if (consumedUnlocks.contains(keyHash)) throw new SecurityException("Unknown command.");
