@@ -56,7 +56,9 @@ Use `--replace` to rotate the credential or change the designated account.
 Removing `plugins/Hill175/preview-operator.properties` prevents further operator
 logins; disconnect any current operator session to revoke it immediately. In full
 Microsoft mode, `/admin` opens staff tools for a signed-in administrator, or the
-existing one-time bootstrap form for a signed-in account.
+existing one-time bootstrap form for a signed-in account. If you are signed out
+and not the enrolled preview operator, `/admin` sends the same private sign-in
+link as `/verify` in Microsoft mode. Requesting the link grants no role.
 
 ## Assigning roles
 

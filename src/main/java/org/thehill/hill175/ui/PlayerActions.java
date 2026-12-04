@@ -214,7 +214,11 @@ public final class PlayerActions implements Listener, AutoCloseable {
         } else if (competition.canOpenOperatorLogin(player)) {
             fields(player, "Operator sign-in", "Enter your local operator password, not your Microsoft password.",
                     List.of(field("Password", "", 128)), values -> competition.loginOperator(player, values.getFirst()));
-        } else player.sendMessage("Sign in with Microsoft first, or ask the server operator to enroll your Java account for the test.");
+        } else if (competition.usesMicrosoftAuthentication()) {
+            competition.verify(player, null);
+        } else {
+            competition.sendAuthenticationInstructions(player);
+        }
     }
 
     private void authentication(Player p) {
