@@ -62,14 +62,50 @@ class BedrockDeploymentTest(unittest.TestCase):
         self.assertEqual(19135, geyser["bedrock"]["port"])
         self.assertEqual("both", geyser["bedrock"]["transport"])
         self.assertEqual(19136, geyser["bedrock"]["webrtc-port"])
-        self.assertEqual("builtin", geyser["bedrock"]["signaling"]["mode"])
         self.assertEqual(12, geyser["config-version"])
-        self.assertTrue(geyser["advanced"]["bedrock"]["validate-bedrock-login"])
         self.assertFalse(geyser["motd"]["passthrough-player-counts"])
         self.assertFalse(geyser["log-player-ip-addresses"])
+        # The map pack is offered like the Java pack; Geyser forces packs by default.
+        self.assertFalse(geyser["gameplay"]["force-resource-packs"])
+        self.assertFalse(geyser["gameplay"]["enable-integrated-pack"])
+        self.assertEqual(["127.0.0.1", "::1"], geyser["advanced"]["bedrock"]["signaling-trusted-proxies"])
+        # Settings equal to Geyser's defaults are left out.
+        self.assertNotIn("address", geyser["bedrock"])
+        self.assertNotIn("signaling", geyser["bedrock"])
+        self.assertNotIn("debug-mode", geyser)
+        self.assertNotIn("validate-bedrock-login", geyser["advanced"]["bedrock"])
+        default_port = bedrock.config_bytes(19132)["plugins/Geyser-Spigot/config.yml"].split(b"\n", 1)[1]
+        self.assertNotIn("port", json.loads(default_port)["bedrock"])
         linking = floodgate.split("player-link:\n", 1)[1].split("metrics:", 1)[0]
         self.assertIn("  enabled: false\n", linking)
         self.assertIn("  enable-global-linking: false\n", linking)
+
+    def test_school_lan_configuration_binds_and_advertises_only_the_lan_address(self):
+        data = bedrock.config_bytes(19132, "10.99.47.102")
+        geyser = json.loads(data["plugins/Geyser-Spigot/config.yml"].split(b"\n", 1)[1])
+        self.assertEqual("10.99.47.102", geyser["bedrock"]["address"])
+        self.assertEqual({"stun-discovery": False, "advertise-addresses": ["10.99.47.102"]}, geyser["bedrock"]["signaling"])
+        self.assertNotIn("advanced", geyser)
+        for address in ("8.8.8.8", "127.0.0.1", "0.0.0.0", "not-an-address"):
+            with self.assertRaises(ValueError):
+                bedrock.config_bytes(19132, address)
+
+    def test_upgrade_from_a_packless_install_offers_the_map_pack_with_a_backup(self):
+        self.installed()
+        pack = self.runtime.parent / (self.runtime.name + "-pack.mcpack")
+        self.addCleanup(lambda: pack.unlink(missing_ok=True))
+        with ZipFile(pack, "w") as archive:
+            archive.writestr("manifest.json", json.dumps({"format_version": 2, "header": {"uuid": "d758ee27-0000-4000-8000-000000000000"}}))
+        previous = (self.runtime / "plugins/Geyser-Spigot/config.yml").read_bytes()
+        backup = bedrock.install(self.runtime, self.manifest, 19132, "10.99.47.102", pack)
+        self.assertEqual(previous, (backup / "plugins/Geyser-Spigot/config.yml").read_bytes())
+        self.assertEqual(pack.read_bytes(), (self.runtime / bedrock.PACK_PATH).read_bytes())
+        bedrock.verify(self.runtime, self.manifest, 19132, "10.99.47.102", pack)
+        self.assertIsNone(bedrock.install(self.runtime, self.manifest, 19132, "10.99.47.102", pack))
+        with ZipFile(pack, "w") as archive:
+            archive.writestr("readme.txt", "not a pack")
+        with self.assertRaisesRegex(ValueError, "resource pack"):
+            bedrock.install(self.runtime, self.manifest, 19132, "10.99.47.102", pack)
 
     def test_prepare_does_not_modify_runtime_plugin_files(self):
         bedrock.prepare(self.runtime, self.manifest, 19132)

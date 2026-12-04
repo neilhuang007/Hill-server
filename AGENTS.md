@@ -11,7 +11,7 @@
 plink.exe -hostkey "SHA256:kZqoupB3yuZeNK7x7T86/B5R9tIxWs3OUobFY9BLvBQ" -i "$env:USERPROFILE/.ssh/hillprk.ppk" hilladmin@10.99.47.102
 ```
 
-5. Check the active Paper unit and its working directory. The last recorded unit was `hill175-ms-link-preview.service`. Preserve the current worlds and configuration. In the server source checkout, run `git pull --ff-only origin main`, check the commit against GitHub, build, and update the existing service. Keep one Paper server on Java TCP port `25565`.
+5. Check the active Paper unit and its working directory. The last recorded unit was `hill175-ms-link-preview.service`. Preserve the current worlds and configuration. In the server source checkout, run `git pull --ff-only origin main`, check the commit against GitHub, build, and update the existing service. Keep one Paper server on Java TCP port `25565`. From Windows, `.\ops\deploy-mctest.ps1` does all of this: it builds the Bedrock map pack, uploads it with the sign-in lobby from `runtime\lobby-red-spawn\hill_auth` (Red Spawn by BreadBuilds; keep it out of Git), then runs `ops/mctest-update.sh` on the VM, which takes the shared update lock, checks the production settings, installs and verifies. `-BedrockOnly` updates only Geyser, Floodgate, ViaVersion, their configs and the Bedrock map pack. Write only settings that differ from a component's defaults.
 
 ## School configuration
 

@@ -1,0 +1,15 @@
+# User unit on the school LAN VM: serves only the Java campus map pack to school clients.
+# ops/mctest-update.sh installs it when missing and keeps %h/hill175-lan-pack/campus-pack.zip
+# identical to the plugin's plugins/Hill175/gallery-assets/campus-pack.zip.
+[Unit]
+Description=Hill 175 campus map pack on the school LAN
+After=network-online.target
+
+[Service]
+WorkingDirectory=%h/hill175-lan-pack
+ExecStart=/usr/bin/python3 -m http.server 18789 --bind 10.99.47.102 --directory %h/hill175-lan-pack
+Restart=on-failure
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

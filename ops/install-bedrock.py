@@ -10,6 +10,7 @@ replaced, or printed. Only this helper's unmodified managed files are upgraded.
 import argparse
 from contextlib import contextmanager
 import hashlib
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -85,33 +86,67 @@ def load_manifest(path=MANIFEST):
 
 
 
-def config_bytes(port):
+GEYSER_DEFAULT_PORT = 19132
+PACK_PATH = "plugins/Geyser-Spigot/packs/hill-campus-ui.mcpack"
+
+
+def config_bytes(port, lan_address=None):
     if type(port) is not int or not 1024 <= port <= 65534:
         raise ValueError("Bedrock base port must be between 1024 and 65534; WebRTC uses the next port")
+    if lan_address is not None:
+        try:
+            parsed = ipaddress.IPv4Address(lan_address)
+        except ValueError as error:
+            raise ValueError("A LAN address must be a private IPv4 address") from error
+        if not parsed.is_private or parsed.is_loopback or parsed.is_unspecified:
+            raise ValueError("A LAN address must be a private IPv4 address")
     # Geyser's YAML loader supports JSON. Floodgate needs its native YAML template.
-    # Pin schema versions to avoid an automatic migration changing managed files.
-    # TCP signaling must be firewalled from public ingress and proxied through
-    # Cloudflare and nginx. RakNet and WebRTC require separate UDP ports.
+    # Only settings that differ from Geyser 2.12.1's built-in defaults are written;
+    # Geyser fills in the rest and rewrites the file only when config-version changes.
+    # RakNet and WebRTC require separate UDP ports.
+    bedrock = {"webrtc-port": port + 1, "transport": "both"}
+    if port != GEYSER_DEFAULT_PORT:
+        bedrock["port"] = port
+    if lan_address is None:
+        # Public installs: TCP signaling is firewalled from public ingress and proxied
+        # through Cloudflare and nginx on this host.
+        trusted_proxies = ["127.0.0.1", "::1"]
+    else:
+        # School LAN: listen and advertise only the LAN address; no STUN, no proxy.
+        bedrock["address"] = lan_address
+        bedrock["signaling"] = {"stun-discovery": False, "advertise-addresses": [lan_address]}
+        trusted_proxies = []
     geyser = {
-        "bedrock": {"address": "0.0.0.0", "port": port, "webrtc-port": port + 1,
-                    "clone-remote-port": False, "transport": "both",
-                    "signaling": {"mode": "builtin"}},
+        "bedrock": bedrock,
         "java": {"auth-type": "floodgate"},
         "motd": {"primary-motd": "Hill School 175", "secondary-motd": "School verification required",
-                 "passthrough-motd": False, "passthrough-player-counts": False,
-                 "integrated-ping-passthrough": False, "max-players": 100},
-        "gameplay": {"server-name": "Hill School 175"},
+                 "passthrough-motd": False, "passthrough-player-counts": False},
+        # The campus map pack is offered, not required, like the Java pack. Geyser's
+        # integrated pack would force packs again, and Hill uses no custom content.
+        "gameplay": {"server-name": "Hill School 175", "force-resource-packs": False,
+                     "enable-integrated-pack": False, "enable-custom-content": False},
         "log-player-ip-addresses": False,
-        "saved-user-logins": [],
-        "advanced": {"bedrock": {"validate-bedrock-login": True, "use-haproxy-protocol": False,
-                                  "use-waterdogpe-forwarding": False,
-                                  "signaling-trusted-proxies": ["127.0.0.1", "::1"]},
-                     "java": {"use-direct-connection": True, "use-haproxy-protocol": False}},
-        "debug-mode": False,
         "config-version": 12,
     }
+    if trusted_proxies:
+        geyser["advanced"] = {"bedrock": {"signaling-trusted-proxies": trusted_proxies}}
     return {"plugins/Geyser-Spigot/config.yml": (CONFIG_HEADER + json.dumps(geyser, indent=2) + "\n").encode(),
             "plugins/floodgate/config.yml": FLOODGATE_CONFIG.read_text(encoding="utf-8").encode()}
+
+
+def pack_bytes(pack):
+    """The Bedrock campus map pack built by ops/package-bedrock-ui.py, checked before it is installed."""
+    data = Path(pack).read_bytes()
+    try:
+        with ZipFile(Path(pack)) as archive:
+            manifest = json.loads(archive.read("manifest.json"))
+    except (BadZipFile, KeyError, ValueError) as error:
+        raise ValueError(f"Not a Bedrock resource pack: {pack}") from error
+    if manifest.get("format_version") != 2 or not manifest.get("header", {}).get("uuid"):
+        raise ValueError(f"Bedrock pack manifest is invalid: {pack}")
+    if len(data) > 32 * 1024 * 1024:
+        raise ValueError("Bedrock pack exceeds 32 MiB")
+    return data
 
 
 def plugin_name(path):
@@ -140,7 +175,8 @@ def preflight(runtime, manifest):
     if state is not None:
         current_files = set(MANAGED_PATHS) - {STATE}
         legacy_files = current_files - {"plugins/ViaVersion.jar"}
-        if state.get("schema") != 1 or set(state.get("files", {})) not in (current_files, legacy_files):
+        recorded = set(state.get("files", {})) - {PACK_PATH}
+        if state.get("schema") != 1 or recorded not in (current_files, legacy_files):
             raise ValueError("Invalid Bedrock management state; restore its backup before deploying")
     for relative, path in paths.items():
         if relative == STATE or not path.exists():
@@ -172,8 +208,10 @@ def validate_artifact(path, artifact):
         raise ValueError(f"Unexpected plugin inside Bedrock artifact: {path.name}")
 
 
-def prepare(runtime, manifest, port):
-    config_bytes(port)
+def prepare(runtime, manifest, port, lan_address=None, pack=None):
+    config_bytes(port, lan_address)
+    if pack is not None:
+        pack_bytes(pack)
     preflight(runtime, manifest)
     for artifact in manifest["artifacts"]:
         path = cache_path(runtime, artifact)
@@ -248,8 +286,11 @@ def atomic_write(path, contents):
         Path(temporary).unlink(missing_ok=True)
 
 
-def desired_files(runtime, manifest, port):
-    files = config_bytes(port)
+def desired_files(runtime, manifest, port, lan_address=None, pack=None):
+    files = config_bytes(port, lan_address)
+    if pack is not None:
+        safe_path(runtime, PACK_PATH)
+        files[PACK_PATH] = pack_bytes(pack)
     for artifact in manifest["artifacts"]:
         path = cache_path(runtime, artifact)
         validate_artifact(path, artifact)
@@ -259,9 +300,9 @@ def desired_files(runtime, manifest, port):
     return files
 
 
-def install(runtime, manifest, port):
+def install(runtime, manifest, port, lan_address=None, pack=None):
     preflight(runtime, manifest)
-    desired = desired_files(runtime, manifest, port)
+    desired = desired_files(runtime, manifest, port, lan_address, pack)
     changed = {name: data for name, data in desired.items()
                if not (runtime / name).exists() or file_digest(runtime / name) != digest(data)}
     if not changed:
@@ -295,9 +336,12 @@ def install(runtime, manifest, port):
         return backup
 
 
-def verify(runtime, manifest, port):
+def verify(runtime, manifest, port, lan_address=None, pack=None):
     preflight(runtime, manifest)
-    for name, contents in config_bytes(port).items():
+    expected = config_bytes(port, lan_address)
+    if pack is not None:
+        expected[PACK_PATH] = pack_bytes(pack)
+    for name, contents in expected.items():
         path = runtime / name
         if not path.is_file() or file_digest(path) != digest(contents):
             raise ValueError(f"Bedrock configuration does not match the environment: {name}")
@@ -313,6 +357,8 @@ def main():
     parser.add_argument("action", choices=("prepare", "install", "verify", "files"))
     parser.add_argument("--runtime", type=Path, default=Path("/opt/hill175"))
     parser.add_argument("--port", type=int, default=19132)
+    parser.add_argument("--lan-address", help="School LAN install: bind and advertise only this private IPv4 address")
+    parser.add_argument("--pack", type=Path, help="Offer this Bedrock campus map pack (build/bedrock-ui/hill-campus-ui.mcpack)")
     args = parser.parse_args()
     try:
         if args.action == "files":
@@ -323,13 +369,13 @@ def main():
             raise ValueError("Runtime must be an existing, non-symlinked directory")
         manifest = load_manifest()
         if args.action == "prepare":
-            prepare(runtime, manifest, args.port)
+            prepare(runtime, manifest, args.port, args.lan_address, args.pack)
             print("Pinned Bedrock artifacts and managed-file preflight passed.")
         elif args.action == "install":
-            backup = install(runtime, manifest, args.port)
+            backup = install(runtime, manifest, args.port, args.lan_address, args.pack)
             print(f"Bedrock files installed; previous files: {backup}" if backup else "Bedrock files already match.")
         else:
-            verify(runtime, manifest, args.port)
+            verify(runtime, manifest, args.port, args.lan_address, args.pack)
             print(f"Bedrock artifacts and configuration verified (UDP {args.port}).")
         return 0
     except (OSError, ValueError, KeyError) as error:
