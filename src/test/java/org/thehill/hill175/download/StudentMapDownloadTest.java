@@ -187,6 +187,30 @@ class StudentMapDownloadTest {
         }
     }
 
+    @Test void bedrockAcceptButtonReturnsACopyableDownloadLink() throws Exception {
+        Path campus = temp.resolve("campus");
+        Files.createDirectories(campus.resolve("region"));
+        levelDat(campus, false);
+        Files.writeString(campus.resolve("region/r.0.0.mca"), "my campus");
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        var forms = mock(org.thehill.hill175.ui.BedrockForms.class);
+        when(forms.isBedrock(player)).thenReturn(true);
+        var accept = ArgumentCaptor.forClass(java.util.function.IntConsumer.class);
+        when(forms.show(eq(player), anyString(), anyString(), eq(java.util.List.of("Accept", "Decline")), accept.capture(), any()))
+                .thenReturn(true);
+        try (var service = new StudentMapDownloadService(temp.resolve("state"),
+                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, source(campus))) {
+            service.bedrockForms(forms);
+            service.start();
+            service.onCommand(player, null, "download", new String[0]);
+            accept.getValue().accept(0);
+            verify(forms).showText(eq(player), eq("Personal campus download"), anyString(), argThat(fields ->
+                    fields.size() == 1 && fields.getFirst().initial().matches("https://downloads\\.example\\.test/student-map/[A-Za-z0-9_-]{43}")),
+                    any(), any());
+        }
+    }
+
     @Test void auditCapacityReservesRoomForAnActiveTransferOutcome() throws Exception {
         Path file = temp.resolve("reserved-audit.tsv");
         MapDownloadAudit audit = new MapDownloadAudit(file, 1024);

@@ -126,11 +126,14 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
 
     /** Main thread admission, before gameplay unlocks. Writes are serialized away from the game thread. */
     public void authenticated(Player player, VerifiedSession identity) {
+        UUID id = player.getUniqueId();
+        if (id.getMostSignificantBits() == 0 && id.getLeastSignificantBits() == 0) {
+            throw new SecurityException("Your Minecraft account could not be identified. Reconnect with your game account.");
+        }
         boolean adminLogin = identity.origin() == VerifiedSession.Origin.ADMIN_PASSWORD;
         String subject = adminLogin ? subject(player) : microsoft ? identity.participantKey() : gameSubject(player.getUniqueId());
         AccessStore.Sanction ban = ban(player.getUniqueId(), subject);
         if (active(ban)) throw new SecurityException("You are banned from this server. Reason: " + ban.reason());
-        UUID id = player.getUniqueId();
         String gameName = player.getName();
         sessions.put(id, new Session(subject, identity.viaPassword() ? ServerRole.PLAYER : identity.role(),
                 identity.expiresAt(), gameName, identity.displayName()));

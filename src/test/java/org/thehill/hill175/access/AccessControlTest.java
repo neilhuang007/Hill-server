@@ -199,6 +199,16 @@ class AccessControlTest {
         }
     }
 
+    @Test void missingTransportIdentityIsDeniedBeforeAWriteIsQueued() throws Exception {
+        Player unsigned = player(".Unsigned");
+        when(unsigned.getUniqueId()).thenReturn(new UUID(0, 0));
+        try (var access = access(false)) {
+            assertThrows(SecurityException.class, () -> access.authenticated(unsigned,
+                    new VerifiedSession("unsigned", unsigned.getName(), NOW.plusSeconds(600))));
+        }
+        verify(server, never()).shutdown();
+    }
+
     @Test void sharedPasswordAdmitsTwoPlayersBeforeLoginAndLeavesNoPermanentRole() throws Exception {
         Player first = player("First"), second = player(".Second");
         var admitted = new java.util.ArrayList<Player>();
