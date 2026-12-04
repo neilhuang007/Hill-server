@@ -204,6 +204,26 @@ if [[ -n "${LOBBY}" ]]; then
 fi
 python3 ops/install-bedrock.py install --runtime "${RUNTIME}" --port "${BEDROCK_PORT}" \
   --lan-address "${LAN_ADDRESS}" ${BEDROCK_PACK:+--pack "${BEDROCK_PACK}"}
+# ViaVersion translates newer Java clients and Geyser down to this server's version. Its packet limiter
+# (800 per second, or 200 sustained) kicked players with "You are sending too many packets", so both of
+# its limits are off (-1). Paper's own packet limiter still stops real floods.
+via_config="${RUNTIME}/plugins/ViaVersion/config.yml"
+if [[ -f "${via_config}" ]]; then
+  python3 - "${via_config}" <<'PY'
+import re, sys
+path = sys.argv[1]
+text = open(path, encoding="utf-8").read()
+block = re.search(r"(?ms)^packet-limiter:\n(.*?)(?=^\S|\Z)", text)
+if not block:
+    sys.exit("ViaVersion config has no packet-limiter section; check it by hand.")
+body = re.sub(r"(?m)^(  (?:max-per-second|sustained-max-per-second):) *-?\d+[ \t]*$", r"\1 -1", block.group(1))
+if body != block.group(1):
+    open(path, "w", encoding="utf-8").write(text[:block.start(1)] + body + text[block.end(1):])
+    print("ViaVersion packet limiter turned off.")
+else:
+    print("ViaVersion packet limiter already off.")
+PY
+fi
 systemctl --user start "${UNIT}"
 
 step "Verify"

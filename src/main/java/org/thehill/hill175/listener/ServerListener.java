@@ -253,7 +253,15 @@ public final class ServerListener implements Listener {
         Player player = event.getPlayer();
         Optional<Location> lockedLocation = competition.lockedSessionLocation(player);
         if (lockedLocation.isPresent()) {
-            event.setTo(lockedLocation.get());
+            Location locked = lockedLocation.get();
+            Location target = event.getTo();
+            if (!competition.isAuthenticated(player) && target != null) {
+                // Players signing in may look around; only their position is held.
+                if (target.getWorld() == locked.getWorld() && target.distanceSquared(locked) <= 0.000001) return;
+                locked.setYaw(target.getYaw());
+                locked.setPitch(target.getPitch());
+            }
+            event.setTo(locked);
             return;
         }
         Location to = event.getTo();

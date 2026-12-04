@@ -313,7 +313,13 @@ public final class CompetitionModule {
                         && !isAuthenticated(player) && schoolSignInStep(player) == SsoPlayerSessions.Step.LOGIN) openHillMenu(player);
             }, 10L);
         } else {
-            schoolSessions.requestLink(player, false);
+            // Wait until the client is past the loading screen, or the link scrolls by unseen.
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
+                if (player.isOnline() && plugin.getServer().getPlayer(player.getUniqueId()) == player
+                        && !isAuthenticated(player) && schoolSignInStep(player) == SsoPlayerSessions.Step.VERIFY_SCHOOL) {
+                    schoolSessions.requestLink(player, false);
+                }
+            }, 40L);
         }
     }
 
@@ -570,6 +576,7 @@ public final class CompetitionModule {
         for (Player online : Bukkit.getOnlinePlayers()) {
             if (!isAuthenticated(online)) {
                 enforceAuthenticationLock(online);
+                if (schoolSessions != null) schoolSessions.remindLink(online);
                 Long previous = lastAuthenticationReminderAtNanosByPlayer.get(online.getUniqueId());
                 if (previous == null || now - previous >= AUTHENTICATION_REMINDER_INTERVAL_NANOS) {
                     showAuthenticationTitle(online);
@@ -601,8 +608,13 @@ public final class CompetitionModule {
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setGravity(false);
+        // Hold only the position: correcting the view on every head turn makes the client answer each
+        // correction, which floods the connection and gets players kicked for sending too many packets.
         Location locked = worlds.authenticationSpawn();
-        if (!samePose(player.getLocation(), locked, 0.001, 0.01f)) {
+        Location current = player.getLocation();
+        if (current.getWorld() != locked.getWorld() || current.distanceSquared(locked) > 0.000001) {
+            locked.setYaw(current.getYaw());
+            locked.setPitch(current.getPitch());
             player.teleport(locked);
         }
     }

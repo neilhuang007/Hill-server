@@ -2,6 +2,7 @@ package org.thehill.hill175.auth;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
@@ -13,6 +14,8 @@ import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
 
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -171,6 +174,45 @@ public final class SsoPlayerSessions implements AutoCloseable {
         admit(player, connection, administrator);
     }
 
+    private void showLink(Player player, Connection connection, String url, String heading) {
+        connection.linkUrl = url;
+        connection.linkExpiresAt = clock.instant().plus(LINK_LIFETIME);
+        sendLink(player, connection, heading);
+    }
+
+    private void sendLink(Player player, Connection connection, String heading) {
+        player.sendMessage(Component.empty());
+        if (connection.gameIdentity.startsWith("bedrock:")) {
+            // Bedrock chat cannot open links, so show the address itself.
+            player.sendMessage(Component.text(heading + " open this link in your browser:", NamedTextColor.GOLD));
+            player.sendMessage(Component.text(connection.linkUrl, NamedTextColor.AQUA));
+        } else {
+            player.sendMessage(Component.text(heading + " ", NamedTextColor.GOLD)
+                    .append(Component.text("[Click here]", NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
+                            .clickEvent(ClickEvent.openUrl(connection.linkUrl))
+                            .hoverEvent(HoverEvent.showText(Component.text("Open the Hill sign-in page in your browser")))));
+        }
+        connection.lastLinkShownAt = clock.instant();
+    }
+
+    /** Called every tick for players who are not signed in; repeats the current link every 20 seconds. */
+    public void remindLink(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (closed || connection == null || connection.linkUrl == null || connection.confirming || session(player).isPresent()) return;
+        Instant now = clock.instant();
+        if (now.isBefore(connection.lastLinkShownAt.plus(LINK_REMINDER_INTERVAL)) || step(player) != Step.VERIFY_SCHOOL) return;
+        if (now.isBefore(connection.linkExpiresAt)) {
+            sendLink(player, connection, "Sign in with your Hill Microsoft account:");
+            return;
+        }
+        connection.lastLinkShownAt = now;
+        boolean bedrock = connection.gameIdentity.startsWith("bedrock:");
+        player.sendMessage(bedrock ? Component.text("Your sign-in link expired. Type /verify for a new one.", NamedTextColor.GOLD)
+                : Component.text("Your sign-in link expired. ", NamedTextColor.GOLD)
+                        .append(Component.text("[Click here for a new link]", NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
+                                .clickEvent(ClickEvent.runCommand("/verify"))));
+    }
+
     public void requestLink(Player player, boolean resetPassword) {
         if (session(player).isPresent()) {
             player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
@@ -183,19 +225,15 @@ public final class SsoPlayerSessions implements AutoCloseable {
         try {
             if (isLinkOnlyPreview()) {
                 String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
-                boolean bedrock = connection.gameIdentity.startsWith("bedrock:");
-                player.sendMessage(Component.text(bedrock ? "Open this Microsoft link in your browser: " : "Link preview: ", NamedTextColor.GOLD)
-                        .append(Component.text(bedrock ? url : "[Open Microsoft sign-in]", NamedTextColor.AQUA)
-                                .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+                showLink(player, connection, url, "Microsoft sign-in preview:");
                 return;
             }
             String url = service.begin(connection.id, connection.gameIdentity, player.getName());
             connection.awaitingCode = true;
             connection.resetPassword |= resetPassword && connection.enrolled;
             connection.proof = null;
-            player.sendMessage(Component.text(connection.resetPassword ? "Verify your Hill account to reset your server password: " : "Sign in with your Hill Microsoft account: ", NamedTextColor.GOLD)
-                    .append(Component.text(connection.gameIdentity.startsWith("bedrock:") ? url : "[Sign in with Microsoft]", NamedTextColor.AQUA)
-                            .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+            showLink(player, connection, url, connection.resetPassword
+                    ? "Verify your Hill account to reset your server password:" : "Sign in with your Hill Microsoft account:");
             player.sendMessage(Component.text("[Enter Browser Code]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu"))
                     .append(Component.text(" or type /verify <code> in Minecraft.", NamedTextColor.WHITE)));
             if (connection.enrolled) player.sendMessage(Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
@@ -425,6 +463,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
         viewerBoards.clear();
     }
 
+    /** Sign-in challenges last five minutes; stop offering a link a minute before it expires. */
+    private static final Duration LINK_LIFETIME = Duration.ofMinutes(4);
+    /** Repeat the link in chat this often, so it never fades or scrolls out of reach while a player signs in. */
+    private static final Duration LINK_REMINDER_INTERVAL = Duration.ofSeconds(20);
+
     private static final class Connection {
         private final UUID id = UUID.randomUUID();
         private final String gameIdentity;
@@ -434,6 +477,9 @@ public final class SsoPlayerSessions implements AutoCloseable {
         private boolean resetPassword;
         private boolean confirming;
         private VerifiedSession proof;
+        private String linkUrl;
+        private Instant linkExpiresAt;
+        private Instant lastLinkShownAt;
 
         private Connection(String gameIdentity, boolean enrolled) {
             this.gameIdentity = gameIdentity;

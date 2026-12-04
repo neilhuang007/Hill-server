@@ -56,8 +56,32 @@ class SsoPlayerSessionsTest {
         verify(player).sendMessage(argThat((Component message) ->
                 message.children().stream().anyMatch(child ->
                         child instanceof TextComponent label
-                                && label.content().equals("[Sign in with Microsoft]")
+                                && label.content().equals("[Click here]")
                                 && ClickEvent.openUrl(url).equals(child.clickEvent()))));
+    }
+
+    @Test
+    void theSignInLinkIsRepeatedInChatEveryTwentySecondsUntilItExpires() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        String url = "https://school.example/auth/start?ticket=test";
+        when(f.backend.begin(any(), anyString(), eq("Builder"))).thenReturn(url);
+        f.sessions.requestLink(player, false);
+        f.sessions.remindLink(player);
+        verify(player, org.mockito.Mockito.times(1)).sendMessage(argThat((Component message) -> opens(message, url)));
+        f.clock.now = f.clock.now.plusSeconds(21);
+        f.sessions.remindLink(player);
+        verify(player, org.mockito.Mockito.times(2)).sendMessage(argThat((Component message) -> opens(message, url)));
+        f.clock.now = f.clock.now.plusSeconds(240);
+        f.sessions.remindLink(player);
+        verify(player, org.mockito.Mockito.times(2)).sendMessage(argThat((Component message) -> opens(message, url)));
+        verify(player).sendMessage(argThat((Component message) -> message.children().stream().anyMatch(child ->
+                ClickEvent.runCommand("/verify").equals(child.clickEvent()))));
+    }
+
+    private static boolean opens(Component message, String url) {
+        return message.children().stream().anyMatch(child -> ClickEvent.openUrl(url).equals(child.clickEvent()));
     }
 
     @Test
