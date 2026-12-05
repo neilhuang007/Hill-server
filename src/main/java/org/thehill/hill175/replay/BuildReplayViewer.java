@@ -67,6 +67,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
     private final Path stateDirectory;
     private final NamespacedKey controlKey;
     private final NamespacedKey restoreKey;
+    private final ReplayWorld space;
     private final Map<UUID, Request> loading = new HashMap<>();
     private final Map<UUID, Visit> visits = new HashMap<>();
     private final Set<UUID> recovering = new HashSet<>();
@@ -83,12 +84,13 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         this.stateDirectory = plugin.getDataFolder().toPath().resolve("build-replay-players");
         this.controlKey = new NamespacedKey(plugin, "build-replay-control");
         this.restoreKey = new NamespacedKey(plugin, "build-replay-restored");
+        this.space = new ReplayWorld(plugin);
     }
 
     public void start() {
         if (closed || ticker != null) return;
         loginFallback = plugin.getServer().getRespawnWorld().getSpawnLocation();
-        ReplayStage.cleanup(plugin);
+        space.start(recorder != null);
         for (Player player : Bukkit.getOnlinePlayers()) detectRecovery(player, false);
         Bukkit.getPluginManager().registerEvents(this, plugin);
         ticker = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 1L, 1L);
@@ -128,7 +130,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
         Request request = new Request(viewer, profile, competition.participantKey(viewer), viewer.getLocation());
         loading.put(id, request);
-        tell(viewer, "Loading the build recording. Stay in this spot while it opens.", NamedTextColor.AQUA);
+        tell(viewer, "Loading the build recording. You will stay in place until it opens; type /replayexit to cancel.", NamedTextColor.AQUA);
         try {
             recorder.pin(profile);
             request.pinned = true;
@@ -155,7 +157,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
             try {
                 if (request.stage == null) {
                     request.tape = tape;
-                    request.stage = new ReplayStage(plugin, request.viewer.getUniqueId(), tape);
+                    request.stage = new ReplayStage(plugin, space, request.viewer.getUniqueId(), tape);
                 }
                 if (!request.stage.prepare(0L)) return;
             } catch (IOException | RuntimeException failure) {
@@ -176,7 +178,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
         try {
             if (closed || !hasAccess(viewer) || Bukkit.getPlayer(id) != viewer
-                    || !sameIdentity(viewer, request.identity) || !sameBlock(request.origin, viewer.getLocation())
+                    || !sameIdentity(viewer, request.identity) || !sameColumn(request.origin, viewer.getLocation())
                     || !canOpenHere(viewer)) return;
             if (error != null) {
                 loadFailed(viewer, error);
@@ -194,7 +196,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
             RecoveryPlayerState state = RecoveryPlayerState.capture(viewer);
             state.values().setProperty(STATE_IDENTITY, request.identity);
             state.values().setProperty(STATE_RESTORE_TOKEN, UUID.randomUUID().toString());
-            ReplayStage stage = prepared != null ? prepared : new ReplayStage(plugin, id, tape);
+            ReplayStage stage = prepared != null ? prepared : new ReplayStage(plugin, space, id, tape);
             prepared = null;
             try {
                 state.save(stateFile(viewer));
@@ -318,7 +320,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
         long time = edge + consumed;
         try {
-            visit.incoming = new ReplayStage(plugin, id, tape);
+            visit.incoming = new ReplayStage(plugin, space, id, tape);
             visit.pendingTape = tape;
             visit.pendingTime = time;
         } catch (RuntimeException failure) {
@@ -383,7 +385,13 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         for (Request request : List.copyOf(loading.values())) {
             if (tick - request.started >= PREPARE_TIMEOUT_TICKS || !hasAccess(request.viewer)
                     || !sameIdentity(request.viewer, request.identity) || !canOpenHere(request.viewer)) cancel(request, true);
-            else if (request.stage != null) loaded(request, request.tape, null);
+            else {
+                if (request.stage != null) loaded(request, request.tape, null);
+                if (loading.get(request.viewer.getUniqueId()) == request && (tick - request.started) % 10 == 0) {
+                    request.viewer.sendActionBar(Component.text((request.stage == null ? "Reading the recording" : "Preparing the replay area")
+                            + "…  " + (tick - request.started) / 20 + "s  •  /replayexit to cancel", NamedTextColor.AQUA));
+                }
+            }
         }
         for (UUID id : List.copyOf(recovering)) {
             Player player = Bukkit.getPlayer(id);
@@ -801,6 +809,10 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
 
     private static boolean isReplayWorld(World world) { return world != null && world.getName().startsWith(ReplayStage.PREFIX); }
 
+    private static boolean sameColumn(Location a, Location b) {
+        return b != null && a.getWorld().equals(b.getWorld()) && a.getBlockX() == b.getBlockX() && a.getBlockZ() == b.getBlockZ();
+    }
+
     private static boolean sameBlock(Location a, Location b) {
         return b != null && a.getWorld().equals(b.getWorld()) && a.getBlockX() == b.getBlockX()
                 && a.getBlockY() == b.getBlockY() && a.getBlockZ() == b.getBlockZ();
@@ -856,8 +868,15 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
     public void command(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
         Visit visit = visits.get(player.getUniqueId());
-        if (visit == null) return;
         String command = event.getMessage().strip();
+        if (visit == null) {
+            Request request = loading.get(player.getUniqueId());
+            if (request != null && command.equalsIgnoreCase("/replayexit")) {
+                event.setCancelled(true);
+                cancel(request, true);
+            }
+            return;
+        }
         boolean exit = command.equalsIgnoreCase("/hub") || command.equalsIgnoreCase("/lobby") || command.equalsIgnoreCase("/replayexit");
         event.setCancelled(true);
         if (exit) leave(player, visit, true, false);
@@ -896,10 +915,14 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         }
     }
 
-    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void moved(PlayerMoveEvent event) {
+    /**
+     * Only the player whose replay is loading waits: they stay on their block column (looking around and falling
+     * still work). Cancelling moves them back without a teleport event, which would cancel the load.
+     */
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void holdWhileLoading(PlayerMoveEvent event) {
         Request request = loading.get(event.getPlayer().getUniqueId());
-        if (request != null && !sameBlock(request.origin, event.getTo())) cancel(request, true);
+        if (request != null && !sameColumn(request.origin, event.getTo())) event.setCancelled(true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
@@ -997,6 +1020,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         recovering.clear();
         restoredInMemory.clear();
         HandlerList.unregisterAll(this);
+        space.close();
     }
 
     private enum Control { SKIP_BACK, REVERSE, PAUSE, FORWARD, SKIP_AHEAD, SLOWER, FASTER, INFO, EXIT }

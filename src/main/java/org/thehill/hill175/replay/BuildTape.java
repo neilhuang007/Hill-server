@@ -28,6 +28,9 @@ public final class BuildTape {
         private final List<Pose> poses;
         private final List<Edit> edits;
         private final Map<Long, Map<BlockPos, List<Edit>>> chunks = new HashMap<>();
+        /** Chunk columns (x) that can hold recorded scenery: edits plus the 3x3 chunks captured around each pose. */
+        private final int minChunkX;
+        private final int maxChunkX;
 
         public Segment(UUID scene, String world, long duration, List<Pose> poses, List<Edit> edits) {
             this.scene = Objects.requireNonNull(scene);
@@ -36,11 +39,21 @@ public final class BuildTape {
             this.poses = List.copyOf(poses);
             this.edits = List.copyOf(edits);
             if (poses.isEmpty() || duration < 0) throw new IllegalArgumentException("Missing replay scene or duration.");
+            int low = Integer.MAX_VALUE, high = Integer.MIN_VALUE;
+            for (Pose pose : this.poses) {
+                int chunk = (int) Math.floor(pose.x()) >> 4;
+                low = Math.min(low, chunk - 1);
+                high = Math.max(high, chunk + 1);
+            }
             for (Edit edit : this.edits) {
                 BlockPos pos = edit.position();
                 chunks.computeIfAbsent(pos.chunk(), ignored -> new HashMap<>())
                         .computeIfAbsent(pos, ignored -> new ArrayList<>()).add(edit);
+                low = Math.min(low, edit.x() >> 4);
+                high = Math.max(high, edit.x() >> 4);
             }
+            minChunkX = low;
+            maxChunkX = high;
         }
 
         public UUID scene() { return scene; }
@@ -48,19 +61,16 @@ public final class BuildTape {
         public long duration() { return duration; }
         public List<Pose> poses() { return poses; }
         public List<Edit> edits() { return edits; }
+        int minChunkX() { return minChunkX; }
+        int maxChunkX() { return maxChunkX; }
         int editCountAt(long time) { return upperBound(edits, time, Edit::time); }
+        /** Read-only after construction, so world generation threads may call this and {@link #stateAt}. */
         Iterable<BlockPos> positions(long chunk) { return chunks.getOrDefault(chunk, Map.of()).keySet(); }
         String stateAt(BlockPos position, long time) { return stateAt(chunks.get(position.chunk()).get(position), time); }
 
         private static String stateAt(List<Edit> history, long time) {
             int count = upperBound(history, time, Edit::time);
             return count == 0 ? history.getFirst().before() : history.get(count - 1).after();
-        }
-
-        Map<BlockPos, String> frame(long time) {
-            Map<BlockPos, String> frame = new HashMap<>();
-            chunks.values().forEach(positions -> positions.forEach((pos, history) -> frame.put(pos, stateAt(history, time))));
-            return frame;
         }
 
         Pose poseAt(long time) {

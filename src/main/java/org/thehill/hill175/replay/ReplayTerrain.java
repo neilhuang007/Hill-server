@@ -3,7 +3,9 @@ package org.thehill.hill175.replay;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
+import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -32,11 +34,14 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
@@ -172,12 +177,9 @@ public final class ReplayTerrain implements AutoCloseable {
         }
     }
 
-    /** Creates only the recorded scenery and first-before states in a disposable replay world. */
-    public static ChunkGenerator generator(JavaPlugin plugin, UUID scene, Map<BuildTape.BlockPos, String> initial) {
-        Map<Long, List<InitialBlock>> byChunk = new HashMap<>();
-        initial.forEach((pos, state) -> byChunk.computeIfAbsent(Chunk.getChunkKey(pos.x() >> 4, pos.z() >> 4),
-                ignored -> new ArrayList<>()).add(new InitialBlock(pos, state)));
-        return new SceneryGenerator(root(plugin).resolve(scene.toString()), scene, byChunk, plugin.getLogger());
+    /** The generator of the shared replay world; scenes are mapped into it with {@link BandGenerator#add}. */
+    static BandGenerator generator(JavaPlugin plugin) {
+        return new BandGenerator(root(plugin), plugin.getLogger());
     }
 
     /** Delete scenery for an expired, inactive segment after its writes have drained. */
@@ -377,59 +379,100 @@ public final class ReplayTerrain implements AutoCloseable {
 
     private record Section(int index, int[] runs) { }
     private record Terrain(int minY, String[] palette, List<Section> sections) { }
-    private record InitialBlock(BuildTape.BlockPos pos, String state) { }
 
-    private static final class SceneryGenerator extends ChunkGenerator {
+    /**
+     * One scene mapped into the shared replay world: source chunk column {@code x} appears at {@code x + offset}.
+     * Bands never overlap and are never reused while the world exists, so every chunk is generated fresh.
+     */
+    static final class Band {
+        private final UUID scene;
         private final Path folder;
         private final TerrainPack pack;
-        private final UUID scene;
-        private final Map<Long, List<InitialBlock>> byChunk;
+        private final BuildTape.Segment segment;
+        private final long time;
+        final int start;
+        final int end;
+        final int offset;
+
+        private Band(Path root, BuildTape.Segment segment, long time, int start, int offset) {
+            this.scene = segment.scene();
+            this.folder = root.resolve(scene.toString());
+            this.pack = new TerrainPack(folder);
+            this.segment = segment;
+            this.time = time;
+            this.start = start;
+            this.end = start + (segment.maxChunkX() - segment.minChunkX()) + 1;
+            this.offset = offset;
+        }
+    }
+
+    /**
+     * Generates each band's recorded scenery and its edited blocks as they were at the band's start time, on the
+     * world generation threads. Every other chunk stays empty. A single plains biome keeps empty chunks cheap.
+     */
+    static final class BandGenerator extends ChunkGenerator {
+        private static final BiomeProvider PLAINS = new BiomeProvider() {
+            @Override public @NotNull Biome getBiome(@NotNull WorldInfo info, int x, int y, int z) { return Biome.PLAINS; }
+            @Override public @NotNull List<Biome> getBiomes(@NotNull WorldInfo info) { return List.of(Biome.PLAINS); }
+        };
+        private final Path root;
         private final Logger logger;
         private final AtomicLong lastWarning = new AtomicLong();
+        private final ConcurrentSkipListMap<Integer, Band> bands = new ConcurrentSkipListMap<>();
+        private final Map<String, Optional<BlockData>> states = new ConcurrentHashMap<>();
 
-        SceneryGenerator(Path folder, UUID scene, Map<Long, List<InitialBlock>> byChunk, Logger logger) {
-            this.folder = folder;
-            this.pack = new TerrainPack(folder);
-            this.scene = scene;
-            this.byChunk = byChunk;
+        private BandGenerator(Path root, Logger logger) {
+            this.root = root;
             this.logger = logger;
         }
 
+        /** Maps the segment's chunk columns to start at world chunk column {@code start}. */
+        Band add(BuildTape.Segment segment, long time, int start) {
+            Band band = new Band(root, segment, time, start, start - segment.minChunkX());
+            if (bands.putIfAbsent(start, band) != null) throw new IllegalStateException("Replay band already in use.");
+            return band;
+        }
+
+        /** Chunks of a removed band that are generated later stay empty. */
+        void remove(Band band) { bands.remove(band.start, band); }
+
+        void clear() { bands.clear(); }
+
+        @Override public BiomeProvider getDefaultBiomeProvider(@NotNull WorldInfo info) { return PLAINS; }
+
         @Override public void generateNoise(@NotNull WorldInfo info, @NotNull Random random, int x, int z, @NotNull ChunkData chunk) {
+            var entry = bands.floorEntry(x);
+            if (entry == null || x >= entry.getValue().end) return;
+            Band band = entry.getValue();
+            int sourceX = x - band.offset;
             Terrain terrain = null;
             try {
-                terrain = read(folder, pack, scene, x, z);
+                terrain = read(band.folder, band.pack, band.scene, sourceX, z);
             } catch (IOException | RuntimeException error) {
-                warn(logger, lastWarning, "Could not read build replay scenery for " + scene + " at " + x + ", " + z, error);
+                warn(logger, lastWarning, "Could not read build replay scenery for " + band.scene + " at " + sourceX + ", " + z, error);
             }
-            List<InitialBlock> initial = byChunk.get(Chunk.getChunkKey(x, z));
-            if (terrain == null && initial == null) return;
-            Map<String, BlockData> states = new HashMap<>();
             if (terrain != null) {
                 BlockData[] palette = new BlockData[terrain.palette().length];
-                for (int i = 1; i < palette.length; i++) palette[i] = resolve(states, terrain.palette()[i]);
+                for (int i = 1; i < palette.length; i++) palette[i] = resolve(terrain.palette()[i], band.scene);
                 for (Section section : terrain.sections()) paint(chunk, terrain.minY() + section.index() * 16, section.runs(), palette);
             }
-            if (initial != null) {
-                for (InitialBlock block : initial) {
-                    BuildTape.BlockPos pos = block.pos();
-                    if (pos.y() < chunk.getMinHeight() || pos.y() >= chunk.getMaxHeight()) continue;
-                    BlockData state = resolve(states, block.state());
-                    if (state != null) chunk.setBlock(pos.x() & 15, pos.y(), pos.z() & 15, state);
-                }
+            for (BuildTape.BlockPos pos : band.segment.positions(BuildTape.chunkKey(sourceX, z))) {
+                if (pos.y() < chunk.getMinHeight() || pos.y() >= chunk.getMaxHeight()) continue;
+                BlockData state = resolve(band.segment.stateAt(pos, band.time), band.scene);
+                if (state != null) chunk.setBlock(pos.x() & 15, pos.y(), pos.z() & 15, state);
             }
         }
 
-        private BlockData resolve(Map<String, BlockData> states, String name) {
-            if (name == null || states.containsKey(name)) return states.get(name);
-            BlockData state = null;
-            try {
-                state = Bukkit.createBlockData(name);
-            } catch (IllegalArgumentException error) {
-                warn(logger, lastWarning, "Unavailable block state in build replay scenery for " + scene, error);
-            }
-            states.put(name, state);
-            return state;
+        private BlockData resolve(String name, UUID scene) {
+            if (name == null) return null;
+            return states.computeIfAbsent(name, key -> {
+                try {
+                    return Optional.of(Bukkit.createBlockData(key));
+                } catch (IllegalArgumentException error) {
+                    warn(logger, lastWarning, "Unavailable block state in build replay scenery for " + scene, error);
+                    return Optional.empty();
+                }
+            }).orElse(null);
         }
 
         private static void paint(ChunkData chunk, int y, int[] runs, BlockData[] palette) {

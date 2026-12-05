@@ -1,13 +1,11 @@
 package org.thehill.hill175.replay;
 
-import io.papermc.paper.math.Position;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
-import org.bukkit.GameRules;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.WorldCreator;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Mannequin;
 import org.bukkit.entity.Player;
@@ -19,30 +17,36 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.LinkOption;
-import java.nio.file.Path;
-import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
-import java.util.logging.Level;
 
+/** One viewer's replay: its scenes live in bands of the shared {@link ReplayWorld}. Server thread only. */
 final class ReplayStage implements Listener, AutoCloseable {
-    static final String PREFIX = "hill_replay_";
-    private static final String MARKER = ".hill175-build-replay";
+    static final String PREFIX = ReplayWorld.PREFIX;
     private static final double VIEW_RADIUS_SQUARED = 28 * 28;
     private static final int ACTOR_WAIT_TICKS = 20;
+    /** Server-thread time all replay stages together may spend placing blocks in one tick. */
+    private static final long TICK_BUDGET_NANOS = 3_000_000L;
+    private static final long LAGGING_BUDGET_NANOS = 1_000_000L;
+    private static final long STAGE_BUDGET_NANOS = 2_000_000L;
+    private static int budgetTick = Integer.MIN_VALUE;
+    private static long budgetLeft;
+
     private final JavaPlugin plugin;
+    private final ReplayWorld space;
     private final UUID viewerId;
     private final BuildTape tape;
     private final LinkedHashSet<BuildTape.BlockPos> pending = new LinkedHashSet<>();
     private final Map<String, BlockData> palette = new HashMap<>();
-    private final Map<World, Path> worlds = new HashMap<>();
     private final BukkitTask render;
     private World world;
+    private ReplayWorld.Scene scene;
+    /** The next scene, mapped ahead of time by {@link #prepare} while the current one keeps playing. */
+    private ReplayWorld.Scene incoming;
     private Mannequin actor;
     private ActorChunk actorChunk;
     private ActorChunk pendingActorChunk;
@@ -54,76 +58,84 @@ final class ReplayStage implements Listener, AutoCloseable {
     private int generatedAt;
     private Location pendingPose;
     private boolean swingAfterRender;
-    /** The next scene's world, created and loaded ahead of time by {@link #prepare}. */
-    private World incoming;
-    private BuildTape.Segment incomingSegment;
-    private int incomingGeneratedAt;
-    private final Set<Long> requested = new java.util.HashSet<>();
-    private World requestedIn;
+    /** World chunks held loaded for the most recent {@link #prepare} target. */
+    private Set<Long> area = Set.of();
+    private ReplayWorld.Scene areaScene;
+    private long areaCenter = Long.MIN_VALUE;
     private boolean areaLoading;
 
-    ReplayStage(JavaPlugin plugin, UUID viewerId, BuildTape tape) {
+    ReplayStage(JavaPlugin plugin, ReplayWorld space, UUID viewerId, BuildTape tape) {
         this.plugin = plugin;
+        this.space = space;
         this.viewerId = viewerId;
         this.tape = tape;
         Bukkit.getPluginManager().registerEvents(this, plugin);
         render = Bukkit.getScheduler().runTaskTimer(plugin, this::renderBlocks, 1L, 1L);
     }
 
-    boolean owns(World candidate) { return worlds.containsKey(candidate); }
+    boolean owns(World candidate) { return !closed && (scene != null || incoming != null) && space.is(candidate); }
     boolean ready() { return pending.isEmpty() && pendingPose == null; }
     /** True while {@link #prepare} is still waiting for replay terrain to load. */
     boolean loadingArea() { return areaLoading; }
 
     /**
-     * Loads, without blocking the server thread, the chunks that {@link #show} needs for {@code time}:
-     * the next scene's world and the 3x3 chunks around the recorded player. Returns true once show(time)
-     * cannot trigger a synchronous chunk load; callers keep the replay paused and retry on later ticks.
+     * Holds the 3x3 chunks around the recorded player at {@code time} with plugin tickets, so the chunk system
+     * loads them in the background and keeps them. Returns true once show(time) cannot trigger a synchronous chunk
+     * load; callers keep the replay paused and retry on later ticks.
      */
     boolean prepare(long time) throws IOException {
         if (closed) throw new IOException("This replay stage is closed.");
         var cursor = tape.at(time);
         var pose = cursor.segment().poseAt(cursor.time());
-        World target = world;
+        ReplayWorld.Scene target = scene;
         if (segment != cursor.segment()) {
-            if (incoming == null || incomingSegment != cursor.segment()) {
+            if (incoming == null || incoming.segment() != cursor.segment()) {
                 discardIncoming();
-                incomingGeneratedAt = cursor.segment().editCountAt(cursor.time());
-                incoming = createScene(cursor, pose);
-                incomingSegment = cursor.segment();
+                incoming = space.open(cursor.segment(), cursor.time());
             }
             target = incoming;
         }
-        areaLoading = !requestArea(target, pose.x(), pose.z());
+        areaLoading = !holdArea(target, pose.x(), pose.z());
         return !areaLoading;
     }
 
-    private boolean requestArea(World target, double x, double z) {
-        if (target != requestedIn) {
-            requested.clear();
-            requestedIn = target;
-        }
-        int centerX = (int) Math.floor(x) >> 4;
+    private boolean holdArea(ReplayWorld.Scene target, double x, double z) {
+        int centerX = target.worldChunkX((int) Math.floor(x) >> 4);
         int centerZ = (int) Math.floor(z) >> 4;
-        boolean loaded = true;
-        for (int dx = -1; dx <= 1; dx++) {
-            for (int dz = -1; dz <= 1; dz++) {
-                int chunkX = centerX + dx;
-                int chunkZ = centerZ + dz;
-                if (target.isChunkLoaded(chunkX, chunkZ)) continue;
-                loaded = false;
-                long key = BuildTape.chunkKey(chunkX, chunkZ);
-                if (requested.add(key)) target.getChunkAtAsync(chunkX, chunkZ, true).whenComplete((chunk, error) -> requested.remove(key));
+        long center = BuildTape.chunkKey(centerX, centerZ);
+        if (target != areaScene || center != areaCenter) {
+            Set<Long> wanted = new HashSet<>(16);
+            for (int dx = -1; dx <= 1; dx++) {
+                for (int dz = -1; dz <= 1; dz++) wanted.add(BuildTape.chunkKey(centerX + dx, centerZ + dz));
             }
+            for (long key : wanted) if (!area.contains(key)) space.retain(chunkX(key), chunkZ(key));
+            for (long key : area) if (!wanted.contains(key)) space.release(chunkX(key), chunkZ(key));
+            area = wanted;
+            areaScene = target;
+            areaCenter = center;
         }
-        return loaded;
+        World loadedWorld = target.world();
+        for (long key : area) if (!loadedWorld.isChunkLoaded(chunkX(key), chunkZ(key))) return false;
+        return true;
     }
 
+    private void releaseArea() {
+        for (long key : area) space.release(chunkX(key), chunkZ(key));
+        area = Set.of();
+        areaScene = null;
+        areaCenter = Long.MIN_VALUE;
+        areaLoading = false;
+    }
+
+    private static int chunkX(long key) { return (int) (key >> 32); }
+    private static int chunkZ(long key) { return (int) key; }
+
     private void discardIncoming() {
-        World unused = incoming;
+        ReplayWorld.Scene unused = incoming;
         incoming = null;
-        incomingSegment = null;
-        if (unused != null) release(unused);
+        if (unused == null) return;
+        if (areaScene == unused) releaseArea();
+        unused.close();
     }
 
     boolean allowsMovement(Location destination) {
@@ -154,7 +166,7 @@ final class ReplayStage implements Listener, AutoCloseable {
             var edit = segment.edits().get(index);
             long chunk = BuildTape.chunkKey(edit.x() >> 4, edit.z() >> 4);
             if (chunk != previousChunk) {
-                loaded = world.isChunkLoaded(edit.x() >> 4, edit.z() >> 4);
+                loaded = world.isChunkLoaded(scene.worldChunkX(edit.x() >> 4), edit.z() >> 4);
                 previousChunk = chunk;
             }
             if (loaded) pending.add(edit.position());
@@ -175,11 +187,11 @@ final class ReplayStage implements Listener, AutoCloseable {
     private void holdActorDestination(Location position) {
         ActorChunk target = new ActorChunk(position);
         if (target.equals(pendingActorChunk)) return;
-        if (pendingActorChunk != null) pendingActorChunk.release(plugin);
+        if (pendingActorChunk != null) pendingActorChunk.release(space);
         pendingActorChunk = null;
         if (!target.equals(actorChunk)) {
             pendingActorChunk = target;
-            target.retain(plugin);
+            target.retain(space);
         }
     }
 
@@ -194,7 +206,7 @@ final class ReplayStage implements Listener, AutoCloseable {
             actor.setBodyYaw(pendingPose.getYaw());
         }
         if (pendingActorChunk != null) {
-            actorChunk.release(plugin);
+            actorChunk.release(space);
             actorChunk = pendingActorChunk;
             pendingActorChunk = null;
         }
@@ -205,74 +217,40 @@ final class ReplayStage implements Listener, AutoCloseable {
     }
 
     private void switchScene(Player viewer, BuildTape.Cursor cursor, BuildTape.Pose pose) throws IOException {
-        World previous = world;
+        ReplayWorld.Scene previous = scene;
         var next = cursor.segment();
-        World created;
-        int frame;
-        if (incoming != null && incomingSegment == next) {
-            created = incoming;
-            frame = incomingGeneratedAt;
+        ReplayWorld.Scene entered;
+        if (incoming != null && incoming.segment() == next) {
+            entered = incoming;
             incoming = null;
-            incomingSegment = null;
         } else {
             discardIncoming();
-            frame = next.editCountAt(cursor.time());
-            created = createScene(cursor, pose);
+            entered = space.open(next, cursor.time());
         }
+        scene = entered;
+        world = entered.world();
         segment = next;
-        world = created;
         localTime = cursor.time();
         applied = segment.editCountAt(localTime);
-        generatedAt = frame;
+        generatedAt = entered.generatedAt();
         pending.clear();
-        // Chunks prepared ahead of time were generated at the creation frame; re-render them if time moved since.
-        if (applied != generatedAt) for (var chunk : world.getLoadedChunks()) queueChunk(chunk.getX(), chunk.getZ());
+        // Chunks prepared ahead of time were generated at the opening frame; re-render them if time moved since.
+        if (applied != generatedAt) {
+            for (Chunk chunk : world.getLoadedChunks()) {
+                if (entered.containsChunk(chunk.getX())) queueChunk(entered.sourceChunkX(chunk.getX()), chunk.getZ());
+            }
+        }
         Location position = location(pose);
         Location view = vantage(position);
         withdrawActor();
-        if (!viewer.teleport(view) || closed || !created.equals(viewer.getWorld())) throw new IOException("Could not enter the private replay.");
+        if (!viewer.teleport(view) || closed || !world.equals(viewer.getWorld())) throw new IOException("Could not enter the private replay.");
         spawnActor(viewer, position);
         viewer.sendMessage(Component.text(tape.name() + " • " + segment.world(), NamedTextColor.AQUA));
-        if (previous != null) release(previous);
-    }
-
-    /** Creates a private, unpopulated world for one recorded scene. Does not load any chunks. */
-    private World createScene(BuildTape.Cursor cursor, BuildTape.Pose pose) throws IOException {
-        String name = PREFIX + UUID.randomUUID().toString().replace("-", "");
-        Path dimensions = root(plugin);
-        if (Files.getFileStore(dimensions).getUsableSpace() < ReplayStorage.minimumFreeBytes(plugin) + (8L << 20)) {
-            throw new ReplayStorage.Full("There is not enough free disk space to open a replay world safely. Please ask an operator to free space.");
-        }
-        Path folder = dimensions.resolve(name);
-        Files.createDirectory(folder);
-        Files.writeString(folder.resolve(MARKER), name);
-        var next = cursor.segment();
-        World created = WorldCreator.name(name).generateStructures(false)
-                .generator(ReplayTerrain.generator(plugin, next.scene(), next.frame(cursor.time())))
-                .forcedSpawnPosition(Position.block((int) Math.floor(pose.x()), (int) Math.floor(pose.y()), (int) Math.floor(pose.z())), 0, 0)
-                .createWorld();
-        if (created == null) throw new IOException("Could not create a private replay world.");
-        worlds.put(created, folder);
-        if (!created.getWorldFolder().toPath().toAbsolutePath().normalize().equals(folder)) throw new IOException("Unexpected replay world folder.");
-        created.setAutoSave(false);
-        created.setPVP(false);
-        created.setDifficulty(org.bukkit.Difficulty.PEACEFUL);
-        created.setViewDistance(4);
-        created.setSimulationDistance(2);
-        created.setTime(6000);
-        created.setStorm(false);
-        created.setGameRule(GameRules.SPAWN_MOBS, false);
-        created.setGameRule(GameRules.SPAWNER_BLOCKS_WORK, false);
-        created.setGameRule(GameRules.ADVANCE_TIME, false);
-        created.setGameRule(GameRules.ADVANCE_WEATHER, false);
-        created.setGameRule(GameRules.TNT_EXPLODES, false);
-        created.setGameRule(GameRules.RANDOM_TICK_SPEED, 0);
-        created.setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
-        return created;
+        if (previous != null) previous.close();
     }
 
     private Location location(BuildTape.Pose pose) {
-        return new Location(world, pose.x(), pose.y(), pose.z(), pose.yaw(), pose.pitch());
+        return new Location(world, pose.x() + scene.offsetBlocks(), pose.y(), pose.z(), pose.yaw(), pose.pitch());
     }
 
     private Location vantage(Location position) {
@@ -297,7 +275,7 @@ final class ReplayStage implements Listener, AutoCloseable {
     private void spawnActor(Player viewer, Location position) throws IOException {
         if (actor != null) throw new IllegalStateException("The previous replay figure has not been removed.");
         actorChunk = new ActorChunk(position);
-        actorChunk.retain(plugin);
+        actorChunk.retain(space);
         actor = world.spawn(position, Mannequin.class, mannequin -> {
             mannequin.customName(Component.text(tape.name(), NamedTextColor.GOLD));
             mannequin.setCustomNameVisible(true);
@@ -336,67 +314,50 @@ final class ReplayStage implements Listener, AutoCloseable {
             }
         } finally {
             try {
-                if (destinationChunk != null) destinationChunk.release(plugin);
+                if (destinationChunk != null) destinationChunk.release(space);
             } finally {
-                if (previousChunk != null) previousChunk.release(plugin);
+                if (previousChunk != null) previousChunk.release(space);
             }
         }
     }
 
     @EventHandler public void chunkLoaded(ChunkLoadEvent event) {
-        if (world != null && world.equals(event.getWorld()) && (!event.isNewChunk() || applied != generatedAt)) {
-            queueChunk(event.getChunk().getX(), event.getChunk().getZ());
+        ReplayWorld.Scene current = scene;
+        if (current == null || !world.equals(event.getWorld())) return;
+        int chunkX = event.getChunk().getX();
+        if (current.containsChunk(chunkX) && (!event.isNewChunk() || applied != generatedAt)) {
+            queueChunk(current.sourceChunkX(chunkX), event.getChunk().getZ());
         }
     }
 
-    private void queueChunk(int chunkX, int chunkZ) {
-        segment.positions(BuildTape.chunkKey(chunkX, chunkZ)).forEach(pending::add);
+    private void queueChunk(int sourceChunkX, int chunkZ) {
+        segment.positions(BuildTape.chunkKey(sourceChunkX, chunkZ)).forEach(pending::add);
     }
 
+    /** Places pending blocks within a per-tick time budget shared by every viewer, smaller while the server lags. */
     private void renderBlocks() {
-        for (int budget = 512; budget > 0 && !pending.isEmpty(); budget--) {
+        if (pending.isEmpty() || scene == null) return;
+        int tick = Bukkit.getCurrentTick();
+        if (tick != budgetTick) {
+            budgetTick = tick;
+            budgetLeft = Bukkit.getAverageTickTime() > 40 ? LAGGING_BUDGET_NANOS : TICK_BUDGET_NANOS;
+        }
+        if (budgetLeft <= 0) return;
+        long started = System.nanoTime();
+        long deadline = started + Math.min(budgetLeft, STAGE_BUDGET_NANOS);
+        int offset = scene.offsetBlocks();
+        int minY = world.getMinHeight();
+        int maxY = world.getMaxHeight();
+        for (int count = 1; !pending.isEmpty(); count++) {
+            if ((count & 15) == 0 && System.nanoTime() >= deadline) break;
             var pos = pending.removeFirst();
-            if (!world.isChunkLoaded(pos.x() >> 4, pos.z() >> 4) || pos.y() < world.getMinHeight() || pos.y() >= world.getMaxHeight()) continue;
+            int x = pos.x() + offset;
+            if (pos.y() < minY || pos.y() >= maxY || !world.isChunkLoaded(x >> 4, pos.z() >> 4)) continue;
             var state = palette.computeIfAbsent(segment.stateAt(pos, localTime), Bukkit::createBlockData);
-            var block = world.getBlockAt(pos.x(), pos.y(), pos.z());
+            var block = world.getBlockAt(x, pos.y(), pos.z());
             if (!block.getBlockData().equals(state)) block.setBlockData(state, false);
         }
-    }
-
-    private static Path root(JavaPlugin plugin) {
-        return plugin.getServer().getWorldContainer().toPath().toAbsolutePath().normalize()
-                .resolve(Bukkit.getWorlds().getFirst().getName()).resolve("dimensions/minecraft");
-    }
-
-    static void cleanup(JavaPlugin plugin) {
-        Path root = root(plugin);
-        try {
-            Files.createDirectories(root);
-            try (var folders = Files.newDirectoryStream(root, PREFIX + "*")) {
-                for (Path folder : folders) if (Bukkit.getWorld(folder.getFileName().toString()) == null) deleteOwned(folder);
-            }
-        } catch (IOException error) { plugin.getLogger().log(Level.WARNING, "Could not clean abandoned build replay worlds.", error); }
-    }
-
-    private static void deleteOwned(Path folder) throws IOException {
-        String name = folder.getFileName().toString();
-        Path marker = folder.resolve(MARKER);
-        if (!name.matches(PREFIX + "[a-f0-9]{32}") || !Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS)
-                || !Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || !name.equals(Files.readString(marker))) return;
-        try (var files = Files.walk(folder)) {
-            for (Path file : files.sorted(Comparator.reverseOrder()).toList()) Files.delete(file);
-        }
-    }
-
-    private void release(World disposable) {
-        Path folder = worlds.get(disposable);
-        if (folder == null || Bukkit.isTickingWorlds() || !disposable.getPlayers().isEmpty() || !Bukkit.unloadWorld(disposable, false)) return;
-        worlds.remove(disposable);
-        Runnable remove = () -> {
-            try { deleteOwned(folder); }
-            catch (IOException error) { plugin.getLogger().log(Level.WARNING, "Could not remove temporary replay world " + folder, error); }
-        };
-        if (plugin.isEnabled()) Bukkit.getScheduler().runTaskAsynchronously(plugin, remove); else remove.run();
+        budgetLeft -= System.nanoTime() - started;
     }
 
     @Override public void close() {
@@ -407,16 +368,17 @@ final class ReplayStage implements Listener, AutoCloseable {
         try {
             withdrawActor();
         } finally {
-            Set.copyOf(worlds.keySet()).forEach(this::release);
-            if (!worlds.isEmpty() && plugin.isEnabled()) {
-                Bukkit.getScheduler().runTask(plugin, () -> Set.copyOf(worlds.keySet()).forEach(this::release));
-            }
+            releaseArea();
+            discardIncoming();
+            ReplayWorld.Scene current = scene;
+            scene = null;
+            if (current != null) current.close();
         }
     }
 
-    private record ActorChunk(World world, int x, int z) {
-        ActorChunk(Location position) { this(position.getWorld(), position.getBlockX() >> 4, position.getBlockZ() >> 4); }
-        void retain(JavaPlugin plugin) { world.addPluginChunkTicket(x, z, plugin); }
-        void release(JavaPlugin plugin) { world.removePluginChunkTicket(x, z, plugin); }
+    private record ActorChunk(int x, int z) {
+        ActorChunk(Location position) { this(position.getBlockX() >> 4, position.getBlockZ() >> 4); }
+        void retain(ReplayWorld space) { space.retain(x, z); }
+        void release(ReplayWorld space) { space.release(x, z); }
     }
 }
