@@ -14,7 +14,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
 import java.net.URI;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
@@ -55,6 +54,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     private final Predicate<Player> authenticated;
     private final MapDownloadTickets tickets;
     private final MapDownloadAudit audit;
+    private final StoneLedger stoneLedger;
     private final ThreadPoolExecutor httpWorkers = new ThreadPoolExecutor(4, 4, 0, TimeUnit.SECONDS,
             new ArrayBlockingQueue<>(32), task -> daemon(task, "hill175-map-http"), new ThreadPoolExecutor.AbortPolicy());
     private final ThreadPoolExecutor builders = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS,
@@ -103,6 +103,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         this.port = port;
         this.authenticated = java.util.Objects.requireNonNull(authenticated);
         this.tickets = new MapDownloadTickets(this.stateDir.resolve("fingerprints.tsv"));
+        this.stoneLedger = new StoneLedger(this.stateDir);
         this.audit = new MapDownloadAudit(this.stateDir.resolve("transfers.tsv"));
     }
 
@@ -115,6 +116,9 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             for (Path file : previous) {
                 if (!Files.isSymbolicLink(file) && Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) Files.delete(file);
             }
+        }
+        try (DirectoryStream<Path> previous = Files.newDirectoryStream(stateDir, "marked-region-*.tmp")) {
+            for (Path file : previous) if (Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS)) Files.delete(file);
         }
         try (DirectoryStream<Path> previous = Files.newDirectoryStream(stateDir, "personal-snapshot-*")) {
             for (Path directory : previous) deleteSnapshot(directory);
@@ -244,7 +248,13 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             copy.finish();
             file = Files.createTempFile(stateDir, "prepared-map-", ".zip");
             privatePermissions(file, false);
-            String mapDigest = new PreparedWorldArchive(source).build(file, ticket.fingerprint());
+            int copyNumber = stoneLedger.reserve(ticket.player(), ticket.fingerprint());
+            var coverage = new java.util.BitSet();
+            String mapDigest = new PreparedWorldArchive(source).build(file, ticket.fingerprint(), copyNumber, coverage);
+            if (coverage.stream().map(site -> site % 3).distinct().count() != 3) {
+                throw new IOException("Too little original campus stone remains for an identifiable download");
+            }
+            stoneLedger.coverage(ticket.fingerprint(), copyNumber, coverage);
             audit.append(Instant.now(), "READY", ticket.player(), ticket.fingerprint(), mapDigest, 0);
             return new Artifact(file, mapDigest);
         } catch (IOException | RuntimeException failure) {
@@ -266,25 +276,38 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             exchange.getResponseHeaders().set("Pragma", "no-cache");
             exchange.getResponseHeaders().set("Referrer-Policy", "no-referrer");
             exchange.getResponseHeaders().set("X-Content-Type-Options", "nosniff");
-            exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'none'; base-uri 'none'; form-action 'none'");
+            exchange.getResponseHeaders().set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
             exchange.getResponseHeaders().set("X-Robots-Tag", "noindex, nofollow, noarchive");
             if (!"GET".equals(exchange.getRequestMethod())) { respond(exchange, 405, "Method not allowed."); return; }
             String path = exchange.getRequestURI().getRawPath();
+            if (path != null && path.startsWith(ROUTE + "assets/") && exchange.getRequestURI().getRawQuery() == null
+                    && DownloadPage.asset(exchange, path)) return;
             if (exchange.getRequestURI().getRawQuery() != null || path == null
                     || !path.matches("/student-map/[A-Za-z0-9_-]{43}(/archive)?")) {
                 respond(exchange, 404, "Not found."); return;
             }
             String token = path.substring(ROUTE.length()).replace("/archive", "");
             MapDownloadTickets.Ticket ticket = tickets.lookup(token, Instant.now());
-            if (ticket == null) { respond(exchange, 404, "Link unavailable or expired."); return; }
+            if (ticket == null) {
+                respond(exchange, 404, "Link unavailable or expired.");
+                return;
+            }
             CompletableFuture<Artifact> future;
             synchronized (this) { future = builds.get(token); }
-            if (future == null || future.isCompletedExceptionally()) { respond(exchange, 503, "Map copy unavailable. Request another link in-game."); return; }
-            if (!future.isDone()) { exchange.getResponseHeaders().set("Retry-After", "5"); respond(exchange, 503, "Map copy is being prepared. Refresh in a moment."); return; }
+            if (future == null || future.isCompletedExceptionally()) {
+                respond(exchange, 503, "Map copy unavailable.");
+                return;
+            }
+            if (!future.isDone()) {
+                exchange.getResponseHeaders().set("Retry-After", "5");
+                DownloadPage.show(exchange, 503, "Preparing your campus", "Your personal world is being saved. Check again in a moment.",
+                        "Check again", ROUTE + token);
+                return;
+            }
             if (!path.endsWith("/archive")) {
-                exchange.getResponseHeaders().set("Content-Type", "text/html; charset=utf-8");
-                respond(exchange, 200, "<!doctype html><html lang=\"en\"><meta name=\"referrer\" content=\"no-referrer\"><title>Hill map copy</title><p>Your private map copy expires in 15 minutes.</p><a href=\""
-                        + token + "/archive\">Download your map (ZIP)</a><p>Keep this link private.</p></html>");
+                long minutes = Math.max(1, (java.time.Duration.between(Instant.now(), ticket.expires()).toSeconds() + 59) / 60);
+                DownloadPage.show(exchange, 200, "Your campus is ready", "Keep this link private. It expires in about "
+                        + minutes + (minutes == 1 ? " minute." : " minutes."), "Download your map (ZIP)", token + "/archive");
                 return;
             }
             Artifact artifact = future.getNow(null);
@@ -348,11 +371,8 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     }
 
     private static void respond(HttpExchange exchange, int status, String text) throws IOException {
-        byte[] data = text.getBytes(StandardCharsets.UTF_8);
-        exchange.getResponseHeaders().set("Content-Type", exchange.getResponseHeaders().getFirst("Content-Type") == null
-                ? "text/plain; charset=utf-8" : exchange.getResponseHeaders().getFirst("Content-Type"));
-        exchange.sendResponseHeaders(status, data.length);
-        exchange.getResponseBody().write(data);
+        String title = text.endsWith(".") ? text.substring(0, text.length() - 1) : text;
+        DownloadPage.show(exchange, status, title, "Return to Minecraft and use <strong>/download</strong> for a private link.", null, null);
     }
 
     private synchronized void cleanup() {

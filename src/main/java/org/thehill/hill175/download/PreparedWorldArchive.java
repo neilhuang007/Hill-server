@@ -39,6 +39,10 @@ final class PreparedWorldArchive {
     }
 
     String build(Path destination, String fingerprint) throws IOException {
+        return build(destination, fingerprint, -1, new java.util.BitSet());
+    }
+
+    String build(Path destination, String fingerprint, int copyNumber, java.util.BitSet coverage) throws IOException {
         if (!AnvilCopyFingerprint.isFingerprint(fingerprint)) throw new IllegalArgumentException("Invalid fingerprint.");
         if (Files.isSymbolicLink(source) || !Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)
                 || !Files.isRegularFile(source.resolve("level.dat"), LinkOption.NOFOLLOW_LINKS)) {
@@ -95,30 +99,50 @@ final class PreparedWorldArchive {
             for (Path file : files) {
                 Path relative = root.relativize(file);
                 String name = "world/" + relative.toString().replace('\\', '/');
-                try (FileChannel channel = FileChannel.open(file, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
-                    long fileSize = channel.size();
-                    if (fileSize > MAX_FILE || written + fileSize > MAX_TOTAL)
-                        throw new IOException("Export changed or exceeds size limit.");
-                    AnvilCopyFingerprint marks = AnvilCopyFingerprint.isCandidate(relative)
-                            ? AnvilCopyFingerprint.prepare(channel, fileSize, fingerprint) : null;
-                    zip.putNextEntry(new ZipEntry(name));
-                    byte[] pathBytes = name.getBytes(StandardCharsets.UTF_8);
-                    digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
-                    digest.update(pathBytes);
-                    digest.update(ByteBuffer.allocate(8).putLong(fileSize).array());
-                    InputStream in = Channels.newInputStream(channel);
-                    int count;
-                    long current = 0;
-                    while ((count = in.read(buffer)) != -1) {
-                        if (current + count > fileSize) throw new IOException("Export changed size during read.");
-                        digest.update(buffer, 0, count);
-                        if (marks != null) marks.apply(current, buffer, count);
-                        zip.write(buffer, 0, count);
-                        current += count;
+                Path scratch = null;
+                try {
+                    String regionName = relative.getFileName().toString();
+                    var sites = StoneSites.REGIONS.get(regionName);
+                    Path parent = relative.getParent();
+                    if (copyNumber >= 0 && sites != null && (Path.of("region").equals(parent)
+                            || Path.of("dimensions", "minecraft", "overworld", "region").equals(parent))) {
+                        scratch = Files.createTempFile(destination.toAbsolutePath().getParent(), "marked-region-", ".tmp");
+                        StoneRegion.mark(file, scratch, sites, copyNumber, coverage);
                     }
-                    if (current != fileSize) throw new IOException("Export changed size during read.");
-                    written += current;
-                    zip.closeEntry();
+                    try (FileChannel channel = FileChannel.open(scratch == null ? file : scratch,
+                            StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+                        long fileSize = channel.size();
+                        if (fileSize > MAX_FILE || written + fileSize > MAX_TOTAL)
+                            throw new IOException("Export changed or exceeds size limit.");
+                        AnvilCopyFingerprint marks = AnvilCopyFingerprint.isCandidate(relative)
+                                ? AnvilCopyFingerprint.prepare(channel, fileSize, fingerprint) : null;
+                        zip.putNextEntry(new ZipEntry(name));
+                        byte[] pathBytes = name.getBytes(StandardCharsets.UTF_8);
+                        digest.update(ByteBuffer.allocate(4).putInt(pathBytes.length).array());
+                        digest.update(pathBytes);
+                        digest.update(ByteBuffer.allocate(8).putLong(scratch == null ? fileSize : Files.size(file)).array());
+                        if (scratch != null) {
+                            try (InputStream original = Files.newInputStream(file, LinkOption.NOFOLLOW_LINKS)) {
+                                int n;
+                                while ((n = original.read(buffer)) != -1) digest.update(buffer, 0, n);
+                            }
+                        }
+                        InputStream in = Channels.newInputStream(channel);
+                        int count;
+                        long current = 0;
+                        while ((count = in.read(buffer)) != -1) {
+                            if (current + count > fileSize) throw new IOException("Export changed size during read.");
+                            if (scratch == null) digest.update(buffer, 0, count);
+                            if (marks != null) marks.apply(current, buffer, count);
+                            zip.write(buffer, 0, count);
+                            current += count;
+                        }
+                        if (current != fileSize) throw new IOException("Export changed size during read.");
+                        written += current;
+                        zip.closeEntry();
+                    }
+                } finally {
+                    if (scratch != null) Files.deleteIfExists(scratch);
                 }
             }
             mapDigest = HexFormat.of().formatHex(digest.digest());

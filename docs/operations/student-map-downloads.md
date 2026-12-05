@@ -25,7 +25,7 @@ On Linux, the game thread verifies the owner's loaded personal world, flushes Pa
 
 ## Copy identification
 
-The ZIP comment and `world/.hill175-copy.txt` hold an opaque random copy ID and a SHA-256 digest over the snapshot file names, sizes and **pre-marker** bytes. The same ID is repeated in eligible unused chunk-sector padding across standard Anvil region files **in the exported bytes only**. No block, texture, chunk payload, or live save is changed. Ordinary extraction preserves these marks even if the standalone marker file is lost. A rewrite, conversion or deliberate removal can erase them, and marks can be transplanted. Grass blocks have no writable rotation, and identical rendered pixels cannot reveal which file produced a screenshot.
+The ZIP comment and `world/.hill175-copy.txt` hold an opaque random copy ID and a SHA-256 digest over the snapshot file names, sizes and **pre-marker** bytes. The same ID is repeated in eligible unused chunk-sector padding across standard Anvil region files **in the exported bytes only**. Ordinary extraction preserves the padding marks even if the standalone marker file is lost. A rewrite or conversion can erase them. Visual identification uses a separate pattern of stone blocks in the exported terrain. The live personal world and the campus template retain their original blocks.
 
 Staff can inspect an extracted region without opening Minecraft:
 
@@ -34,5 +34,25 @@ java -cp Hill-server-1.0-SNAPSHOT.jar org.thehill.hill175.download.AnvilCopyFing
 ```
 
 The reader reports each supported ID found and how many slots contain it. In protected plugin data, `student-downloads/fingerprints.tsv` maps an issued fingerprint to a timestamp and game UUID. `transfers.tsv` records dated terms acceptance, issuance, preparation (snapshot digest), transfer starts and outcomes, failures and expiry. Tokens and browser identities are never logged here. `COMPLETED` means the server flushed the response, not that a particular person saved or distributed it. Correlate IDs with transfer history and independent evidence; do not attribute an incident to a person from a screenshot or a marker alone.
+
+### Matching a screenshot
+
+Every newly issued ticket gets a persistent copy number, including repeat requests by the same player. Refreshing a link serves its original archive. Each eligible site has 24 surveyed positions on one exposed stone surface. Six groups have four possible positions each. One block per group takes a related stone appearance, such as cracked stone bricks or polished andesite paving. Slabs keep their shape. The final group checks the other five. Original geometry, nonstone blocks and stone that the player has replaced or covered are preserved. The export skips a site if any of its 24 positions or their sight lines no longer qualify.
+
+The V79 survey covers 3,320 candidate surfaces. A complete reference export retained 3,272 sites across 3,075 chunks. Of the 50 campus destinations with coordinates, 41 are within 32 horizontal blocks of a marked surface and 48 are within 96. An unobstructed view of a whole site distinguishes the first 1,024 issued copies. Later copies have unique combinations across the three site classes. For an ambiguous reading, add another site from the same image or another image known to show the same copy. Grass fields and open water have gaps. A player can also conceal or alter a mark.
+
+For example, use the following commands from the checkout, setting the jar and protected state directory to the local installation. The first command lists the closest sites to the Class of 1971 Garden. The second prints a face diagram and the world coordinates of each position. On the diagram, read the altered block in each group from A through F. The third command shows the syntax for an example observation.
+
+```sh
+java -cp "$JAR" org.thehill.hill175.download.StonePhoto near 6 164
+java -cp "$JAR" org.thehill.hill175.download.StonePhoto layout 910
+java -cp "$JAR" org.thehill.hill175.download.StonePhoto match "$STATE" 910=313100
+```
+
+Use `?` for an unreadable group. Quote readings that contain this character in a shell. Supply further readings as additional `SITE=DIGITS` arguments. The tool requires at least one complete reading and one compatible issued copy. A site must be recorded as present in that copy. Check the reported fingerprint against the transfer record. It identifies an issued archive. Establishing who took or shared the picture requires separate evidence.
+
+If perspective makes a face difficult to read, `ops/stone-photo-overlay.py` labels its 24 positions on a separate image. Provide four identifiable block corners on the same plane, with each corner's two world coordinates and its pixel coordinates. Use X and Z on floors, X and Y on north or south walls, and Z and Y on east or west walls. Run with `--help` for the arguments. It requires Pillow and NumPy.
+
+Keep `stone-issues-v1.tsv` and `stone-copies-v1.tsv` private and back them up together. The first maps permanent assignment numbers to game accounts and copy IDs. The second records the exact sites present in each finished archive. Preserve the issue registry across restarts and archival so numbers cannot be reused. Keep the version 1 site catalogue with historical records. A new survey requires a new catalogue version because its row numbers identify sites.
 
 Limit access to staff handling downloads; set an approved retention and deletion policy with Hill. Audit files fail closed at 64 MiB each; archive and rotate securely before filling them. Before release, use a pilot owner and a guest to check the exported build, verify the ZIP opens in the intended client, and confirm proxy/CDN policy and expiry through the production hostname. Portal-only issuance without a game session needs an authenticated Veracross-to-owner integration; never substitute a shared bearer, password, or a claimed player name.

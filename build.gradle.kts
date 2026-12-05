@@ -12,6 +12,8 @@ repositories {
 }
 
 dependencies {
+    implementation("net.kyori:adventure-nbt:5.2.0")
+    implementation("at.yawk.lz4:lz4-java:1.11.2")
     implementation("com.nimbusds:oauth2-oidc-sdk:11.38.2")
     implementation("io.nayuki:qrcodegen:1.8.0")
     compileOnly("io.papermc.paper:paper-api:26.2.build.119-stable")

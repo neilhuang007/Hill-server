@@ -138,6 +138,7 @@ class StudentMapDownloadTest {
             chunk.putInt(0, (2 << 8) | 1);
             chunk.position(8192);
             chunk.putInt(1 + edit.length).put((byte) 3).put(edit);
+            region = StoneDownloadTest.withStoneSites(region);
             Path savedRegion = source.resolve("region/r.0.0.mca");
             Files.write(savedRegion, region);
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
@@ -158,6 +159,16 @@ class StudentMapDownloadTest {
             }
             assertNotNull(response);
             assertEquals(200, response.statusCode());
+            var landing = client.send(HttpRequest.newBuilder(base.resolve(token)).GET().build(), HttpResponse.BodyHandlers.ofString());
+            assertEquals(200, landing.statusCode());
+            assertTrue(landing.body().contains("Your campus is ready"));
+            assertTrue(landing.body().contains("/student-map/assets/download.css"));
+            assertTrue(landing.body().contains(token + "/archive"));
+            for (String asset : java.util.List.of("download.css", "sign-in.css", "Minecraft-Tenv2.woff2", "Minecraft-Seven_v2.woff", "NotoSans-Regular.woff2")) {
+                var resource = client.send(HttpRequest.newBuilder(base.resolve("assets/" + asset)).GET().build(), HttpResponse.BodyHandlers.ofByteArray());
+                assertEquals(200, resource.statusCode());
+                assertTrue(resource.body().length > 0);
+            }
             Path archiveFile = Files.write(temp.resolve("personal.zip"), response.body());
             String fingerprint = Files.readString(state.resolve("fingerprints.tsv")).trim().split("\\t")[2];
             try (ZipFile zip = new ZipFile(archiveFile.toFile())) {
