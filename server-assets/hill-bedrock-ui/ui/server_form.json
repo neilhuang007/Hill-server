@@ -9,10 +9,13 @@
           "type": "factory",
           "control_ids": {
             "long_form": "@hill_campus.form_router",
-            "custom_form": "@server_form.custom_form"
+            "custom_form": "@hill_campus.custom_router"
           }
         }
       }
     ]
+  },
+  "custom_input": {
+    "$max_text_edit_length": 2048
   }
 }

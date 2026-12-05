@@ -916,6 +916,7 @@ public final class ServerListener implements Listener {
                 || competition.isCompetitionItem(item, CompetitionModule.CAMPUS_CHART_ITEM_ID)
                 || competition.isCompetitionItem(item, CompetitionModule.CAMPUS_UNDO_ITEM_ID)
                 || competition.isCompetitionItem(item, CompetitionModule.BLUEPRINT_SEND_ITEM_ID)
+                || competition.isCompetitionItem(item, CompetitionModule.SIGN_IN_QR_ITEM_ID)
                 || competition.isCompetitionItem(item, CompetitionModule.RULES_ITEM_ID);
     }
 

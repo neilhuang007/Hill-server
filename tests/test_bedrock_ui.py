@@ -57,9 +57,15 @@ class BedrockUiTest(unittest.TestCase):
 
     def testOnlyTheExactMapTitleUsesCustomUiAndVanillaFormsRemainIntact(self):
         hook = json.loads(self.files["ui/server_form.json"])
-        self.assertEqual({"namespace", "main_screen_content"}, set(hook))
+        self.assertEqual({"namespace", "main_screen_content", "custom_input"}, set(hook))
+        self.assertEqual({"$max_text_edit_length": 2048}, hook["custom_input"])  # Long sign-in links stay whole.
         factory = hook["main_screen_content"]["controls"][0]["server_form_factory"]
-        self.assertEqual("@server_form.custom_form", factory["control_ids"]["custom_form"])
+        self.assertEqual("@hill_campus.custom_router", factory["control_ids"]["custom_form"])
+        custom = self.screen["custom_router"]["controls"]
+        self.assertEqual("(not (#title_text = 'Hill School Sign-In Link'))",
+                         custom[0]["vanilla@server_form.custom_form"]["bindings"][1]["source_property_name"])
+        self.assertEqual("(#title_text = 'Hill School Sign-In Link')",
+                         custom[1]["sign_in@hill_campus.sign_in_screen"]["bindings"][1]["source_property_name"])
         controls = self.screen["form_router"]["controls"]
         vanilla = controls[0]["vanilla@server_form.long_form"]
         campus = controls[1]["map@hill_campus.map_screen"]

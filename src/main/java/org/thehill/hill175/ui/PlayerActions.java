@@ -221,7 +221,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
     }
 
     public void admin(Player player) {
-        signIn.forget(player.getUniqueId());
+        signIn.forget(player);
         fields(player, "Administrator Sign In", "Enter the administrator password.",
                 List.of(field("Password", "", 128)), values -> {
                     access.adminPassword(player, values.getFirst());
@@ -429,10 +429,14 @@ public final class PlayerActions implements Listener, AutoCloseable {
     public void interact(org.bukkit.event.player.PlayerInteractEvent event) {
         Player p = event.getPlayer();
         if (event.getHand() != org.bukkit.inventory.EquipmentSlot.HAND || !event.getAction().isRightClick()
-                || event.getItem() != null && !event.getItem().getType().isAir()) return;
+                || holdsItem(event.getItem()) && !signIn.isQrMap(event.getItem())) return;
         if (competition.isAuthenticated(p) && !p.isSneaking()) return;
         event.setCancelled(true);
         if (access.allowed(p) && !justOpenedSignIn(p)) open(p);
+    }
+
+    private static boolean holdsItem(org.bukkit.inventory.ItemStack item) {
+        return item != null && !item.getType().isAir();
     }
 
     /** One right-click can arrive as several events. Reopening the sign-in popup for each would flicker it. */
@@ -451,11 +455,12 @@ public final class PlayerActions implements Listener, AutoCloseable {
     @EventHandler public void quit(PlayerQuitEvent event) {
         active.remove(event.getPlayer().getUniqueId());
         lastSignInOpen.remove(event.getPlayer().getUniqueId());
-        signIn.forget(event.getPlayer().getUniqueId());
+        signIn.forget(event.getPlayer());
         forms.clear(event.getPlayer());
     }
 
     @Override public void close() {
+        signIn.shutdown();
         if (staging != null) staging.close();
         icons.close();
         active.clear();

@@ -42,6 +42,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     private static final long REOPEN_TICKS = 5L;
     private static final int MAX_LINK_RETRIES = 3;
     private static final String BEDROCK_PREFIX = "bedrock:";
+    private static final String BEDROCK_QR_HINT = "You can also scan the QR code in the sign in window, or on the map in your hand.";
     public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN }
 
     /**
@@ -370,7 +371,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
             player.sendMessage(Component.text(bedrock ? "Open this Microsoft link in your browser: " : "Link preview: ", NamedTextColor.GOLD)
                     .append(Component.text(bedrock ? url : "[Open Microsoft sign-in]", NamedTextColor.AQUA)
                             .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
-            if (bedrock) player.sendMessage(Component.text("Type /verify to show the sign in form.", NamedTextColor.WHITE));
+            if (bedrock) {
+                player.sendMessage(Component.text(BEDROCK_QR_HINT, NamedTextColor.WHITE));
+                player.sendMessage(Component.text("Type /verify to show the sign in form.", NamedTextColor.WHITE));
+            }
             return;
         }
         String lead = connection.resetPassword ? "Verify your Hill account to set a server password: " : "Sign in with your Hill Microsoft account: ";
@@ -379,6 +383,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
                         .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
         player.sendMessage(Component.text(connection.resetPassword ? "Stay connected. Return to Minecraft after sign-in to choose your server password."
                 : "Stay connected. This game will sign in automatically when you finish in your browser.", NamedTextColor.WHITE));
+        if (bedrock) player.sendMessage(Component.text(BEDROCK_QR_HINT, NamedTextColor.WHITE));
         if (connection.enrolled) {
             player.sendMessage(bedrock ? Component.text("To go back to password sign in, type /login.", NamedTextColor.WHITE)
                     : Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));

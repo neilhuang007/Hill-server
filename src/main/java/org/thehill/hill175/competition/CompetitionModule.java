@@ -136,6 +136,7 @@ public final class CompetitionModule {
     public static final String CAMPUS_CHART_ITEM_ID = "campus-chart";
     public static final String CAMPUS_UNDO_ITEM_ID = "campus-undo";
     public static final String BLUEPRINT_SEND_ITEM_ID = "blueprint-send";
+    public static final String SIGN_IN_QR_ITEM_ID = "sign-in-qr";
     private static final Set<String> RESERVED_NICKNAMES = Set.of("hilljourney", "hillplace", "hillpeople", "hillsurvival");
     private static final int CAMPUS_CHART_SLOT = 8;
     private static final long CAMERA_CAPTURE_SILENCE_NANOS = 750_000_000L;
@@ -1731,6 +1732,16 @@ public final class CompetitionModule {
         return expectedId.equals(competitionItemId(item));
     }
 
+    /** Marks an item as a Hill competition item, so the item protections and inventory clears that read item ids apply to it. */
+    public void markCompetitionItem(ItemMeta meta, String id) {
+        meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id);
+    }
+
+    /** The world of the sign-in lobby, which owns the shared sign-in QR map. */
+    public World authenticationWorld() {
+        return worlds.authenticationSpawn().getWorld();
+    }
+
     private String competitionItemId(ItemStack item) {
         if (item == null || item.getType().isAir() || !item.hasItemMeta()) return null;
         return item.getItemMeta().getPersistentDataContainer().get(itemKey, PersistentDataType.STRING);
@@ -2325,7 +2336,7 @@ public final class CompetitionModule {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
         meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
-        meta.getPersistentDataContainer().set(itemKey, PersistentDataType.STRING, id);
+        markCompetitionItem(meta, id);
         item.setItemMeta(meta);
         // Minecraft 26.2 only sends an air-use packet for items with a use
         // behavior. A no-animation, long-running consumable makes every Hill

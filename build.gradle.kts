@@ -13,6 +13,7 @@ repositories {
 
 dependencies {
     implementation("com.nimbusds:oauth2-oidc-sdk:11.38.2")
+    implementation("io.nayuki:qrcodegen:1.8.0")
     compileOnly("io.papermc.paper:paper-api:26.2.build.119-stable")
     compileOnly("maven.modrinth:worldedit:YFnqiUlL") // Official WorldEdit Bukkit 7.4.6
     testImplementation("io.papermc.paper:paper-api:26.2.build.119-stable")

@@ -13,6 +13,7 @@ import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.SsoPlayerSessions;
 import org.thehill.hill175.auth.SsoPlayerSessions.Prompt;
@@ -37,6 +38,11 @@ import java.util.function.Predicate;
  */
 final class SignInDialogs {
     static final String TITLE = "Hill School Sign In";
+    /**
+     * The Bedrock sign-in link form title. The Hill Bedrock pack matches this exact text to draw a QR code beside the
+     * form, bound to the text of the second element (the link input). The first element must stay the label.
+     */
+    static final String BEDROCK_LINK_TITLE = "Hill School Sign-In Link";
     private static final int LOGIN_PASSWORD_LENGTH = 128;
     private static final int BODY_WIDTH = 320;
     private static final int CONTROL_WIDTH = 300;
@@ -50,6 +56,7 @@ final class SignInDialogs {
     private final CompetitionModule competition;
     private final Predicate<Player> allowed;
     private final Consumer<Player> adminForm;
+    private final SignInQrMap qrMap;
     /** The popup each player is meant to be looking at. Replies from an older popup are ignored. */
     private final Map<UUID, Object> current = new HashMap<>();
     private final Map<UUID, String> pendingNotices = new HashMap<>();
@@ -61,13 +68,22 @@ final class SignInDialogs {
         this.competition = competition;
         this.allowed = allowed;
         this.adminForm = adminForm;
+        this.qrMap = new SignInQrMap(plugin, competition);
+    }
+
+    /** True for the held sign-in QR map, which the lobby treats like an empty hand when right-clicked. */
+    boolean isQrMap(ItemStack item) {
+        return qrMap.isMap(item);
     }
 
     /** Shows the popup for the player's current school sign-in step. Nothing opens if no link is ready yet. */
     void open(Player player) {
         String extraNotice = pendingNotices.remove(player.getUniqueId());
         Optional<Prompt> prompt = competition.schoolSignInPrompt(player);
-        if (prompt.isEmpty()) return;
+        if (prompt.isEmpty()) {
+            qrMap.remove(player);
+            return;
+        }
         Prompt data = prompt.get();
         String notice = joinNotices(extraNotice, data.notice());
         Object token = new Object();
@@ -85,13 +101,21 @@ final class SignInDialogs {
     void close(Player player) {
         current.remove(player.getUniqueId());
         pendingNotices.remove(player.getUniqueId());
+        qrMap.remove(player);
         if (forms.isBedrock(player)) forms.clear(player);
         else player.closeDialog();
     }
 
-    void forget(UUID playerId) {
-        current.remove(playerId);
-        pendingNotices.remove(playerId);
+    /** Drops everything remembered for a player who left or is taking another sign-in path, including the QR map. */
+    void forget(Player player) {
+        current.remove(player.getUniqueId());
+        pendingNotices.remove(player.getUniqueId());
+        qrMap.remove(player);
+    }
+
+    /** Takes every sign-in QR map back from online players when the plugin stops. */
+    void shutdown() {
+        qrMap.removeAll();
     }
 
     private static String joinNotices(String first, String second) {
@@ -220,10 +244,22 @@ final class SignInDialogs {
 
     private void showBedrock(Player player, Prompt prompt, String notice, Object token) {
         List<BedrockForms.Field> fields = bedrockFields(prompt);
-        boolean shown = forms.showText(player, TITLE, bedrockContent(prompt, notice), fields,
+        updateQrMap(player, prompt);
+        boolean shown = forms.showText(player, bedrockTitle(prompt), bedrockContent(prompt, notice), fields,
                 values -> respond(player, prompt.step(), token, () -> bedrockSubmitted(player, prompt, token, values)),
                 () -> closed(player, prompt, token));
         if (!shown) current.remove(player.getUniqueId(), token);
+    }
+
+    /** Only the sign-in link form gets the title the pack draws its QR code for. Every other step keeps the usual one. */
+    private static String bedrockTitle(Prompt prompt) {
+        return prompt.step() == Step.VERIFY_SCHOOL ? BEDROCK_LINK_TITLE : TITLE;
+    }
+
+    /** The link step carries the sign-in link on a held map too. Any other step takes the map back. */
+    private void updateQrMap(Player player, Prompt prompt) {
+        if (prompt.step() == Step.VERIFY_SCHOOL && prompt.url() != null) qrMap.give(player, prompt.url());
+        else qrMap.remove(player);
     }
 
     private static String bedrockContent(Prompt prompt, String notice) {
@@ -243,9 +279,10 @@ final class SignInDialogs {
     private static String bedrockVerifySteps(Prompt prompt) {
         List<String> lines = new ArrayList<>();
         if (prompt.resetting()) lines.add("Verify your Hill account to choose a new server password.");
-        lines.add("1. Select the sign-in link below and copy it.");
-        lines.add("2. Open it in a web browser and sign in with your Hill Microsoft account.");
+        lines.add("1. Scan the QR code with your phone camera, or copy the sign-in link below.");
+        lines.add("2. Sign in with your Hill Microsoft account.");
         lines.add(verificationFinish(prompt, 3));
+        lines.add("The QR code is also on the map in your hand.");
         return String.join("\n", lines);
     }
 
