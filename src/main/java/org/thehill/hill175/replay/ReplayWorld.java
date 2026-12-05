@@ -29,12 +29,15 @@ final class ReplayWorld implements AutoCloseable {
     /** Empty columns between bands: wider than view distance, generation neighbours and the replay travel radius. */
     private static final int GAP_CHUNKS = 32;
     private static final int LIMIT_CHUNKS = 29_000_000 >> 4;
+    /** About 520,000 blocks: no campus scene comes close, and one recording can never use up the world. */
+    private static final int MAX_BAND_CHUNKS = 32_768;
     private final JavaPlugin plugin;
     private final ReplayTerrain.BandGenerator generator;
     private final Map<Long, Integer> tickets = new HashMap<>();
     private World world;
     private Path folder;
     private int nextChunkX = GAP_CHUNKS;
+    private int openScenes;
     private boolean closed;
 
     ReplayWorld(JavaPlugin plugin) {
@@ -62,12 +65,38 @@ final class ReplayWorld implements AutoCloseable {
             throw new ReplayStorage.Full("There is not enough free disk space to open a replay safely. Please ask an operator to free space.");
         }
         long width = (long) segment.maxChunkX() - segment.minChunkX() + 1;
+        if (width > MAX_BAND_CHUNKS) {
+            throw new ReplayStorage.Full("This part of the recording covers too much of its world to replay. Try another part.");
+        }
         if (nextChunkX + width + GAP_CHUNKS > LIMIT_CHUNKS) {
-            throw new ReplayStorage.Full("The replay viewer needs a server restart before it can open more recordings.");
+            // Bands are never reused in a world, so start a fresh one once nobody is watching.
+            if (openScenes > 0 || !recycle()) {
+                throw new ReplayStorage.Full("The replay viewer is busy. Try again after the other replays close.");
+            }
+            target = world();
         }
         ReplayTerrain.Band band = generator.add(segment, time, nextChunkX);
         nextChunkX = band.end + GAP_CHUNKS;
-        return new Scene(target, segment, generator, band, segment.editCountAt(time));
+        openScenes++;
+        return new Scene(this, target, segment, band, segment.editCountAt(time));
+    }
+
+    /** Unloads and deletes the idle shared world so the next call to {@link #world()} creates an empty one. */
+    private boolean recycle() {
+        World loaded = world;
+        if (loaded == null) return true;
+        if (!loaded.getPlayers().isEmpty() || !Bukkit.unloadWorld(loaded, false)) return false;
+        world = null;
+        generator.clear();
+        tickets.clear();
+        nextChunkX = GAP_CHUNKS;
+        Path removed = folder;
+        Runnable delete = () -> {
+            try { deleteOwned(removed); }
+            catch (IOException error) { plugin.getLogger().log(Level.WARNING, "Could not remove the replay world " + removed, error); }
+        };
+        if (plugin.isEnabled()) Bukkit.getScheduler().runTaskAsynchronously(plugin, delete); else delete.run();
+        return true;
     }
 
     /** Reference-counted plugin chunk tickets: the chunk loads asynchronously and stays loaded until released. */
@@ -172,17 +201,17 @@ final class ReplayWorld implements AutoCloseable {
 
     /** A recorded scene placed in its band; source coordinates map to world coordinates by a whole-chunk x offset. */
     static final class Scene implements AutoCloseable {
+        private final ReplayWorld owner;
         private final World world;
         private final BuildTape.Segment segment;
         private final ReplayTerrain.Band band;
-        private final ReplayTerrain.BandGenerator generator;
         private final int generatedAt;
         private boolean closed;
 
-        private Scene(World world, BuildTape.Segment segment, ReplayTerrain.BandGenerator generator, ReplayTerrain.Band band, int generatedAt) {
+        private Scene(ReplayWorld owner, World world, BuildTape.Segment segment, ReplayTerrain.Band band, int generatedAt) {
+            this.owner = owner;
             this.world = world;
             this.segment = segment;
-            this.generator = generator;
             this.band = band;
             this.generatedAt = generatedAt;
         }
@@ -199,7 +228,8 @@ final class ReplayWorld implements AutoCloseable {
         @Override public void close() {
             if (closed) return;
             closed = true;
-            generator.remove(band);
+            owner.generator.remove(band);
+            owner.openScenes--;
         }
     }
 }
