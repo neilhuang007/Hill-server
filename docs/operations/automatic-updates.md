@@ -26,7 +26,9 @@ systemctl --user list-timers hill175-nightly.timer --no-pager
 `--check` pulls and tests source without installing the jar or restarting Paper.
 The timer verifies Paper startup and Microsoft school verification in the new
 service journal. If startup fails, it restores the previous jar and restarts
-Paper. If recovery also fails, the previous jar remains at
+Paper. Later checks skip the rejected build until its contents change. To retry
+the same build after correcting an external startup problem, remove
+`~/.local/state/hill175-nightly/rejected`. If recovery also fails, the previous jar remains at
 `~/.local/state/hill175-nightly/pending.jar` for the operator.
 Read the result with `journalctl --user -u hill175-nightly.service`.
 Pause future checks with `systemctl --user disable --now hill175-nightly.timer`.

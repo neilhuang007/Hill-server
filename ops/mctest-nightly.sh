@@ -97,6 +97,9 @@ main() {
   candidate_digest=$(sha256sum < "${jars[0]}" | cut -d' ' -f1)
   if [[ "$installed_digest" == "$candidate_digest" ]]; then
     echo "The installed plugin matches $revision. No restart needed."
+  elif [[ -f "$state/rejected" && "$(<"$state/rejected")" == "$candidate_digest" ]]; then
+    echo "This plugin build previously failed startup. Waiting for a changed build." >&2
+    return 1
   elif [[ "$action" == --check ]]; then
     echo "Verified build $revision is ready for the next nightly restart."
     return 0
@@ -109,10 +112,13 @@ main() {
     if ! restart_and_verify; then
       echo "Startup verification failed for $revision." >&2
       restore_previous
+      printf '%s\n' "$candidate_digest" > "$state/rejected.tmp"
+      mv -fT "$state/rejected.tmp" "$state/rejected"
       return 1
     fi
     rm -- "$backup"
-    echo "Deployed $revision. Paper and Hill175 are ready."
+    rm -f -- "$state/rejected"
+    echo "Deployed $revision. Paper and the school plugin are ready."
   fi
   if [[ "$action" == --apply ]]; then
     mkdir -p "$state"

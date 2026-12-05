@@ -110,6 +110,11 @@ class NightlyPluginUpdateTest(unittest.TestCase):
         self.assertEqual("original", self.plugin.read_text())
         self.assertEqual(["broken", "original"], self.restarts.read_text().splitlines())
         self.assertFalse((self.state / "pending.jar").exists())
+        self.update(success=False)
+        self.assertEqual(["broken", "original"], self.restarts.read_text().splitlines())
+        self.publish("source", "fixed")
+        self.update()
+        self.assertEqual("fixed", self.plugin.read_text())
 
     def test_interrupted_transaction_keeps_recovery_jar_until_verified(self):
         self.state.mkdir(parents=True)
