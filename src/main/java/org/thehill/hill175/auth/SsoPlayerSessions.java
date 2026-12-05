@@ -351,7 +351,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         Instant now = clock.instant();
         if (now.isBefore(connection.lastLinkShownAt.plus(LINK_REMINDER_INTERVAL)) || step(player) != Step.VERIFY_SCHOOL) return;
         if (now.isBefore(connection.link.expiresAt().minus(LINK_REUSE_MARGIN))) {
-            sendLinkMessages(player, connection, connection.link);
+            // Bedrock keeps the link in the popup and on the held QR map; repeated chat would cover the map.
+            if (!connection.bedrock) sendLinkMessages(player, connection, connection.link);
             return;
         }
         connection.lastLinkShownAt = now;

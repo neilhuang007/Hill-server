@@ -115,15 +115,14 @@
                 "layer": 1,
                 "bindings": [
                   {
+                    "binding_type": "collection_details",
+                    "binding_collection_name": "custom_form"
+                  },
+                  {
                     "binding_type": "collection",
                     "binding_collection_name": "custom_form",
                     "binding_name": "#custom_input_text",
                     "binding_name_override": "#qr_code_content"
-                  },
-                  {
-                    "binding_type": "view",
-                    "source_property_name": "(not (#qr_code_content = ''))",
-                    "target_property_name": "#visible"
                   }
                 ]
               }
@@ -139,15 +138,14 @@
                 "layer": 2,
                 "bindings": [
                   {
+                    "binding_type": "collection_details",
+                    "binding_collection_name": "custom_form"
+                  },
+                  {
                     "binding_type": "collection",
                     "binding_collection_name": "custom_form",
                     "binding_name": "#custom_input_text",
                     "binding_name_override": "#qr_code_content"
-                  },
-                  {
-                    "binding_type": "view",
-                    "source_property_name": "(not (#qr_code_content = ''))",
-                    "target_property_name": "#visible"
                   }
                 ]
               }
@@ -177,15 +175,14 @@
                 "layer": 2,
                 "bindings": [
                   {
+                    "binding_type": "collection_details",
+                    "binding_collection_name": "custom_form"
+                  },
+                  {
                     "binding_type": "collection",
                     "binding_collection_name": "custom_form",
                     "binding_name": "#custom_input_text",
                     "binding_name_override": "#qr_code_content"
-                  },
-                  {
-                    "binding_type": "view",
-                    "source_property_name": "(not (#qr_code_content = ''))",
-                    "target_property_name": "#visible"
                   }
                 ]
               }

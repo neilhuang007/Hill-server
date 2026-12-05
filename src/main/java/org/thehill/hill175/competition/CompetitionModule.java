@@ -605,7 +605,7 @@ public final class CompetitionModule {
                 enforceAuthenticationLock(online);
                 if (schoolSessions != null) schoolSessions.remindLink(online);
                 Long previous = lastAuthenticationReminderAtNanosByPlayer.get(online.getUniqueId());
-                if (previous == null || now - previous >= AUTHENTICATION_REMINDER_INTERVAL_NANOS) {
+                if (!holdsSignInQr(online) && (previous == null || now - previous >= AUTHENTICATION_REMINDER_INTERVAL_NANOS)) {
                     showAuthenticationTitle(online);
                     online.sendActionBar(Component.text(authenticationHint(online), NamedTextColor.YELLOW));
                     lastAuthenticationReminderAtNanosByPlayer.put(online.getUniqueId(), now);
@@ -655,6 +655,12 @@ public final class CompetitionModule {
             player.teleport(preview.bodyLocation());
         }
         focusCamera(player, preview);
+    }
+
+    /** A Bedrock player scanning the held sign-in QR map; the repeating title and action bar would cover it. */
+    private boolean holdsSignInQr(Player player) {
+        return schoolSessions != null && schoolSessions.isBedrockConnection(player)
+                && schoolSignInStep(player) == SsoPlayerSessions.Step.VERIFY_SCHOOL;
     }
 
     private String authenticationHint(Player player) {

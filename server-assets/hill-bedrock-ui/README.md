@@ -49,7 +49,8 @@ in which case `hill_campus.sign_in_screen` shows. The screen keeps the vanilla d
   caption "Scan with your phone camera". It is 45% of the dialog width, never under 140 GUI units, and
   always square (`100%x`). The QR panels name the `custom_form` collection and the QR controls use
   `collection_index` 1 with the `#custom_input_text` binding renamed to `#qr_code_content`, so the QR
-  always encodes the text of element 1. They are hidden when that text is empty.
+  always encodes the text of element 1. Each bound control also carries the `collection_details` binding,
+as the map buttons do, so Bedrock resolves its `collection_index`.
 - Right, the unchanged vanilla scrolling form (`server_form.custom_form_panel`): the instructions, the
   copyable field and Submit all keep working.
 
