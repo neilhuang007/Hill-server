@@ -1,5 +1,38 @@
 # Nightly GitHub updates
 
+## School Minecraft VM
+
+On `mctest`, the `hilladmin` user timer checks GitHub `main` every night at
+**4:00 a.m. America/New_York**. Missed runs wait until the next night.
+The job shares the manual deployment lock, pulls the clean source checkout,
+and builds and tests the plugin while players are online. Only a changed
+`plugins/Hill175.jar` triggers a graceful Paper restart. Connected players
+can rejoin after startup. The updater leaves live settings, worlds, other
+plugins and resource packs in place. An intentionally stopped server stays stopped.
+
+Install the schedule as `hilladmin` from the school VM checkout:
+
+```bash
+cd ~/hill175-staging/ms-link-source
+git pull --ff-only origin main
+bash ops/mctest-nightly.sh --check
+mkdir -p ~/.config/systemd/user
+install -m 0644 ops/systemd/hill175-nightly.{service,timer} ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now hill175-nightly.timer
+systemctl --user list-timers hill175-nightly.timer --no-pager
+```
+
+`--check` pulls and tests source without installing the jar or restarting Paper.
+The timer verifies Paper startup and Microsoft school verification in the new
+service journal. If startup fails, it restores the previous jar and restarts
+Paper. If recovery also fails, the previous jar remains at
+`~/.local/state/hill175-nightly/pending.jar` for the operator.
+Read the result with `journalctl --user -u hill175-nightly.service`.
+Pause future checks with `systemctl --user disable --now hill175-nightly.timer`.
+
+## System installation under /opt
+
 After the initial [deployment](deployment.md) succeeds, a root-run systemd timer
 can check GitHub `main` every night at **04:00 in the server's timezone**. A change
 to deployment inputs runs the existing installer: build/test, cold Borg backup,

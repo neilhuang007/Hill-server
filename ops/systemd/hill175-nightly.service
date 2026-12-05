@@ -1,0 +1,9 @@
+[Unit]
+Description=Build and deploy the school Minecraft plugin from GitHub
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/hill175-staging/ms-link-source
+ExecStart=/bin/bash %h/hill175-staging/ms-link-source/ops/mctest-nightly.sh --apply
+UMask=0077
+TimeoutStartSec=1h

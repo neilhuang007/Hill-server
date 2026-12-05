@@ -84,8 +84,6 @@ public final class Hill175Plugin extends JavaPlugin {
     private void initialize() {
         saveDefaultConfig();
         getConfig().options().copyDefaults(true);
-        saveConfig();
-        reloadConfig();
         var microsoftConfig = SsoConfig.fromEnvironment(System.getenv());
         IdentityLinker identityLinker = null;
         if (microsoftConfig.isPresent()) {

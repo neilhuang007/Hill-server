@@ -33,7 +33,9 @@ jobs:
       - name: Verify backup isolation with mocked system services
         run: sudo python3 -m unittest discover -s tests -p test_backup_isolation.py
       - name: Verify updater with isolated Git repositories and mocked services
-        run: sudo python3 -m unittest discover -s tests -p test_auto_update.py
+        run: |
+          sudo python3 -m unittest discover -s tests -p test_auto_update.py
+          python3 -m unittest discover -s tests -p test_mctest_nightly.py
       - name: Validate PowerShell syntax
         shell: pwsh
         run: |
