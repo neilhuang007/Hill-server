@@ -9,11 +9,11 @@ Connect to The Hill School network. Join from a supported Minecraft edition and 
 
 Java Edition (desktop)
 1. Open Minecraft Java Edition, select Multiplayer, then Add Server.
-2. Enter The Hill for the server name and java.thehill.org for the server address. Select Done, then select The Hill and Join Server.
+2. Enter Hill: Minecraft Edition for the server name and java.thehill.org for the server address. Select Done, then select Hill: Minecraft Edition and Join Server.
 
 Bedrock Edition (Windows and mobile)
 1. Open Minecraft, choose Play → Servers → Add Server.
-2. Enter The Hill for the server name, bedrock.thehill.org for the server address, and 19132 for the port. Save, then join.
+2. Enter Hill: Minecraft Edition for the server name, bedrock.thehill.org for the server address, and 19132 for the port. Save, then join.
 3. Minecraft consoles cannot add external servers through the standard server menu; use a supported Windows or mobile device instead.
 
 Download a personal copy of your build

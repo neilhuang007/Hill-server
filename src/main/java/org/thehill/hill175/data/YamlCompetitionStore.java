@@ -121,7 +121,6 @@ public final class YamlCompetitionStore implements CompetitionStore {
             yaml.set(path + ".title", entry.title());
             yaml.set(path + ".description", entry.description());
             yaml.set(path + ".selected-building-id", entry.selectedBuildingId());
-            yaml.set(path + ".preview-token", entry.previewToken());
             yaml.set(path + ".submitted", entry.submitted());
             yaml.set(path + ".submitted-at", entry.submittedAt() == null ? null : entry.submittedAt().toString());
             writeRegion(yaml, path + ".region", entry.region());
@@ -220,7 +219,6 @@ public final class YamlCompetitionStore implements CompetitionStore {
                     } else if (entry.selectedBuildingId().startsWith("area-")) {
                         throw new IllegalStateException("An area entry is missing its saved edit boundaries: " + id);
                     }
-                    entry.previewToken(yaml.getString(path + ".preview-token"));
                     ConfigurationSection cameras = yaml.getConfigurationSection(path + ".cameras");
                     if (cameras != null) {
                         for (String key : cameras.getKeys(false)) {

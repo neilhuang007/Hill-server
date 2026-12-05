@@ -43,12 +43,9 @@ commands:
   login:
     description: "Sign in to Hill: Minecraft Edition with your server password"
     usage: /login [password]
-  hill175:
-    description: "Open the Hill: Minecraft Edition competition menu"
-    aliases: [h175]
-    usage: /hill175
   competition:
     description: "Open the Hill: Minecraft Edition competition menu"
+    aliases: [hill175, h175]
     usage: /competition
   hub:
     description: Return to the exhibition hub
@@ -65,7 +62,7 @@ commands:
   entry:
     description: Manage competition entries
     usage: >-
-      /entry [create <category>|switch <category>|title <title>|description <description>|home|list|visit|map|website|reset|delete|submit|unlock]
+      /entry [create <category>|switch <category>|title <title>|description <description>|home|list|visit|map|reset|delete|submit|unlock]
   team:
     description: Manage a two-person entry team
     usage: /team [invite <nickname>|accept <inviterNickname>|leave]

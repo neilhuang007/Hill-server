@@ -1,4 +1,4 @@
-package org.thehill.hill175.gallery;
+package org.thehill.hill175.site;
 
 import com.sun.net.httpserver.HttpExchange;
 
@@ -76,7 +76,7 @@ final class CampusSiteFiles {
         if (map) {
             headers.set("X-Frame-Options", "SAMEORIGIN");
             // BlueMap's bundled message formatter compiles its local language files at runtime.
-            // This exception belongs only to the isolated map, never to gallery or login pages.
+            // This exception belongs only to the isolated map, never to other pages.
             headers.set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-eval'; "
                     + "worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
                     + "connect-src 'self'; font-src 'self'; base-uri 'self'; frame-ancestors 'self'; form-action 'none'");

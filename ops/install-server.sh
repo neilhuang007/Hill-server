@@ -62,7 +62,7 @@ proxy_install_attempted=false
 replaced_worlds_before=""
 BEDROCK_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-enabled)"
 BEDROCK_PORT="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-port)"
-GALLERY_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print gallery-enabled)"
+CAMPUS_SITE_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print campus-site-enabled)"
 PACKET_REPLAY_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print packet-replay-enabled)"
 packet_replay_paths=()
 if [[ "${PACKET_REPLAY_ENABLED}" == true ]]; then
@@ -522,8 +522,8 @@ install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
 install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
   "${REPO_DIR}/src/main/resources/config.yml" \
   "${RUNTIME_DIR}/plugins/Hill175/config.yml"
-if [[ "${GALLERY_ENABLED}" == true ]]; then
-  sed -i '/^gallery:$/,/^[^[:space:]]/s/^  enabled: false$/  enabled: true/' "${RUNTIME_DIR}/plugins/Hill175/config.yml"
+if [[ "${CAMPUS_SITE_ENABLED}" == true ]]; then
+  sed -i '/^campus-site:$/,/^[^[:space:]]/s/^  enabled: false$/  enabled: true/' "${RUNTIME_DIR}/plugins/Hill175/config.yml"
 fi
 printf 'eula=true\n' > "${RUNTIME_DIR}/eula.txt"
 

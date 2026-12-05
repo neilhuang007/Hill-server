@@ -117,7 +117,6 @@ fi
 CONFIG="${RUNTIME}/plugins/Hill175/config.yml"
 if [[ -f "${CONFIG}" ]]; then
   grep -A2 -E '^personal-campus:' "${CONFIG}" | grep -qE '^\s+enabled:\s*false' && problem "Hill: Minecraft Edition config.yml disables personal campuses; remove that override (enabled is the default)."
-  grep -A2 -E '^gallery:' "${CONFIG}" | grep -qE '^\s+enabled:\s*true' && problem "Hill: Minecraft Edition config.yml enables the gallery; the school keeps it disabled (the default)."
 fi
 # Environment= lines, variables exported inside ExecStart and EnvironmentFile contents all count.
 unit_env="$(systemctl --user show "${UNIT}" -p Environment --value) $(systemctl --user cat "${UNIT}" 2>/dev/null | tr '\n' ' ') $(systemctl --user cat "${UNIT}" 2>/dev/null | sed -n 's/^EnvironmentFile=-\{0,1\}//p' | xargs -r cat 2>/dev/null | tr '\n' ' ')"
@@ -136,7 +135,7 @@ if [[ "$(env_value HILL175_CAMPUS_PACK_PUBLIC_URL)" != "${PACK_URL}" ]]; then
   systemctl --user daemon-reload
   echo "Set HILL175_CAMPUS_PACK_PUBLIC_URL=${PACK_URL} in a drop-in for ${UNIT}."
 fi
-for name in HILL175_GALLERY_PUBLIC_URL HILL175_STUDENT_DOWNLOAD_URL HILL175_STUDENT_DOWNLOAD_EXPORT; do
+for name in HILL175_CAMPUS_SITE_PUBLIC_URL HILL175_STUDENT_DOWNLOAD_URL HILL175_STUDENT_DOWNLOAD_EXPORT; do
   has_env "${name}" && problem "Remove ${name} from the unit; the school leaves it unset."
 done
 LINK_ONLY=0

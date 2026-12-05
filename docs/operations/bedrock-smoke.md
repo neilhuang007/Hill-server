@@ -116,7 +116,7 @@ manual review because the desktop review helper was unavailable.
 | Floodgate demo account | Exact prefixed nickname registers and survives reconnect/restart |
 | Journey creation | Bedrock inventory clicks and editable native form save metadata |
 | Block editing | Bedrock touch placement and gamepad input breaking change the queried Java blocks |
-| Camera and submission | Capture item, native fixed view, Exit item, fresh images, publication and unlock succeed |
+| Camera and submission | Capture item, native fixed view, Exit item, submission and unlock succeed |
 | Place selection | Map pixels, numbered selector, building detail and Start Building succeed |
 | Camera immediately after returning | Fixed position and rotation survive gamepad movement; Exit restores the default camera |
 

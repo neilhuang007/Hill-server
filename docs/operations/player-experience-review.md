@@ -1,6 +1,6 @@
 # Player experience review — October 15, 2026
 
-Scope: competition gameplay and the local build gallery. This is not acceptance
+Historical review of competition gameplay. This is not acceptance
 of the campus exterior, a Microsoft tenant pilot, or a Bedrock client pilot.
 The installed campus template and the separately selected V38 authoring save
 remain separate inputs. Existing player builds are preserved.
@@ -16,32 +16,12 @@ remain separate inputs. Existing player builds are preserved.
 | Navigate | Hold campus map, follow player arrow, view numbered destinations, return to hub/home | Map numbers match the selector; coordinates and direction are available in game |
 | Team | Invite, accept, leave | Two members maximum, two categories per participant; submitted entries cannot change team |
 | Camera | Hold camera, save slots 1–3, click markers, preview exact slot, exit, replace/remove | No silent overwrite; replacement/removal confirmation; locked preview always has an exit |
-| Preview online | Open Entry Controls → Website Preview or `/entry website` | Private draft link displays automatically generated camera images |
 | Submit | Confirm submission, wait for images | Build pauses, fresh images generate, successful entry publishes and locks automatically |
 | Resume | Unlock or cancel preparation | Editing returns; public listing is withdrawn |
 | Manage | Edit metadata, reset, delete, switch category | Destructive actions require confirmation; Place switching includes building selection |
 | Visit | Browse builds, visit, click saved cameras | Read-only access; no access to another participant's private draft link |
 | Survival | Enter survival, return to hub | Survival state stays separate from competition tools and Creative builds |
 | Return later | Disconnect/reconnect, restart server | Entries, selected building, cameras, submission state and private preview identity persist |
-
-## Local gallery
-
-The gallery binds to `127.0.0.1:8788`; open `http://localhost:8788` on the server
-computer. No public hostname or DNS is configured for this work. A localhost
-link is only usable on that same computer. Public hosting is a separate step
-requiring the project's Cloudflare ingress, origin certificate and authenticated
-origin-pull controls.
-
-The Stoneborn ZIP stays outside Git. Prepare its small UI asset subset with
-`ops/prepare-gallery-assets.py`, then set `gallery.asset-directory` to that output
-or place it in `plugins/Hill175/gallery-assets` in the local server folder.
-The site works with a CSS fallback if those optional textures are unavailable.
-
-Camera images are server-rendered perspective previews of actual saved world
-blocks. They are not client F2 screenshots: client resource packs, shaders,
-entities and sign text are not reproduced. Capturing and submitting require no
-manual image upload. The public gallery includes submitted builds only; draft
-links are unguessable capabilities and should only be shared intentionally.
 
 ## Evidence
 
@@ -60,23 +40,6 @@ deployment suite passed 14 checks with one Windows symlink check skipped.
 | Menus and return | Metadata dialog callback, reset/category/submission/delete confirmations, empty-air lobby tool, stable tool inventory, survival return and plot reset/reentry passed |
 | Browser | Desktop/mobile, filters, three camera slots, keyboard navigation, errors, private/public access, publication/withdrawal and automatic image updates passed; final actual Chapel screenshots opened and inspected |
 
-The full camera/gallery scenario is reproducible with
-`node ops/smoke-camera-gallery.mjs`; it deletes its own entry on success. Building
-selection is exercised by `node ops/smoke-building-selection.mjs`. The broader
-scenarios are in `ops/smoke-player.mjs`. These are development-authentication
-clients, not a Microsoft tenant pilot.
-
-At the user's request, three clearly labelled smoke examples are now submitted
-to the **local** gallery: Hill: Minecraft Edition monument (Journey, three views), Chapel remodel
-(Place, three views), and Hill scene (People, two views). They were created by
-protocol clients using normal placement, camera and submission actions. These
-are demonstration entries, not student work. URLs are recorded in ignored
-`runtime/gallery-journey-example/result.json` and
-`runtime/gallery-smoke-building-examples.json`.
-The reusable seeders are `ops/seed-gallery-journey.mjs` and
-`ops/seed-gallery-examples.mjs`; unlike the cleanup smoke test, they deliberately
-keep their submitted examples. Final browser screenshots are in
-`runtime/gallery-final/`.
 Other protocol transcripts are in
 `runtime/player-experience-20261015/`. Existing user worlds and the V38 authoring
 save were not replaced. Pinned Geyser/Floodgate are installed in the main local

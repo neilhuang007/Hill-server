@@ -47,7 +47,6 @@ Use `-Mode Development` for the current demo.
 - [Microsoft SSO setup for Hill IT](docs/operations/microsoft-sso-setup.md)
 - [Authentication architecture and limits](docs/architecture/microsoft-sso.md)
 - [Player workflow and commands](docs/operations/player-guide.md)
-- [Local build gallery](docs/operations/build-gallery.md)
 - [Player action map and smoke evidence](docs/operations/player-experience-review.md)
 - [Smoke tests](docs/SMOKE_TEST.md)
 - [Repository conventions](CONTRIBUTING.md) and [documentation index](docs/README.md)

@@ -329,7 +329,7 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)))) {
             tag(out, 10, "");
             tag(out, 10, "Data");
-            text(out, "LevelName", "The Hill School - Personal Campus");
+            text(out, "LevelName", "Hill: Minecraft Edition Personal Campus");
             integer(out, "DataVersion", version);
             integer(out, "version", 19133);
             integer(out, "GameType", 1);

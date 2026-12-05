@@ -144,7 +144,7 @@ try {
     await controls(owner);
     await open(owner,()=>click(owner,'Submit Entry'),'Confirm Submission');
     await click(owner,'Confirm Submission');
-    await until(()=>owner.lines.some(line=>line.includes('submitted, published, and locked')),'automatic publication',120000);
+    await until(()=>owner.lines.some(line=>line.includes('submitted and locked')),'entry submission',120000);
     await until(()=>owner.game.gameMode!=='creative' && friend.game.gameMode!=='creative','submission locks both members');
   });
   await check('Resume editing withdraws submission and restores both students',async()=>{

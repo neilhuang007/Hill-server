@@ -14,7 +14,7 @@ spec.loader.exec_module(proxy)
 class ProjectProxyTest(unittest.TestCase):
     def config(self):
         return {'HILL175_AUTH_MODE': 'development', 'HILL175_BEDROCK_ENABLED': 'true',
-                'HILL175_GALLERY_PUBLIC_URL': 'https://builds.example.org',
+                'HILL175_CAMPUS_SITE_PUBLIC_URL': 'https://builds.example.org',
                 'HILL175_BEDROCK_PUBLIC_URL': 'https://bedrock.example.org'}
 
     def test_services_restrict_proxy_peers_without_client_certificates(self):

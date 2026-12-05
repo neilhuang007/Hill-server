@@ -15,13 +15,14 @@ from uuid import UUID
 ASSIGNMENT = re.compile(r"([A-Z][A-Z0-9_]*)=(?:'([^'\\\r\n]*)'|\"([^\"\\\r\n]*)\"|([^\s'\"\\]+))")
 DNS_HOST = re.compile(r"(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]{0,62}")
 SUPPORTED = {
+    "HILL175_GALLERY_PUBLIC_URL",  # Previous name of the public campus website origin.
     "HILL175_AUTH_MODE", "HILL175_ENTRA_TENANT_ID", "HILL175_ENTRA_CLIENT_ID",
     "HILL175_ENTRA_CLIENT_SECRET", "HILL175_ENTRA_REQUIRED_ROLE",
     "HILL175_ENTRA_STAFF_ROLE", "HILL175_ENTRA_MODERATOR_ROLE", "HILL175_ENTRA_ADMINISTRATOR_ROLE",
     "HILL175_AUTH_PUBLIC_URL", "HILL175_AUTH_PORT", "HILL175_MAX_LINKED_ACCOUNTS",
     "HILL175_ORIGIN_CERT", "HILL175_ORIGIN_KEY", "HILL175_AOP_CA",
     "HILL175_BEDROCK_ENABLED", "HILL175_BEDROCK_PORT",
-    "HILL175_GALLERY_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL", "HILL175_CAMPUS_PACK_PUBLIC_URL",
+    "HILL175_CAMPUS_SITE_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL", "HILL175_CAMPUS_PACK_PUBLIC_URL",
     "HILL175_NGINX_PROXY_PROTOCOL_PORT", "HILL175_TRUSTED_PROXY_RANGES", "HILL175_REQUIRE_PROXY_CLIENT_CERT",
     "HILL175_ADMIN_UNLOCK_SHA256", "HILL175_PACKET_REPLAY_ENABLED",
     "HILL175_STUDENT_DOWNLOAD_URL", "HILL175_STUDENT_DOWNLOAD_PORT",
@@ -47,6 +48,9 @@ def read_environment(path: Path, check_permissions: bool = True) -> dict[str, st
         if key not in SUPPORTED or key in values:
             raise ValueError(f"Unknown or repeated environment key on line {number}")
         values[key] = next(value for value in match.groups()[1:] if value is not None)
+    legacy_site = values.pop("HILL175_GALLERY_PUBLIC_URL", None)
+    if legacy_site:
+        values.setdefault("HILL175_CAMPUS_SITE_PUBLIC_URL", legacy_site)
     return values
 
 
@@ -83,7 +87,7 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
         if not 1024 <= int(values["HILL175_NGINX_PROXY_PROTOCOL_PORT"]) <= 65535:
             raise ValueError("HILL175_NGINX_PROXY_PROTOCOL_PORT must be between 1024 and 65535")
     project_hosts = set()
-    for key in ("HILL175_GALLERY_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL", "HILL175_CAMPUS_PACK_PUBLIC_URL"):
+    for key in ("HILL175_CAMPUS_SITE_PUBLIC_URL", "HILL175_BEDROCK_PUBLIC_URL", "HILL175_CAMPUS_PACK_PUBLIC_URL"):
         if key not in values:
             continue
         url = urlsplit(values[key])
@@ -104,7 +108,7 @@ def validate(values: dict[str, str], expected_mode: str | None = None) -> tuple[
         if key == "HILL175_CAMPUS_PACK_PUBLIC_URL":
             continue
         if url.hostname in project_hosts:
-            raise ValueError("Use different hostnames for gallery and Bedrock signaling")
+            raise ValueError("Use different hostnames for the campus tour and Bedrock signaling")
         project_hosts.add(url.hostname)
     download_keys = {key for key in values if key.startswith("HILL175_STUDENT_DOWNLOAD_")}
     if download_keys or download_url(values):
@@ -167,7 +171,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file", type=Path, default=Path("/etc/hill175/hill175.env"))
     parser.add_argument("--expect-mode", choices=["development", "microsoft"])
-    parser.add_argument("--print", dest="field", choices=["mode", "port", "bedrock-enabled", "bedrock-port", "packet-replay-enabled", "gallery-enabled"])
+    parser.add_argument("--print", dest="field", choices=["mode", "port", "bedrock-enabled", "bedrock-port", "packet-replay-enabled", "campus-site-enabled"])
     args = parser.parse_args()
     try:
         values = read_environment(args.file)
@@ -177,7 +181,7 @@ def main() -> int:
         print("Authentication environment invalid. Check required keys, format, mode, and file permissions against .env.example.", file=sys.stderr)
         return 1
     fields = {"mode": mode, "port": port,
-              "gallery-enabled": "true" if "HILL175_GALLERY_PUBLIC_URL" in values else "false",
+              "campus-site-enabled": "true" if "HILL175_CAMPUS_SITE_PUBLIC_URL" in values else "false",
               "bedrock-enabled": values.get("HILL175_BEDROCK_ENABLED", "true" if mode == "microsoft" else "false"),
               "bedrock-port": values.get("HILL175_BEDROCK_PORT", "19132"),
               "packet-replay-enabled": values.get("HILL175_PACKET_REPLAY_ENABLED", "false")}

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -17,7 +17,6 @@ const password = "SmokeTest123!";
 const transcript = [];
 const mapPackets = [];
 const serverCorrections = [];
-const draftLinks = [];
 let worldName = "";
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 
@@ -46,10 +45,6 @@ bot.on("messagestr", (message) => {
   const clean = message.replaceAll(/\u00a7[0-9A-FK-OR]/gi, "");
   transcript.push(clean);
   console.log(clean);
-});
-bot.on("message", (message) => {
-  const serialized = JSON.stringify(message.json ?? message);
-  for (const match of serialized.matchAll(/https?:\/\/[^"\\\s]+\/preview\/[a-f0-9]+/g)) draftLinks.push(match[0]);
 });
 
 async function waitFor(predicate, description, timeout = 15_000) {
@@ -206,43 +201,6 @@ async function leaveChapel() {
   await moveTo(chapelPoint(0, 34));
 }
 
-async function retainPrivatePreview(privateWorld) {
-  await moveTo(new Vec3(-28, 100, 68));
-  await bot.lookAt(new Vec3(-2, 94, 22), true);
-  bot.chat("/entry title Local preview — Chapel");
-  await waitFor(() => transcript.some((line) => line.includes("Project title saved")), "private preview title");
-  bot.chat("/entry description Local protocol smoke draft of the installed Hill campus. Retained privately for gallery inspection.");
-  await waitFor(() => transcript.some((line) => line.includes("Project description saved")), "private preview description");
-  bot.chat("/entry website");
-  await waitFor(() => draftLinks.length > 0 || transcript.some((line) => line.includes("/preview/")), "private website link");
-  const draftUrl = draftLinks.at(-1)
-    ?? transcript.map((line) => line.match(/https?:\/\/\S+\/preview\/[a-f0-9]+/)?.[0]).find(Boolean);
-  if (!draftUrl) throw new Error("The private preview URL was not sent to its owner");
-  const url = new URL(draftUrl);
-  let manifestResponse = await fetch(new URL(`/api${url.pathname}`, url));
-  if (!manifestResponse.ok) throw new Error(`Private gallery returned HTTP ${manifestResponse.status}`);
-  let manifest = await manifestResponse.json();
-  if (!manifest.images?.length) {
-    bot.chat("/camera save 1");
-    await waitFor(() => transcript.some((line) => line.includes("Camera 1 image is ready")), "camera image capture", 120_000);
-    manifestResponse = await fetch(new URL(`/api${url.pathname}`, url));
-    manifest = await manifestResponse.json();
-  }
-  if (manifest.submitted || manifest.status !== "draft" || !manifest.images?.length) {
-    throw new Error("Retained Chapel preview was not a private draft with an image");
-  }
-  const imageResponse = await fetch(new URL(manifest.images[0].url, url));
-  if (!imageResponse.ok) throw new Error(`Camera image returned HTTP ${imageResponse.status}`);
-  const outputDirectory = path.resolve(scriptDirectory, "..", "runtime", "smoke-building-selection");
-  mkdirSync(outputDirectory, { recursive: true });
-  const imagePath = path.join(outputDirectory, "chapel-camera-1.png");
-  writeFileSync(imagePath, Buffer.from(await imageResponse.arrayBuffer()));
-  const result = { username, worldName: privateWorld, draftUrl, title: manifest.title,
-    status: manifest.status, entryId: manifest.id, imagePath, scope: "Local protocol evidence; private draft, not a submitted entry." };
-  writeFileSync(path.join(outputDirectory, "result.json"), JSON.stringify(result, null, 2) + "\n");
-  console.log(`PASS: retained private Chapel preview ${draftUrl}; image ${imagePath}`);
-}
-
 async function runScenario() {
   await new Promise((resolve, reject) => {
     bot.once("spawn", resolve);
@@ -269,13 +227,8 @@ async function runScenario() {
   const arrival = bot.entity.position.clone();
   if (!isFloor(arrival.offset(0, -1, 0).floored())) throw new Error("Building arrival lacks a solid floor");
   console.log(`PASS: ${existingAccount ? "resumed saved Chapel entry" : "held map -> numbered chapel card -> confirmation -> private building"} ${privateWorld}`);
-  if (process.env.HILL175_SMOKE_CAPTURE_ONLY === "1") {
-    await retainPrivatePreview(privateWorld);
-    return;
-  }
   if (process.env.HILL175_SMOKE_RESET_ONLY === "1") {
     await resetBuilding(privateWorld);
-    await retainPrivatePreview(privateWorld);
     return;
   }
 
@@ -301,7 +254,6 @@ async function runScenario() {
   await waitFor(() => worldName === privateWorld && bot.game.gameMode === "creative", "same saved building reentry");
   console.log("PASS: build boundary changed to read-only, reentry restored editing, and /hub -> /entry home retained the building");
   await resetBuilding(privateWorld);
-  await retainPrivatePreview(privateWorld);
 }
 
 try {

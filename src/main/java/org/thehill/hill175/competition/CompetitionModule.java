@@ -40,8 +40,6 @@ import org.thehill.hill175.auth.sso.VerifiedSession;
 import org.thehill.hill175.data.CompetitionStore;
 import org.thehill.hill175.data.SurvivalInventoryStore;
 import org.thehill.hill175.data.SurvivalPlayerState;
-import org.thehill.hill175.gallery.CameraCaptureService;
-import org.thehill.hill175.gallery.EntryGalleryPublisher;
 import org.thehill.hill175.model.Account;
 import org.thehill.hill175.model.BuildRegion;
 import org.thehill.hill175.model.CameraPose;
@@ -53,7 +51,6 @@ import org.thehill.hill175.world.WorldModule;
 import java.time.Duration;
 import java.time.Instant;
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Comparator;
@@ -163,9 +160,6 @@ public final class CompetitionModule {
     public void accessAllowed(java.util.function.Predicate<Player> check) { accessAllowed = check; }
     private final SurvivalInventoryStore survivalInventories;
     private final ClientCameraBridge cameraBridge;
-    private final EntryGalleryPublisher galleryPublisher;
-    private final CameraCaptureService captures;
-    private final Map<UUID, SubmissionPreparation> preparingSubmissions = new HashMap<>();
     private final NamespacedKey itemKey;
     private final Map<UUID, String> authenticatedSessions = new ConcurrentHashMap<>();
     private final Set<UUID> pendingRegistrations = ConcurrentHashMap.newKeySet();
@@ -213,17 +207,7 @@ public final class CompetitionModule {
         this.schoolSessions = schoolIdentity == null ? null : new SsoPlayerSessions(plugin, schoolIdentity, this::authenticateSchool, this::openHillMenu);
         this.survivalInventories = new SurvivalInventoryStore(plugin.getDataFolder(), plugin.getLogger());
         this.cameraBridge = ClientCameraBridge.create(plugin);
-        try {
-            this.galleryPublisher = new EntryGalleryPublisher(plugin.getDataFolder().toPath().resolve("gallery"), store.entries());
-        } catch (IOException exception) {
-            throw new UncheckedIOException("Cannot initialize the private competition gallery.", exception);
-        }
-        this.captures = new CameraCaptureService(plugin, galleryPublisher);
         this.itemKey = new NamespacedKey(plugin, "item-id");
-    }
-
-    public EntryGalleryPublisher galleryPublisher() {
-        return galleryPublisher;
     }
 
     public void officialMapRenderer(java.util.function.Supplier<MapRenderer> renderer) {
@@ -245,37 +229,10 @@ public final class CompetitionModule {
     }
 
     public boolean isPreparingSubmission(Entry entry) {
-        return preparingSubmissions.containsKey(entry.id())
-                || (parties == null && isPersonalCampus(entry))
+        return (parties == null && isPersonalCampus(entry))
                 || (parties != null && worlds.isSharedCampus(entry))
                 || (blueprint != null && (blueprint.isFrozen(entry)
                 || (isPersonalCampus(entry) && !blueprint.isRegistered(entry))));
-    }
-
-    public CameraCaptureService.Status captureStatus(Entry entry, int slot) {
-        return captures.status(entry, slot);
-    }
-
-    public boolean galleryEnabled() { return plugin.getConfig().getBoolean("gallery.enabled", false); }
-
-    public String galleryLink(Player player, Entry entry) {
-        if (!galleryEnabled() || !isAuthenticated(player) || !entry.isMember(participantKey(player))) return null;
-        String configured = System.getenv("HILL175_GALLERY_PUBLIC_URL");
-        String base = (configured == null || configured.isBlank()
-                ? plugin.getConfig().getString("gallery.public-base-url", "http://localhost:8788")
-                : configured).replaceAll("/+$", "");
-        return base + "/preview/" + entry.previewToken();
-    }
-
-    public void sendGalleryLink(Player player, Entry entry) {
-        if (!isAuthenticated(player)) return;
-        String link = galleryLink(player, entry);
-        if (link == null) {
-            message(player, NamedTextColor.RED, "Private website previews are available only to the entry team.");
-            return;
-        }
-        player.sendMessage(Component.text("Open your private entry preview: ", NamedTextColor.AQUA)
-                .append(Component.text(link, NamedTextColor.WHITE).clickEvent(ClickEvent.openUrl(link))));
     }
 
     public void handleJoin(Player player) {
@@ -747,7 +704,7 @@ public final class CompetitionModule {
             }
             return;
         }
-        message(player, NamedTextColor.WHITE, "/competition or /hill175 - open the main competition menu");
+        message(player, NamedTextColor.WHITE, "/competition opens the main competition menu");
         message(player, NamedTextColor.WHITE, "/help - show these competition commands again");
         message(player, NamedTextColor.WHITE, "/hub or /lobby - return to the exhibition lobby");
         message(player, NamedTextColor.WHITE, "/entry create <journey|place|people>, /entry list, /entry home, /entry visit");
@@ -806,7 +763,7 @@ public final class CompetitionModule {
         );
         entry.selectedBuildingId(category == Category.PLACE ? buildingId : "");
         entry.editableRegions(allocation.editableRegions());
-        saveEntry(entry);
+        store.saveEntry(entry);
         teleportToEntry(player, entry, false);
         message(player, NamedTextColor.GREEN, category.displayName() + " entry created.");
         return Optional.of(entry);
@@ -827,7 +784,7 @@ public final class CompetitionModule {
         try {
             worlds.ensureEntryWorld(entry);
             if (worlds.synchronizePeopleRegion(entry)) {
-                saveEntry(entry);
+                store.saveEntry(entry);
             }
         } catch (IllegalStateException exception) {
             message(player, NamedTextColor.RED, exception.getMessage());
@@ -889,7 +846,6 @@ public final class CompetitionModule {
         currentEntryByPlayer.put(player.getUniqueId(), entry.id());
         pendingPeopleEntryByPlayer.remove(player.getUniqueId());
         refreshCameraMarkers(entry);
-        recoverSubmittedImages(entry);
         if (isPersonalCampus(entry)) {
             boolean editable = !visiting && canEditEntry(player, entry);
             if (editable) setOwnerMode(player);
@@ -1254,7 +1210,6 @@ public final class CompetitionModule {
             return;
         }
         cancelPendingPeopleEntry(entry.id());
-        invalidateGallery(entry);
         evacuateEntry(entry);
         clearCameraMarkers(entry);
         Runnable finishSwitch = () -> {
@@ -1267,7 +1222,7 @@ public final class CompetitionModule {
             entry.title("");
             entry.description("");
             entry.clearCameraPoses();
-            saveEntry(entry);
+            store.saveEntry(entry);
             if (player.isOnline()) {
                 teleportToEntry(player, entry, false);
                 message(player, NamedTextColor.GREEN, "Entry switched to " + newCategory.displayName() + ".");
@@ -1364,14 +1319,12 @@ public final class CompetitionModule {
         }
         boolean replacing = entry.cameraPose(oneBasedSlot).isPresent();
         entry.setCameraPose(oneBasedSlot, pose);
-        invalidateCameraImage(entry, oneBasedSlot);
-        saveEntry(entry);
+        store.saveEntry(entry);
         refreshCameraMarkers(entry);
         nextCameraWriteIndexByPlayer.put(player.getUniqueId(), oneBasedSlot % Entry.MAX_CAMERA_SLOTS + 1);
         player.playSound(player.getLocation(), "minecraft:entity.item.pickup", 1.0f, 1.4f);
         message(player, NamedTextColor.GREEN, "Camera " + oneBasedSlot + "/3 "
                 + (replacing ? "updated." : "saved."));
-        queueCameraImage(player, entry, oneBasedSlot);
         return true;
     }
 
@@ -1384,8 +1337,7 @@ public final class CompetitionModule {
             message(player, NamedTextColor.RED, "No camera pose exists at index " + index + ".");
             return false;
         }
-        invalidateCameraImage(current.get(), index);
-        saveEntry(current.get());
+        store.saveEntry(current.get());
         refreshCameraMarkers(current.get());
         nextCameraWriteIndexByPlayer.put(player.getUniqueId(), index);
         message(player, NamedTextColor.GREEN, "Camera pose " + index + " removed.");
@@ -1426,8 +1378,7 @@ public final class CompetitionModule {
             message(player, NamedTextColor.RED, "No camera pose exists at index " + oneBasedIndex + ".");
             return false;
         }
-        invalidateCameraImage(entry, oneBasedIndex);
-        saveEntry(entry);
+        store.saveEntry(entry);
         PreviewState cleared = clearCameraPreview(player);
         refreshCameraMarkers(entry);
         if (cleared != null && player.teleport(cleared.returnLocation())) {
@@ -1565,8 +1516,6 @@ public final class CompetitionModule {
     }
 
     public void shutdown() {
-        captures.close();
-        preparingSubmissions.clear();
         for (Player player : Bukkit.getOnlinePlayers()) {
             if (worlds.isSurvivalWorld(player.getWorld())) {
                 saveSurvivalState(player);
@@ -1686,7 +1635,7 @@ public final class CompetitionModule {
             return;
         }
         invitesByTarget.remove(targetKey);
-        saveEntry(entry);
+        store.saveEntry(entry);
         teleportToEntry(target, entry, false);
         message(target, NamedTextColor.GREEN, "Team invite accepted.");
         notifyEntry(entry, target.getName() + " joined the team.");
@@ -1711,7 +1660,7 @@ public final class CompetitionModule {
             return;
         }
         entry.removeMember(key);
-        saveEntry(entry);
+        store.saveEntry(entry);
         currentEntryByPlayer.remove(player.getUniqueId());
         teleportHub(player);
         message(player, NamedTextColor.GREEN, "You left the team.");
@@ -1824,7 +1773,6 @@ public final class CompetitionModule {
             return;
         }
         boolean playerWasInEntry = isInEntryBuild(player, entry);
-        invalidateGallery(entry);
         message(player, NamedTextColor.YELLOW, "Reset started. All blocks in this entry will be restored.");
         cancelPendingPeopleEntry(entry.id());
         clearCameraMarkers(entry);
@@ -1833,7 +1781,7 @@ public final class CompetitionModule {
             entry.clearCameraPoses();
             entry.title("");
             entry.description("");
-            saveEntry(entry);
+            store.saveEntry(entry);
             refreshCameraMarkers(entry);
             if (player.isOnline()) {
                 if (playerWasInEntry) {
@@ -1856,17 +1804,11 @@ public final class CompetitionModule {
             return;
         }
         boolean playerWasInEntry = isInEntryBuild(player, entry);
-        invalidateGallery(entry);
         cancelPendingPeopleEntry(entry.id());
         clearCameraMarkers(entry);
         evacuateEntry(entry);
         Runnable finishDelete = () -> {
             store.deleteEntry(entry.id());
-            try {
-                galleryPublisher.remove(entry.id());
-            } catch (IOException exception) {
-                plugin.getLogger().log(java.util.logging.Level.WARNING, "Deleted entry images could not be removed from disk.", exception);
-            }
             campusChartMapsByEntry.remove(entry.id());
             currentEntryByPlayer.values().removeIf(id -> id.equals(entry.id()));
             if (player.isOnline()) {
@@ -1906,7 +1848,7 @@ public final class CompetitionModule {
             return;
         }
         entry.title(normalized);
-        saveEntry(entry);
+        store.saveEntry(entry);
         message(player, NamedTextColor.GREEN, "Project title saved.");
     }
 
@@ -1919,7 +1861,7 @@ public final class CompetitionModule {
             return;
         }
         entry.description(normalized);
-        saveEntry(entry);
+        store.saveEntry(entry);
         message(player, NamedTextColor.GREEN, "Project description saved.");
     }
 
@@ -1935,7 +1877,7 @@ public final class CompetitionModule {
         }
         entry.title(normalizedTitle);
         entry.description(normalizedDescription);
-        saveEntry(entry);
+        store.saveEntry(entry);
         message(player, NamedTextColor.GREEN,
                 "Submission details saved. Use Entry Controls to open Build Options and submit when your cameras are ready.");
         return DetailsUpdateResult.SAVED;
@@ -1964,43 +1906,13 @@ public final class CompetitionModule {
             return;
         }
         if (entry.cameraPoses().isEmpty()) {
-            message(player, NamedTextColor.RED, "Save at least one camera view before submitting. Its image is generated automatically.");
+            message(player, NamedTextColor.RED, "Save at least one camera view before submitting.");
             return;
         }
-        SubmissionPreparation preparation = new SubmissionPreparation(entry.savedCameraSlots().size());
-        preparingSubmissions.put(entry.id(), preparation);
-        invalidateGallery(entry);
-        synchronizeEntryModes(entry);
-        message(player, NamedTextColor.AQUA, "Preparing your submission images. Building is paused until all views are ready; publication is automatic.");
-        for (int slot : entry.savedCameraSlots()) {
-            boolean queued = captures.capture(entry, slot, result -> completeSubmissionCapture(player, entry, preparation, result));
-            if (!queued) {
-                completeSubmissionCapture(player, entry, preparation,
-                        new CameraCaptureService.Result(false, "The image queue is busy. Please submit again in a moment."));
-                break;
-            }
-        }
-    }
-
-    private void completeSubmissionCapture(Player player, Entry entry, SubmissionPreparation preparation, CameraCaptureService.Result result) {
-        if (preparingSubmissions.get(entry.id()) != preparation || store.entry(entry.id()).orElse(null) != entry) return;
-        if (!result.isSuccess()) {
-            preparingSubmissions.remove(entry.id());
-            captures.cancel(entry.id());
-            synchronizeEntryModes(entry);
-            if (player.isOnline()) message(player, NamedTextColor.RED, "Submission was not published. " + result.message() + " Editing is available again.");
-            return;
-        }
-        preparation.remaining--;
-        if (preparation.remaining > 0) return;
-        preparingSubmissions.remove(entry.id());
         entry.submit(Instant.now());
-        saveEntry(entry);
+        store.saveEntry(entry);
         synchronizeEntryModes(entry);
-        if (player.isOnline()) {
-            message(player, NamedTextColor.GREEN, "Entry submitted, published, and locked. Use /entry unlock to continue editing.");
-            sendGalleryLink(player, entry);
-        }
+        message(player, NamedTextColor.GREEN, "Entry submitted and locked. Use /entry unlock to continue editing.");
     }
 
     public void unlockEntry(Player player, Entry entry) {
@@ -2017,74 +1929,10 @@ public final class CompetitionModule {
         if (!ensureOwnedEntryAccess(player, entry)) {
             return;
         }
-        preparingSubmissions.remove(entry.id());
-        captures.cancel(entry.id());
         entry.clearSubmission();
-        saveEntry(entry);
-        synchronizeEntryModes(entry);
-        message(player, NamedTextColor.YELLOW, "Submission unlocked and removed from the public gallery. Your private preview remains available; re-submit after changes.");
-    }
-
-    private void saveEntry(Entry entry) {
         store.saveEntry(entry);
-        galleryPublisher.update(entry);
-    }
-
-    private void invalidateGallery(Entry entry) {
-        captures.cancel(entry.id());
-        try {
-            galleryPublisher.invalidateAll(entry);
-        } catch (IOException exception) {
-            plugin.getLogger().log(java.util.logging.Level.WARNING, "Camera image cache invalidation could not be persisted.", exception);
-        }
-    }
-
-    private void invalidateCameraImage(Entry entry, int slot) {
-        captures.cancel(entry.id(), slot);
-        try {
-            galleryPublisher.invalidateImage(entry, slot);
-        } catch (IOException exception) {
-            plugin.getLogger().log(java.util.logging.Level.WARNING, "Camera image cache invalidation could not be persisted.", exception);
-        }
-    }
-
-    private void queueCameraImage(Player player, Entry entry, int slot) {
-        boolean queued = captures.capture(entry, slot, result -> {
-            if (store.entry(entry.id()).orElse(null) != entry || !player.isOnline()) return;
-            if (!result.isSuccess()) {
-                message(player, NamedTextColor.YELLOW, "Camera " + slot + " viewpoint saved. " + result.message());
-                return;
-            }
-            message(player, NamedTextColor.GREEN, "Camera " + slot + " image is ready on your private website preview.");
-            sendGalleryLink(player, entry);
-        });
-        message(player, queued ? NamedTextColor.AQUA : NamedTextColor.YELLOW, queued
-                ? "Generating a server-rendered image of this view automatically..."
-                : "Image queue is busy. Your viewpoint is saved; submitting will generate the image automatically.");
-    }
-
-    private void recoverSubmittedImages(Entry entry) {
-        if (!entry.submitted() || isPreparingSubmission(entry) || Bukkit.getWorld(entry.worldName()) == null) return;
-        for (int slot : entry.savedCameraSlots()) {
-            CameraCaptureService.Status status = captures.status(entry, slot);
-            boolean isPending = status == CameraCaptureService.Status.QUEUED
-                    || status == CameraCaptureService.Status.CAPTURING || status == CameraCaptureService.Status.RENDERING;
-            if (galleryPublisher.hasImage(entry, slot) || isPending) continue;
-            captures.capture(entry, slot, result -> finishSubmittedRecovery(entry, result));
-        }
-    }
-
-    private void finishSubmittedRecovery(Entry entry, CameraCaptureService.Result result) {
-        if (store.entry(entry.id()).orElse(null) != entry || !entry.submitted()) return;
-        if (!result.isSuccess()) {
-            notifyEntry(entry, "A saved submission image could not be restored. Unlock and re-submit to retry.");
-            return;
-        }
-        if (!entry.savedCameraSlots().stream().allMatch(slot -> galleryPublisher.hasImage(entry, slot))) return;
-        notifyEntry(entry, "Saved submission images are ready on the website.");
-        for (Player online : Bukkit.getOnlinePlayers()) {
-            if (entry.isMember(participantKey(online))) sendGalleryLink(online, entry);
-        }
+        synchronizeEntryModes(entry);
+        message(player, NamedTextColor.YELLOW, "Submission unlocked. You can edit your build again.");
     }
 
     private void giveHubItems(Player player) {
@@ -2455,7 +2303,6 @@ public final class CompetitionModule {
         }
         for (Entry entry : store.entries()) {
             refreshCameraMarkers(entry);
-            recoverSubmittedImages(entry);
         }
     }
 
@@ -3084,7 +2931,7 @@ public final class CompetitionModule {
         UNAUTHENTICATED(NamedTextColor.RED, "Authenticate first."),
         NOT_OWNER(NamedTextColor.RED, "That is not one of your entries."),
         SUBMITTED(NamedTextColor.RED, "This entry is submitted and locked. Use /entry unlock first."),
-        PREPARING(NamedTextColor.YELLOW, "Submission images are being prepared. Use /entry unlock to cancel and resume editing."),
+        PREPARING(NamedTextColor.YELLOW, "This campus is waiting for review or setup. Try again after it is ready."),
         RESETTING(NamedTextColor.YELLOW, "This entry is already being reset or changed. Please wait for it to finish.");
 
         private final NamedTextColor color;
@@ -3097,14 +2944,6 @@ public final class CompetitionModule {
     }
 
     private record TeamInvite(UUID entryId, String inviterKey, Instant expiresAt) {
-    }
-
-    private static final class SubmissionPreparation {
-        private int remaining;
-
-        private SubmissionPreparation(int remaining) {
-            this.remaining = remaining;
-        }
     }
 
     private record CampusReturn(UUID entryId, UUID worldId, Location position, boolean flying) { }

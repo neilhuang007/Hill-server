@@ -24,7 +24,6 @@ public final class Entry {
     private boolean submitted;
     private Instant submittedAt;
     private String selectedBuildingId;
-    private String previewToken;
     private final ArrayList<CameraPose> cameraPoses;
 
     public Entry(UUID id, Category category, Set<String> members, String worldName, BuildRegion region, int allocationIndex) {
@@ -37,7 +36,6 @@ public final class Entry {
         this.title = "";
         this.description = "";
         this.selectedBuildingId = "";
-        this.previewToken = UUID.randomUUID().toString().replace("-", "");
         this.cameraPoses = new ArrayList<>();
         for (int slot = 0; slot < MAX_CAMERA_SLOTS; slot++) {
             this.cameraPoses.add(null);
@@ -142,18 +140,6 @@ public final class Entry {
     public void selectedBuildingId(String selectedBuildingId) {
         this.selectedBuildingId = selectedBuildingId == null ? "" : selectedBuildingId;
         clearSubmission();
-    }
-
-    /** Private capability for draft viewing; never included in public gallery metadata. */
-    public String previewToken() {
-        return previewToken;
-    }
-
-    public void previewToken(String previewToken) {
-        if (previewToken == null || !previewToken.matches("[A-Za-z0-9_-]{22,64}")) {
-            return;
-        }
-        this.previewToken = previewToken;
     }
 
     public boolean submitted() {

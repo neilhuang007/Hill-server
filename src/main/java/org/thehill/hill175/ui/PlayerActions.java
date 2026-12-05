@@ -266,7 +266,6 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 input(p, Material.WRITABLE_BOOK, "Edit Description", "entry description", field("Description", "", Entry.MAX_DESCRIPTION_LENGTH)),
                 command(p, Material.ENDER_EYE, "Camera Controls", "Save camera views.", "camera"),
                 command(p, Material.BARRIER, "Exit Camera Preview", "Leave the camera view.", "camera exit")));
-        if (competition.galleryEnabled()) screen.add(command(p, Material.PAINTING, "Gallery Preview", "See your gallery page.", "entry website"));
         back(screen, p);
         screen.show(p);
     }

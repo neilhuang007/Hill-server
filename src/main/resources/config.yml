@@ -104,8 +104,8 @@ privacy:
   # Purge this audit data 30 days after the event; the exact event-end timestamp is not configured yet.
   connection-audit-retention-days-after-event: 30
 
-# Enable the gallery only on installations that publish it.
-gallery:
+# Enable the public tour only on installations that host the campus website.
+campus-site:
   enabled: false
   port: 8788
   public-base-url: http://localhost:8788

@@ -1,4 +1,4 @@
-"""Publish configured campus downloads, gallery and Bedrock signaling through nginx."""
+"""Publish configured campus downloads, the public campus tour and Bedrock signaling through nginx."""
 import argparse
 import importlib.util
 import os
@@ -20,7 +20,7 @@ def sites(values):
     auth.CONFIG.validate(values)
     result = []
     for key, port, signaling in (
-        ('HILL175_GALLERY_PUBLIC_URL', 8788, False),
+        ('HILL175_CAMPUS_SITE_PUBLIC_URL', 8788, False),
         ('HILL175_BEDROCK_PUBLIC_URL', int(values.get('HILL175_BEDROCK_PORT', '19132')), True),
     ):
         if key in values:

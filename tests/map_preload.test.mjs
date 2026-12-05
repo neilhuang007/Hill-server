@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { runInNewContext } from "node:vm";
 import test from "node:test";
 
-const source = await readFile(new URL("../src/main/resources/gallery/map-preload.js", import.meta.url), "utf8");
+const source = await readFile(new URL("../src/main/resources/campus-site/map-preload.js", import.meta.url), "utf8");
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
 test("idle preload stays small and visitor intent resumes without duplicate downloads", async () => {

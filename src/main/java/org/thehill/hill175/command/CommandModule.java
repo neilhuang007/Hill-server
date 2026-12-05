@@ -35,7 +35,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
             case "register" -> register(player, args);
             case "login" -> login(player, args);
             case "verify" -> verify(player, args);
-            case "hill175", "competition" -> competitionMenu(player);
+            case "competition" -> competitionMenu(player);
             case "hub", "lobby", "help" -> routedUtility(player, command.getName().toLowerCase(Locale.ROOT), args);
             case "rules" -> rules(player);
             case "entry" -> entry(player, args);
@@ -140,8 +140,6 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                 if (competition.currentEntry(player).isPresent()) menus.openCampusMap(player);
                 else menus.showBuildingMap(player);
             }
-            case "website", "web" -> competition.currentEntry(player).ifPresentOrElse(
-                    entry -> menus.showWebsite(player, entry), () -> menus.openMain(player));
             case "reset" -> competition.currentEntry(player)
                     .filter(entry -> entry.isMember(competition.participantKey(player)))
                     .ifPresentOrElse(
@@ -189,7 +187,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                     );
             case "unlock" -> competition.unlock(player);
             default -> {
-                player.sendMessage("Use /entry [home|list|visit|map|website|reset|delete|submit|unlock].");
+                player.sendMessage("Use /entry [home|list|visit|map|reset|delete|submit|unlock].");
                 player.sendMessage("/entry create|switch <journey|place|people>; /entry title <title>; /entry description <description>.");
             }
         }
@@ -286,7 +284,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
         String action = args[0].toLowerCase(Locale.ROOT);
         List<String> choices = switch (name) {
             case "entry" -> args.length == 1
-                    ? List.of("create", "home", "list", "visit", "map", "website", "reset", "delete", "switch", "title", "description", "submit", "unlock")
+                    ? List.of("create", "home", "list", "visit", "map", "reset", "delete", "switch", "title", "description", "submit", "unlock")
                     : args.length == 2 && (action.equals("create") || action.equals("switch")) ? List.of("journey", "place", "people") : List.of();
             case "team" -> args.length == 1 ? List.of("invite", "accept", "leave")
                     : args.length != 2 ? List.of() : switch (action) {

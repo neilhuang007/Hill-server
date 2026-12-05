@@ -156,13 +156,12 @@ blocked to preserve permanent ownership.
 | `/verify reset` | Verify your Hill account in the school lobby to set or replace an optional server password |
 | `/register <password> <repeatPassword>` | Register for the development demo |
 | `/login [password]` | Open the password form, or sign in with the server password for this Minecraft account. Prefer the form on shared devices: a client can save typed commands in its history. |
-| `/hill175`, `/competition` | Open competition menus |
+| `/competition` | Open competition menus |
 | `/hub` | Return to exhibition hub |
 | `/rules` | Read rules |
 | `/entry create <journey\|place\|people>` | Create an entry |
 | `/entry home`, `/entry visit` | Go to your entry or browse others |
 | `/entry map` | Open building selection or campus navigation |
-| `/entry website` | Open your private draft or published entry on the local gallery |
 | `/entry reset`, `/entry delete`, `/entry switch <category>` | Manage build space |
 | `/entry title <text>`, `/entry description <text>` | Edit submission information |
 | `/entry submit`, `/entry unlock` | Competition entries: capture/publish/lock or reopen. In a personal campus: Send My Build, or cancel the waiting request |
@@ -182,18 +181,9 @@ The view locks and **Exit Camera Preview**
 is selected in the hotbar; use it to return. `/camera exit` is also available.
 Owners have a separate remove-current-camera item; visitors cannot remove poses.
 
-Each camera save also generates a website image automatically. Open **Entry
-Controls → Website Preview** to see it. Images are server-rendered block previews,
-not native client screenshots: client textures, shaders, entities and sign text
-are not included. Replacing or removing a saved camera requires confirmation;
-the capture item never silently overwrites a full set of three views.
-
-Submission requires at least one saved camera; title and description are optional.
-Confirm **Submit Entry** to pause editing, generate fresh images, then publish and
-lock automatically. A capture failure restores editing and explains how to retry.
-Unlocking immediately removes the public listing. Draft links remain private to
-their holders. The initial gallery runs only at `http://localhost:8788` on the
-server computer; see [local gallery setup](build-gallery.md).
+Camera views are saved in the game. Replacing or removing a saved view requires confirmation.
+Save at least one view, then choose **Submit Entry** to lock your build for review.
+Use `/entry unlock` to resume editing.
 
 Resetting/deleting/switching an entry changes its build space. Template upgrades
 preserve existing People worlds until an explicit entry reset or replacement.

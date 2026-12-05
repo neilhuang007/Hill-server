@@ -1,4 +1,4 @@
-package org.thehill.hill175.gallery;
+package org.thehill.hill175.site;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -22,8 +22,7 @@ class CampusSiteFilesTest {
         Files.writeString(tile, "rendered tile");
         Files.writeString(site.resolve("map/settings.json"), "{}");
         Files.writeString(site.resolve("map/maps/campus/live/players.json"), "[]");
-        var publisher = new EntryGalleryPublisher(root.resolve("gallery"), List.of());
-        try (var server = new GalleryHttpServer(0, publisher, root.resolve("assets"), site)) {
+        try (var server = new CampusSiteServer(0, root.resolve("assets"), site)) {
             server.start();
             var client = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + server.port();
@@ -68,8 +67,7 @@ class CampusSiteFilesTest {
         Files.writeString(site.resolve("map/sql.php"), "never execute or expose");
         Files.writeString(site.resolve("provenance.json"), "private source paths");
         Files.writeString(site.resolve("snapshot/level.dat"), "world settings");
-        var publisher = new EntryGalleryPublisher(root.resolve("gallery"), List.of());
-        try (var server = new GalleryHttpServer(0, publisher, root.resolve("assets"), site)) {
+        try (var server = new CampusSiteServer(0, root.resolve("assets"), site)) {
             server.start();
             var client = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + server.port();
@@ -91,11 +89,14 @@ class CampusSiteFilesTest {
             var language = client.send(HttpRequest.newBuilder(URI.create(base + "/map/lang/en.conf")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals("map language", language.body());
             var home = client.send(HttpRequest.newBuilder(URI.create(base + "/")).build(), HttpResponse.BodyHandlers.ofString());
-            assertTrue(home.body().contains("alt=\"Hill School Minecraft Edition\""));
+            assertTrue(home.body().contains("alt=\"Hill: Minecraft Edition\""));
             assertFalse(home.body().contains("THE EXHIBITION"));
             assertFalse(home.headers().firstValue("Content-Security-Policy").orElseThrow().contains("'unsafe-eval'"));
             assertTrue(home.body().contains("/site-assets/campus-garden.png"));
             assertTrue(home.body().contains("href=\"/visit/\""));
+            for (String retired : List.of("/gallery.css", "/gallery.js", "/api/entries", "/preview/" + "a".repeat(32), "/api/preview/" + "a".repeat(32))) {
+                assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + retired)).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
+            }
             for (String privateUi : List.of("/download", "server IP", "thehill.org", "welcome", "/gallery")) {
                 assertFalse(home.body().contains(privateUi), privateUi);
             }

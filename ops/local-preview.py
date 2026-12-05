@@ -75,11 +75,12 @@ def main():
     if not revision:
         raise ValueError('Campus template must identify its explicitly selected revision.')
     info = {'state': 'starting', 'supervisor_pid': os.getpid(), 'java': '127.0.0.1:25568',
-            'bedrock': f'{address}:19134', 'gallery': 'http://localhost:8789',
+            'bedrock': f'{address}:19134', 'campus_site': 'http://localhost:8789',
             'campus': revision.group(1), 'authentication': 'development with Xbox validation for Bedrock'}
     with status.open('x', encoding='utf-8') as output:
         json.dump(info, output, indent=2)
     stop.unlink(missing_ok=True)
+    os.environ.pop('HILL175_CAMPUS_SITE_PUBLIC_URL', None)
     os.environ.pop('HILL175_GALLERY_PUBLIC_URL', None)
     try:
         config_file.write_text(header + '\n' + json.dumps(config, indent=2) + '\n', encoding='utf-8')

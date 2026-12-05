@@ -7,7 +7,6 @@
 - [Player workflow and commands](operations/player-guide.md)
 * [Blueprint requests and campus sync](operations/blueprint-review.md)
 * [Staff incident timeline and visual recordings](operations/incident-replay.md)
-- [Local Stoneborn build gallery](operations/build-gallery.md)
 - [Player action map and smoke evidence](operations/player-experience-review.md)
 - [Campus template operation](CAMPUS_TEMPLATE.md)
 - [Smoke checks](SMOKE_TEST.md)

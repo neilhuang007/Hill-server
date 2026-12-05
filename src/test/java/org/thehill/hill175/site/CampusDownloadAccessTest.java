@@ -1,4 +1,4 @@
-package org.thehill.hill175.gallery;
+package org.thehill.hill175.site;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -23,8 +23,7 @@ class CampusDownloadAccessTest {
         Files.writeString(root.resolve("download-password.properties"), "old private password verifier");
         Files.createDirectories(root.resolve("assets"));
         Files.writeString(root.resolve("assets/join-java-address.jpg"), "old private join instructions");
-        var publisher = new EntryGalleryPublisher(root.resolve("gallery"), List.of());
-        try (var server = new GalleryHttpServer(0, publisher, root.resolve("assets"), root)) {
+        try (var server = new CampusSiteServer(0, root.resolve("assets"), root)) {
             server.start();
             var client = HttpClient.newHttpClient();
             String base = "http://127.0.0.1:" + server.port();

@@ -22,7 +22,7 @@ import org.thehill.hill175.listener.ServerListBrand;
 import org.thehill.hill175.ui.HubNpcModule;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
-import org.thehill.hill175.gallery.GalleryHttpServer;
+import org.thehill.hill175.site.CampusSiteServer;
 import org.thehill.hill175.backup.CampusBackupService;
 import org.thehill.hill175.backup.CampusRecoveryService;
 import org.thehill.hill175.backup.CampusRecoveryPreview;
@@ -54,7 +54,7 @@ public final class Hill175Plugin extends JavaPlugin {
     private HubNpcModule hubNpcs;
     private WorldModule worlds;
     private MicrosoftSsoService schoolIdentity;
-    private GalleryHttpServer gallery;
+    private CampusSiteServer campusSite;
     private MenuModule menus;
     private org.thehill.hill175.ui.PlayerActions actions;
     private CampusRecoveryService campusBackups;
@@ -155,16 +155,13 @@ public final class Hill175Plugin extends JavaPlugin {
                 throw new UncheckedIOException("Cannot open Microsoft school verification safely.", exception);
             }
         }
-        if (competition.galleryEnabled()) {
-            java.nio.file.Path assets = java.nio.file.Path.of(getConfig().getString(
-                    "gallery.asset-directory", "plugins/Hill175/gallery-assets"));
-            if (!assets.isAbsolute()) assets = getServer().getWorldContainer().toPath().resolve(assets);
-            gallery = new GalleryHttpServer(getConfig().getInt("gallery.port", 8788), competition.galleryPublisher(), assets);
+        if (getConfig().getBoolean("campus-site.enabled", false)) {
+            campusSite = new CampusSiteServer(getConfig().getInt("campus-site.port", 8788), campusAssets());
             try {
-                gallery.start();
-                getLogger().info("Build gallery listening on loopback port " + gallery.port() + ".");
+                campusSite.start();
+                getLogger().info("Campus tour listening on loopback port " + campusSite.port() + ".");
             } catch (IOException exception) {
-                throw new UncheckedIOException("Cannot start the local build gallery.", exception);
+                throw new UncheckedIOException("Cannot start the campus tour.", exception);
             }
         }
         menus = new MenuModule(competition, worlds);
@@ -318,7 +315,7 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         initializeCampusWorkshop(pluginManager);
 
-        for (String commandName : List.of("register", "login", "verify", "hill175", "competition", "hub", "lobby", "help", "rules", "entry", "team", "camera")) {
+        for (String commandName : List.of("register", "login", "verify", "competition", "hub", "lobby", "help", "rules", "entry", "team", "camera")) {
             var command = Objects.requireNonNull(getCommand(commandName), "Missing command in plugin.yml: " + commandName);
             command.setExecutor(commands);
             command.setTabCompleter(commands);
@@ -345,11 +342,15 @@ public final class Hill175Plugin extends JavaPlugin {
                 : "Hill: Minecraft Edition competition server enabled with Microsoft school verification.");
     }
 
+    private java.nio.file.Path campusAssets() {
+        java.nio.file.Path assets = java.nio.file.Path.of(getConfig().getString(
+                "gallery.asset-directory", getConfig().getString("campus-site.asset-directory", "plugins/Hill175/gallery-assets")));
+        return assets.isAbsolute() ? assets : getServer().getWorldContainer().toPath().resolve(assets);
+    }
+
     private void initializeCampusWorkshop(PluginManager pluginManager) {
         CampusWorkshop workshop = new CampusWorkshop(competition, worlds);
-        java.nio.file.Path assets = java.nio.file.Path.of(getConfig().getString(
-                "gallery.asset-directory", "plugins/Hill175/gallery-assets"));
-        if (!assets.isAbsolute()) assets = getServer().getWorldContainer().toPath().resolve(assets);
+        java.nio.file.Path assets = campusAssets();
         java.nio.file.Path heldMap = assets.resolve("campus-held.png");
         if (java.nio.file.Files.isRegularFile(heldMap)) {
             try {
@@ -364,8 +365,9 @@ public final class Hill175Plugin extends JavaPlugin {
         CampusMapPack pack = null;
         if (java.nio.file.Files.isRegularFile(assets.resolve("campus-pack.zip"))) {
             String publicUrl = System.getenv("HILL175_CAMPUS_PACK_PUBLIC_URL");
+            if (publicUrl == null || publicUrl.isBlank()) publicUrl = System.getenv("HILL175_CAMPUS_SITE_PUBLIC_URL");
             if (publicUrl == null || publicUrl.isBlank()) publicUrl = System.getenv("HILL175_GALLERY_PUBLIC_URL");
-            if (publicUrl == null || publicUrl.isBlank()) publicUrl = getConfig().getString("gallery.public-base-url", "http://localhost:8788");
+            if (publicUrl == null || publicUrl.isBlank()) publicUrl = getConfig().getString("gallery.public-base-url", getConfig().getString("campus-site.public-base-url", "http://localhost:8788"));
             try { pack = new CampusMapPack(assets, publicUrl, getServer().getIp()); }
             catch (IOException | IllegalArgumentException exception) {
                 getLogger().log(java.util.logging.Level.WARNING, "Campus imagery is unavailable. Named selection remains active.", exception);
@@ -432,7 +434,7 @@ public final class Hill175Plugin extends JavaPlugin {
         if (locations != null) locations.close();
         if (campusBackups != null) campusBackups.close();
         if (menus != null) menus.shutdown();
-        if (gallery != null) gallery.close();
+        if (campusSite != null) campusSite.close();
         if (schoolIdentity != null && !getServer().isStopping()) {
             // Hot-disabling admission protection must not leave an unprotected production server open.
             getServer().shutdown();

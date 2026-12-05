@@ -1,4 +1,4 @@
-package org.thehill.hill175.gallery;
+package org.thehill.hill175.site;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -16,7 +16,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-class GalleryCampusPackTest {
+class CampusPackHttpTest {
     @TempDir Path directory;
     private final HttpClient client = HttpClient.newHttpClient();
 
@@ -26,8 +26,7 @@ class GalleryCampusPackTest {
         Files.write(assets.resolve("campus-pack.zip"), zip);
         Files.write(assets.resolve("campus-map.png"), new byte[]{(byte)137, 80, 78, 71});
         Files.writeString(assets.resolve("campus-map-source.json"), "private provenance");
-        var publisher = new EntryGalleryPublisher(directory.resolve("gallery"), List.of());
-        try (var server = new GalleryHttpServer(0, publisher, assets)) {
+        try (var server = new CampusSiteServer(0, assets)) {
             server.start();
             String base = "http://127.0.0.1:" + server.port();
             var pack = new CampusMapPack(assets, base);
@@ -46,8 +45,7 @@ class GalleryCampusPackTest {
     @Test void oversizedFilesAndInsecurePublicAddressesAreRejected() throws Exception {
         Path assets = Files.createDirectories(directory.resolve("assets"));
         Files.write(assets.resolve("campus-pack.zip"), new byte[8 * 1024 * 1024 + 1]);
-        var publisher = new EntryGalleryPublisher(directory.resolve("gallery"), List.of());
-        try (var server = new GalleryHttpServer(0, publisher, assets)) {
+        try (var server = new CampusSiteServer(0, assets)) {
             server.start();
             assertEquals(404, get("http://127.0.0.1:" + server.port() + "/campus-pack.zip").statusCode());
             assertThrows(java.io.IOException.class, () -> new CampusMapPack(assets, "http://localhost:8789"));

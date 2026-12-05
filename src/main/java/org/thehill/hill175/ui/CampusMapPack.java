@@ -30,7 +30,7 @@ public final class CampusMapPack {
         if (!isAllowedBase(base, gameBindAddress)) throw new IllegalArgumentException("Campus pack requires HTTPS, loopback, or the game's bound private LAN address.");
         Path file = assetDirectory.resolve("campus-pack.zip");
         if (!Files.isRegularFile(file, LinkOption.NOFOLLOW_LINKS) || Files.size(file) > 8 * 1024 * 1024) {
-            throw new IOException("Prepare campus-pack.zip in the gallery asset directory first.");
+            throw new IOException("Prepare campus-pack.zip in the campus asset directory first.");
         }
         if (!file.toRealPath().getParent().equals(assetDirectory.toRealPath())) throw new IOException("Campus pack escaped the asset directory.");
         sha1 = sha1(Files.readAllBytes(file));

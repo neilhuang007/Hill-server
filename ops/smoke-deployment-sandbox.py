@@ -123,7 +123,7 @@ def main():
         print('Verified pinned Paper, WorldEdit, LuckPerms, Restic checksums.')
         checked(args.docker, 'run', '-d', '--name', container, '--memory', '6g',
                 '--cpus', '4', '--network', 'bridge',
-                '-e', 'HILL175_GALLERY_PUBLIC_URL=https://builds.example.invalid',
+                '-e', 'HILL175_CAMPUS_SITE_PUBLIC_URL=https://builds.example.invalid',
                 '-e', 'HILL175_STUDENT_DOWNLOAD_URL=https://builds.example.invalid/student-map/',
                 '-e', 'HILL175_PACKET_REPLAY_ENABLED=' + ('true' if replay_files else 'false'),
                 'eclipse-temurin:25-jdk', 'sleep', 'infinity', capture=True)

@@ -21,10 +21,8 @@ separate remote baseline checks from the current local implementation. Use JDK 2
 for `./gradlew.bat clean test jar`. Against the local development server:
 
 ```powershell
-node ops/smoke-camera-gallery.mjs
 node ops/smoke-building-selection.mjs
 node ops/smoke-player.mjs people-campus-template
-py tests/gallery_browser_smoke.py --base-url http://127.0.0.1:8788
 ```
 
 `ops/run-bedrock-smoke.py` starts its own disposable loopback Paper/Geyser/Floodgate
@@ -111,13 +109,10 @@ operate the Minecraft app or require manual player actions. See
 9. Run `/entry title <title>`.
 10. Run `/entry description <description>`.
 11. Open Entry Controls, choose Submit Entry, then Confirm Submission. Title and
-    description are optional; at least one camera is required. Confirm editing
-    pauses while all camera images regenerate and the gallery publishes automatically.
-12. Confirm the entry changes to read-only Spectator Mode for both team members
-    and its website page shows the newly captured views.
+    description are optional; at least one camera is required. Confirm the entry locks immediately.
+12. Confirm the entry changes to Spectator Mode for both team members.
 13. Confirm reset/delete/switch/title/description/camera/team changes are rejected while submitted.
-14. Run `/entry unlock`; confirm Creative Mode/building returns and public gallery
-    access is withdrawn. The holder's private preview remains available.
+14. Run `/entry unlock` and confirm building resumes.
 
 ## Persistence and restart
 

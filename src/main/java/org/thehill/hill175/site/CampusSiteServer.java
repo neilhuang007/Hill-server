@@ -1,4 +1,4 @@
-package org.thehill.hill175.gallery;
+package org.thehill.hill175.site;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
@@ -12,21 +12,16 @@ import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** Read-only gallery. The publisher, rather than the filesystem, authorizes every entry and image. */
-public final class GalleryHttpServer implements AutoCloseable {
+/** Serves the public campus tour and its fixed asset routes. */
+public final class CampusSiteServer implements AutoCloseable {
     private static final int maxAssetBytes = 512 * 1024;
     private static final int maxImageBytes = 8 * 1024 * 1024;
-    private static final String idPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
-    private static final String tokenPattern = "[A-Za-z0-9_-]{22,64}";
     private static final Map<String, String> pageResources = Map.of(
-            "/gallery.css", "text/css; charset=utf-8", "/gallery.js", "text/javascript; charset=utf-8",
             "/landing.css", "text/css; charset=utf-8",
             "/map-preload.js", "text/javascript; charset=utf-8",
             "/visit.js", "text/javascript; charset=utf-8", "/favicon.svg", "image/svg+xml");
@@ -38,7 +33,6 @@ public final class GalleryHttpServer implements AutoCloseable {
             "window-tl.png", "window-tr.png", "window-bl.png", "window-br.png", "window-tc.png", "window-bc.png",
             "window-top.png", "window-bottom.png", "window-left.png", "window-right.png",
             "minecraft.woff2", "item-compass_16.png");
-    private final EntryGalleryPublisher publisher;
     private final Path assetDirectory;
     private final CampusSiteFiles campusSite;
     private final int configuredPort;
@@ -46,26 +40,25 @@ public final class GalleryHttpServer implements AutoCloseable {
     private HttpServer server;
     private boolean isClosed;
 
-    public GalleryHttpServer(int port, EntryGalleryPublisher publisher, Path assetDirectory) {
-        this(port, publisher, assetDirectory, assetDirectory.resolve("campus-site"));
+    public CampusSiteServer(int port, Path assetDirectory) {
+        this(port, assetDirectory, assetDirectory.resolve("campus-site"));
     }
 
-    public GalleryHttpServer(int port, EntryGalleryPublisher publisher, Path assetDirectory, Path campusDirectory) {
-        if (port < 0 || port > 65535) throw new IllegalArgumentException("Gallery port must be 0..65535.");
+    public CampusSiteServer(int port, Path assetDirectory, Path campusDirectory) {
+        if (port < 0 || port > 65535) throw new IllegalArgumentException("Campus site port must be 0..65535.");
         configuredPort = port;
-        this.publisher = Objects.requireNonNull(publisher, "Gallery publisher is required.");
-        this.assetDirectory = Objects.requireNonNull(assetDirectory, "Gallery asset directory is required.").toAbsolutePath().normalize();
+        this.assetDirectory = Objects.requireNonNull(assetDirectory, "Campus site asset directory is required.").toAbsolutePath().normalize();
         this.campusSite = new CampusSiteFiles(Objects.requireNonNull(campusDirectory, "Campus site directory is required."));
         workers = new ThreadPoolExecutor(2, 2, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(32), task -> {
-            Thread worker = new Thread(task, "hill175-gallery-browser");
+            Thread worker = new Thread(task, "hill175-campus-site");
             worker.setDaemon(true);
             return worker;
         }, new ThreadPoolExecutor.AbortPolicy());
     }
 
     public synchronized void start() throws IOException {
-        if (isClosed) throw new IllegalStateException("Gallery service is closed.");
-        if (server != null) throw new IllegalStateException("Gallery service is already started.");
+        if (isClosed) throw new IllegalStateException("Campus site service is closed.");
+        if (server != null) throw new IllegalStateException("Campus site service is already started.");
         HttpServer created = HttpServer.create(new InetSocketAddress("127.0.0.1", configuredPort), 32);
         created.createContext("/", this::handle);
         created.setExecutor(workers);
@@ -90,7 +83,7 @@ public final class GalleryHttpServer implements AutoCloseable {
             } catch (IllegalArgumentException exception) {
                 notFound(exchange);
             } catch (IOException | RuntimeException exception) {
-                respond(exchange, 503, "application/json; charset=utf-8", "{\"error\":\"Gallery temporarily unavailable.\"}");
+                respond(exchange, 503, "application/json; charset=utf-8", "{\"error\":\"Campus site temporarily unavailable.\"}");
             }
         }
     }
@@ -101,7 +94,6 @@ public final class GalleryHttpServer implements AutoCloseable {
             notFound(exchange);
             return;
         }
-        if (path.startsWith("/api/")) { api(exchange, path); return; }
         if (exchange.getRequestURI().getRawQuery() != null) { notFound(exchange); return; }
         if (path.equals("/health")) { respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"ok\"}"); return; }
         if (path.equals("/robots.txt")) { respond(exchange, 200, "text/plain; charset=utf-8", "User-agent: *\nDisallow: /\n"); return; }
@@ -111,58 +103,14 @@ public final class GalleryHttpServer implements AutoCloseable {
         if (path.equals("/campus-pack.zip") || path.equals("/campus-map.png")) { campusAsset(exchange, path); return; }
         if (pageResources.containsKey(path)) { resource(exchange, path, pageResources.get(path)); return; }
         if (path.startsWith("/assets/")) { asset(exchange, path.substring(8)); return; }
-        if (path.matches("/preview/" + tokenPattern) && publisher.previewManifest(path.substring(9)).isPresent()) {
-            resource(exchange, "/index.html", "text/html; charset=utf-8");
-            return;
-        }
         notFound(exchange);
-    }
-
-    private void api(HttpExchange exchange, String path) throws IOException {
-        String query = exchange.getRequestURI().getRawQuery();
-        if (path.matches("/api/entries/" + idPattern + "/images/[1-3]")) {
-            image(exchange, path, query);
-            return;
-        }
-        if (query != null) { notFound(exchange); return; }
-        if (path.matches("/api/preview/" + tokenPattern)) {
-            json(exchange, publisher.previewManifest(path.substring(13)));
-            return;
-        }
-        notFound(exchange);
-    }
-
-    private void image(HttpExchange exchange, String path, String query) throws IOException {
-        String[] parts = path.split("/");
-        String token = imageToken(query);
-        Optional<byte[]> image = publisher.previewImage(UUID.fromString(parts[3]), Integer.parseInt(parts[5]), token);
-        if (image.isEmpty() || image.get().length > maxImageBytes) { notFound(exchange); return; }
-        respond(exchange, 200, "image/png", image.get());
-    }
-
-    private String imageToken(String query) {
-        if (query == null) return null;
-        if (query.length() > 160) throw new IllegalArgumentException("Invalid gallery image query.");
-        String token = null;
-        boolean hasVersion = false;
-        for (String part : query.split("&", -1)) {
-            if (token == null && part.matches("token=" + tokenPattern)) { token = part.substring(6); continue; }
-            if (!hasVersion && part.matches("version=[a-fA-F0-9]{64}")) { hasVersion = true; continue; }
-            throw new IllegalArgumentException("Invalid gallery image query.");
-        }
-        return token;
-    }
-
-    private void json(HttpExchange exchange, Optional<String> json) throws IOException {
-        if (json.isEmpty()) { notFound(exchange); return; }
-        respond(exchange, 200, "application/json; charset=utf-8", json.get());
     }
 
     private void resource(HttpExchange exchange, String path, String contentType) throws IOException {
-        try (InputStream stream = GalleryHttpServer.class.getResourceAsStream("/gallery" + path)) {
+        try (InputStream stream = CampusSiteServer.class.getResourceAsStream("/campus-site" + path)) {
             if (stream == null) { notFound(exchange); return; }
             byte[] bytes = stream.readNBytes(maxAssetBytes + 1);
-            if (bytes.length > maxAssetBytes) throw new IOException("Gallery resource is too large.");
+            if (bytes.length > maxAssetBytes) throw new IOException("Campus site resource is too large.");
             respond(exchange, 200, contentType, bytes);
         }
     }

@@ -13,7 +13,6 @@ import io.papermc.paper.registry.data.dialog.input.TextDialogInput;
 import io.papermc.paper.registry.data.dialog.type.DialogType;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -167,7 +166,7 @@ public final class MenuModule implements Listener {
 
         inventory.setItem(4, item(Material.NETHER_STAR, "Build Options",
                 List.of(
-                        preparing ? "Preparing images; your build is paused." : entry.submitted() ? "This entry is locked." : "Build, capture, then submit.",
+                        preparing ? "Your campus is waiting for review or setup." : entry.submitted() ? "This entry is locked." : "Build, capture, then submit.",
                         "Camera and navigation tools remain in the hotbar."
                 ), NamedTextColor.GOLD));
         inventory.setItem(10, entrySummary(entry));
@@ -203,12 +202,6 @@ public final class MenuModule implements Listener {
                 List.of("Open this entry in Visitor Mode."), NamedTextColor.YELLOW));
         session.actions.put(16, new MenuAction(ActionType.VISIT_ENTRY, entry.id(), null, 0));
 
-        if (competition.galleryEnabled()) {
-            inventory.setItem(18, item(Material.PAINTING, "Website Preview",
-                    List.of("See your camera images on the website.", "Draft previews use a private link."), NamedTextColor.AQUA));
-            session.actions.put(18, new MenuAction(ActionType.OPEN_WEBSITE, entry.id(), null, 0));
-        }
-
         inventory.setItem(19, item(Material.ENDER_EYE, "Camera Views",
                 List.of("Save, preview, replace or remove a view.", "Save at least one view before submitting."), NamedTextColor.AQUA));
         session.actions.put(19, new MenuAction(ActionType.OPEN_CAMERA_CONTROLS, entry.id(), null, 0));
@@ -220,7 +213,7 @@ public final class MenuModule implements Listener {
                 preparing ? "Cancel Submission Preparation" : entry.submitted() ? "Resume Editing" : "Submit Entry",
                 entry.submitted()
                         ? List.of("Unlock the entry and return to", "Owner Mode before the deadline.")
-                        : List.of("Generate fresh images and publish automatically.", "Your build becomes read-only."),
+                        : List.of("Submit your build for review.", "Your build becomes read-only."),
                 entry.submitted() ? NamedTextColor.YELLOW : NamedTextColor.GREEN));
         session.actions.put(21, new MenuAction(
                 entry.submitted() || preparing ? ActionType.TOGGLE_SUBMISSION : ActionType.CONFIRM_SUBMISSION,
@@ -470,18 +463,6 @@ public final class MenuModule implements Listener {
                         else showBuildingDirections(player, building.id());
                     }
                 }, () -> {});
-    }
-
-    public void showWebsite(Player player, Entry entry) {
-        String link = competition.galleryLink(player, entry);
-        player.closeInventory();
-        if (link == null || link.isBlank()) {
-            player.sendMessage(Component.text("Only signed-in members of this entry's team can open its preview.", NamedTextColor.YELLOW));
-            return;
-        }
-        player.sendMessage(Component.text("Open Website Preview", NamedTextColor.AQUA)
-                .clickEvent(ClickEvent.openUrl(link)));
-        player.sendMessage(Component.text("Camera images appear automatically after capture.", NamedTextColor.GRAY));
     }
 
     public void requestCameraSave(Player player, int slot) {
@@ -837,8 +818,7 @@ public final class MenuModule implements Listener {
                         "Title: " + (entry.title().isBlank() ? "use category name" : "ready"),
                         "Description: " + (entry.description().isBlank() ? "optional" : "ready"),
                         "Cameras: " + entry.cameraPoses().size() + "/3",
-                        "Images are captured and published automatically.",
-                        "Your build locks after the images are ready."
+                        "Submitting locks your build until you resume editing."
                 ),
                 "Confirm Submission",
                 ActionType.SUBMIT_ENTRY
@@ -1053,7 +1033,6 @@ public final class MenuModule implements Listener {
             case PREVIEW_AREA -> previewArea(player, action);
             case SINGLE_BUILDING -> showSingleBuildingMap(player);
             case SHOW_BOUNDARY -> competition.entry(action.entryId).ifPresent(entry -> showBoundary(player, entry));
-            case OPEN_WEBSITE -> competition.entry(action.entryId).ifPresent(entry -> showWebsite(player, entry));
             case CANCEL_BUILDING -> {
                 choosingSingleBuilding.remove(player.getUniqueId());
                 choosingBuilding.remove(player.getUniqueId());
@@ -1384,7 +1363,6 @@ public final class MenuModule implements Listener {
         SINGLE_BUILDING,
         SHOW_BOUNDARY,
         TRAVEL_BUILDING,
-        OPEN_WEBSITE,
         CANCEL_BUILDING,
         BUILDING_PAGE,
         NAVIGATION_PAGE,

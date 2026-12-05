@@ -47,21 +47,6 @@ function Assert-PaperProperties([string]$Path, [int]$Port) {
     }
 }
 
-function Assert-GalleryDisabled([string]$Path) {
-    # The staged Bukkit config uses an ordinary block mapping. Do not rewrite it.
-    $text = [IO.File]::ReadAllText($Path)
-    $headers = [regex]::Matches($text, '(?m)^(?:gallery|"gallery"|''gallery'')[ \t]*:.*$')
-    if ($headers.Count -ne 1 -or $headers[0].Value -cnotmatch '^gallery:[ \t]*(?:#.*)?\r?$' -or
-            $text -cmatch '(?m)^(?:gallery\.enabled|"gallery\.enabled"|''gallery\.enabled'')[ \t]*:') {
-        throw "Stage a single gallery: block with enabled: false in $Path."
-    }
-    $section = $text.Substring($headers[0].Index + $headers[0].Length) -csplit '(?m)^[^ \t\r\n#]', 2
-    $flags = [regex]::Matches($section[0], '(?m)^  (?:enabled|"enabled"|''enabled'')[ \t]*:.*$')
-    if ($flags.Count -ne 1 -or $flags[0].Value -cnotmatch '^  enabled:[ \t]+false[ \t]*(?:#.*)?\r?$') {
-        throw "Set gallery.enabled to false in $Path before launching the preview."
-    }
-}
-
 function Assert-PortAvailable([int]$Port) {
     $listeners = [Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners()
     if ($listeners.Port -contains $Port) { throw "TCP port $Port is already listening; stop the other listener first." }
@@ -97,7 +82,7 @@ foreach ($path in @($java, (Join-Path $runtime 'paper.jar'), $properties, $confi
     if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "Missing staged file: $path" }
 }
 Assert-PaperProperties $properties $port
-Assert-GalleryDisabled $config
+
 Assert-PortAvailable $port
 
 $startInfo = [Diagnostics.ProcessStartInfo]::new()
