@@ -85,7 +85,7 @@ def stageRuntime(args):
     shutil.copy2(repository / "server-config/spigot.yml", runtime / "spigot.yml")
     (runtime / "eula.txt").write_text("eula=true\n", encoding="utf-8")
     (runtime / "server.properties").write_text(serverProperties(args.javaPort), encoding="utf-8")
-    (runtime / '.hill175-smoke-fixture').write_text('Disposable Hill175 fixture\n', encoding='utf-8')
+    (runtime / '.hill175-smoke-fixture').write_text('Disposable Hill: Minecraft Edition fixture\n', encoding='utf-8')
     subprocess.run([sys.executable, str(repository / 'ops/install-campus-recovery.py'), 'install', '--runtime', str(runtime)], check=True)
     return runtime
 

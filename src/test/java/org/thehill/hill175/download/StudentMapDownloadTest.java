@@ -178,7 +178,7 @@ class StudentMapDownloadTest {
                 assertArrayEquals(mark, java.util.Arrays.copyOfRange(exported, exported.length - mark.length, exported.length));
                 assertTrue(zip.getComment().contains(fingerprint));
                 assertTrue(new String(zip.getInputStream(zip.getEntry("world/.hill175-copy.txt")).readAllBytes()).contains(fingerprint));
-                assertNotNull(zip.getEntry("Hill-175-terms.txt"));
+                assertNotNull(zip.getEntry("Hill Minecraft Edition Terms.txt"));
             }
             assertArrayEquals(region, Files.readAllBytes(savedRegion));
             assertEquals("no-store, max-age=0", response.headers().firstValue("cache-control").orElseThrow());

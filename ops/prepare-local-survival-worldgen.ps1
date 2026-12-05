@@ -108,7 +108,7 @@ function Read-WorldgenManifest([string]$Path) {
             Fail "unexpected version id for $($row.slug)"
         }
         if ($row.slug -eq 'tectonic' -or $row.project_title -eq 'Tectonic') {
-            Fail 'Tectonic is forbidden in the Hill175 Terralith stack'
+            Fail 'Tectonic is forbidden in the Hill: Minecraft Edition Terralith stack'
         }
         if ($row.loader -ne 'datapack') {
             Fail "$($row.slug) is not pinned as a datapack"
@@ -280,7 +280,7 @@ function Write-SeedIfMissing([string]$SeedFile) {
 
 function Write-RuntimeSurvivalConfig([string]$ConfigFile, [string]$Seed) {
     if (-not (Test-Path -LiteralPath $ConfigFile)) {
-        Fail "missing Hill175 runtime config: $ConfigFile"
+        Fail "missing Hill: Minecraft Edition runtime config: $ConfigFile"
     }
     $content = [System.IO.File]::ReadAllText($ConfigFile)
     $content = [regex]::Replace($content, "(?ms)\r?\n?# BEGIN Hill175 installer-managed survival\r?\n.*?# END Hill175 installer-managed survival\r?\n?", "`r`n")
@@ -445,7 +445,7 @@ function Install-WorldgenPacks($Rows, [string]$DatapacksDir, [string]$CacheDir) 
 
 function Write-PregenPlan([string]$Target) {
     $content = @"
-Hill175 survival pregen plan
+Hill: Minecraft Edition survival pregen plan
 radius_blocks=$PregenRadiusBlocks
 primary_world=$PrimaryWorldName
 survival_world=$SurvivalWorldName
@@ -509,4 +509,4 @@ Copy-Item -LiteralPath $Manifest -Destination (Join-Path $StateDir 'installed-ma
 [System.IO.File]::WriteAllText($ManifestMarker, "$manifestHash`n", [System.Text.UTF8Encoding]::new($false))
 Write-PregenPlan (Join-Path $StateDir 'pregen-plan.txt')
 
-Write-Host "Installed Hill175 survival worldgen datapacks into $DatapacksDir"
+Write-Host "Installed Hill: Minecraft Edition survival worldgen datapacks into $DatapacksDir"

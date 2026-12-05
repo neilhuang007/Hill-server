@@ -1,4 +1,4 @@
-"""Start, inspect or gracefully stop a prepared local Hill175 preview."""
+"""Start, inspect or gracefully stop a prepared local Hill: Minecraft Edition preview."""
 import argparse
 import importlib.util
 import ipaddress
@@ -37,7 +37,7 @@ def main():
     args = parser.parse_args()
     runtime = args.runtime.resolve(strict=True)
     if not runner.isFixturePath(runtime) or not (runtime / '.hill175-smoke-fixture').is_file():
-        raise ValueError('Use a prepared disposable Hill175 fixture.')
+        raise ValueError('Use a prepared disposable Hill: Minecraft Edition fixture.')
     status = runtime / 'local-preview.json'
     stop = runtime / 'local-preview.stop'
     if args.action == 'status':

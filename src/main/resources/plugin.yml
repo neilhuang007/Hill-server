@@ -3,9 +3,9 @@ version: '${version}'
 main: org.thehill.hill175.Hill175Plugin
 api-version: '26.2'
 load: POSTWORLD
-softdepend: [floodgate, WorldEdit, LuckPerms, FlashbackServer]
+softdepend: [floodgate, Geyser-Spigot, WorldEdit, LuckPerms, FlashbackServer]
 authors: [The Hill School]
-description: Hill School 175th Anniversary Minecraft competition server
+description: "Hill: Minecraft Edition competition server"
 commands:
   admin:
     description: Sign in as an administrator
@@ -41,14 +41,14 @@ commands:
     description: Create a server password for your connected Minecraft account
     usage: /register <password> <repeatPassword>
   login:
-    description: Sign in to Hill 175 with your server password
+    description: "Sign in to Hill: Minecraft Edition with your server password"
     usage: /login [password]
   hill175:
-    description: Open the Hill 175 competition menu
+    description: "Open the Hill: Minecraft Edition competition menu"
     aliases: [h175]
     usage: /hill175
   competition:
-    description: Open the Hill 175 competition menu
+    description: "Open the Hill: Minecraft Edition competition menu"
     usage: /competition
   hub:
     description: Return to the exhibition hub
@@ -60,7 +60,7 @@ commands:
     description: Show competition rules
     usage: /rules
   help:
-    description: Show Hill 175 competition commands
+    description: "Show Hill: Minecraft Edition competition commands"
     usage: /help
   entry:
     description: Manage competition entries

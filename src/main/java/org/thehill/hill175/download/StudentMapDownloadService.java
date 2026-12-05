@@ -336,7 +336,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
             audit.append(Instant.now(), "STARTED", ticket.player(), ticket.fingerprint(), artifact.mapDigest(), 0);
             started = true;
             exchange.getResponseHeaders().set("Content-Type", "application/zip");
-            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"Hill-175-Campus.zip\"");
+            exchange.getResponseHeaders().set("Content-Disposition", "attachment; filename=\"Hill Minecraft Edition Campus.zip\"");
             exchange.sendResponseHeaders(200, Files.size(file));
             byte[] bytes = new byte[64 * 1024];
             int count;

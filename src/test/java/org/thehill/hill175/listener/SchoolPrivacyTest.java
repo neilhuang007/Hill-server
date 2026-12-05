@@ -2,6 +2,8 @@ package org.thehill.hill175.listener;
 
 import com.destroystokyo.paper.event.server.PaperServerListPingEvent;
 import net.kyori.adventure.audience.Audience;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.PlayerDeathEvent;
@@ -9,6 +11,7 @@ import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
@@ -50,7 +53,12 @@ class SchoolPrivacyTest {
     @Test
     void hidesPlayerSamplesOnThePublicServerList() {
         PaperServerListPingEvent event = mock(PaperServerListPingEvent.class);
+        when(event.motd()).thenReturn(Component.text("Hill175 | Microsoft link preview"));
         listener(true).onServerListPing(event);
+        var advertised = ArgumentCaptor.forClass(Component.class);
+        verify(event).motd(advertised.capture());
+        assertEquals("Hill: Minecraft Edition | Microsoft link preview",
+                PlainTextComponentSerializer.plainText().serialize(advertised.getValue()));
         verify(event).setHidePlayers(true);
     }
 

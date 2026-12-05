@@ -106,7 +106,7 @@ public final class BedrockForms implements AutoCloseable {
         try {
             if (sender.getAsBoolean()) return true;
             activeForms.remove(pending.player().getUniqueId(), pending);
-            plugin.getLogger().warning("Floodgate declined a Hill175 form for an online Bedrock player.");
+            plugin.getLogger().warning("Floodgate declined a Hill: Minecraft Edition form for an online Bedrock player.");
             return false;
         } catch (RuntimeException exception) {
             activeForms.remove(pending.player().getUniqueId(), pending);
@@ -151,7 +151,7 @@ public final class BedrockForms implements AutoCloseable {
         try {
             transport.close(playerId);
         } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.WARNING, "Could not close a Hill175 Bedrock form.", exception);
+            plugin.getLogger().log(Level.WARNING, "Could not close a Hill: Minecraft Edition Bedrock form.", exception);
         }
     }
 
@@ -159,7 +159,7 @@ public final class BedrockForms implements AutoCloseable {
         Plugin floodgate = plugin.getServer().getPluginManager().getPlugin("floodgate");
         if (floodgate == null) return null;
         if (!floodgate.isEnabled()) {
-            throw new IllegalStateException("Installed Floodgate must be enabled before Hill175 forms start.");
+            throw new IllegalStateException("Installed Floodgate must be enabled before Hill: Minecraft Edition forms start.");
         }
         try {
             return new FloodgateTransport(floodgate.getClass().getClassLoader());

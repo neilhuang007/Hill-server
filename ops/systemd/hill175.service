@@ -1,5 +1,5 @@
 [Unit]
-Description=Hill School 175th Anniversary Minecraft Competition
+Description=Hill: Minecraft Edition
 After=network-online.target
 Wants=network-online.target
 

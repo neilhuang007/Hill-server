@@ -246,7 +246,7 @@ def prepare(output, logo, render, selection_path):
         level = nbtlib.load(source / 'level.dat')
         data = level['Data']
         data.pop('Player', None)
-        data['LevelName'] = nbtlib.String('The Hill School | 175th Anniversary')
+        data['LevelName'] = nbtlib.String('Hill: Minecraft Edition')
         data['GameType'] = nbtlib.Int(1)
         data['allowCommands'] = nbtlib.Byte(1)
         data['SpawnX'], data['SpawnY'], data['SpawnZ'] = map(nbtlib.Int, [137, 85, 24])

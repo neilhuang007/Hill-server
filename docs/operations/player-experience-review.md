@@ -67,7 +67,7 @@ scenarios are in `ops/smoke-player.mjs`. These are development-authentication
 clients, not a Microsoft tenant pilot.
 
 At the user's request, three clearly labelled smoke examples are now submitted
-to the **local** gallery: Hill 175 monument (Journey, three views), Chapel remodel
+to the **local** gallery: Hill: Minecraft Edition monument (Journey, three views), Chapel remodel
 (Place, three views), and Hill scene (People, two views). They were created by
 protocol clients using normal placement, camera and submission actions. These
 are demonstration entries, not student work. URLs are recorded in ignored

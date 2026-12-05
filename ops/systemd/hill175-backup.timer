@@ -1,5 +1,5 @@
 [Unit]
-Description=Daily Hill175 Paper runtime backup
+Description=Daily Hill: Minecraft Edition Paper runtime backup
 
 [Timer]
 OnCalendar=*-*-* 04:25:00

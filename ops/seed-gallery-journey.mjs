@@ -50,7 +50,7 @@ try {
     await command(`/register ${username} ${password} ${password}`,/Registration complete/);
     await command("/entry create journey",/Journey entry created/);
   }
-  await command("/entry title Smoke test - Hill 175 monument",/Project title saved/);
+  await command("/entry title Smoke test Hill: Minecraft Edition monument",/Project title saved/);
   await command("/entry description Local smoke-test example. Built by an automated player and submitted through the normal camera flow.",/Project description saved/);
   await bot.waitForChunksToLoad();
   const start=bot.entity.position.clone();

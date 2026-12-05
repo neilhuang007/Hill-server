@@ -415,7 +415,7 @@ public final class CompetitionModule {
         }
         String nicknameKey = participantKey(player);
         if (isReservedNpcNickname(nicknameKey)) {
-            message(player, NamedTextColor.RED, "That nickname is reserved for a Hill 175 category guide.");
+            message(player, NamedTextColor.RED, "That nickname is reserved for a Hill: Minecraft Edition category guide.");
             return;
         }
         if (store.account(nicknameKey).isPresent()) {
@@ -672,7 +672,7 @@ public final class CompetitionModule {
             };
         }
         if (store.account(participantKey(player)).isPresent()) {
-            return "Use /login <password> to enter Hill 175";
+            return "Use /login <password> to enter Hill: Minecraft Edition";
         }
         return "Use /register <password> <repeatPassword>";
     }
@@ -693,17 +693,17 @@ public final class CompetitionModule {
             message(player, NamedTextColor.WHITE, "Use the Campus Map to explore. Automatic backups run every five minutes; staff can restore them.");
             return;
         }
-        message(player, NamedTextColor.GOLD, "Hill 175 Competition Rules");
+        message(player, NamedTextColor.GOLD, "Hill: Minecraft Edition Competition Rules");
         message(player, NamedTextColor.WHITE, "Create up to two entries in different categories. Teams may have up to two people.");
         message(player, NamedTextColor.WHITE, "Build only in your entry. Visitors can fly and observe but cannot modify blocks.");
         message(player, NamedTextColor.WHITE, "Living mobs, portals, explosions, destructive commands, and bypass attempts are blocked.");
         message(player, NamedTextColor.WHITE, "Right-click Capture Camera View to save up to three submission views; click a camera marker to preview it.");
         message(player, NamedTextColor.WHITE, "Use /help, the Competition Compass, or Entry Controls instead of remembering long command chains.");
-        message(player, NamedTextColor.GRAY, "Main exhibition hub: the Hill 175 project world.");
+        message(player, NamedTextColor.GRAY, "Main exhibition hub: the Hill: Minecraft Edition project world.");
     }
 
     public void sendHelp(Player player) {
-        message(player, NamedTextColor.GOLD, "Hill 175 Commands");
+        message(player, NamedTextColor.GOLD, "Hill: Minecraft Edition Commands");
         if (!isAuthenticated(player)) {
             if (schoolSessions != null) {
                 sendAuthenticationInstructions(player);
@@ -1815,7 +1815,7 @@ public final class CompetitionModule {
 
     private void authenticateSchool(Player player, VerifiedSession session) {
         authenticate(player, session, session.origin() == VerifiedSession.Origin.ADMIN_PASSWORD
-                ? "Permanent Administrator access saved. You can join directly next time." : "You’re signed in. Welcome to Hill 175!");
+                ? "Permanent Administrator access saved. You can join directly next time." : "You’re signed in. Welcome to Hill: Minecraft Edition!");
     }
 
     public void resetEntry(Player player, Entry entry) {
@@ -2104,7 +2104,7 @@ public final class CompetitionModule {
         clearCompetitionItems(player);
         player.getInventory().setItem(0, competitionItem(Material.COMPASS, COMPASS_ITEM_ID, "Competition Compass",
                 "Open entries, visit builds, or create a project."));
-        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill 175 Rules",
+        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill: Minecraft Edition Rules",
                 "Right-click to review competition rules."));
         giveCampusSelectionMap(player);
         activeKitByPlayer.put(player.getUniqueId(), HUB_KIT);
@@ -2185,7 +2185,7 @@ public final class CompetitionModule {
                 "Right-click to return to the exhibition lobby."));
         player.getInventory().setItem(3, competitionItem(Material.ENDER_EYE, CAMERA_ITEM_ID, "Capture Camera View",
                 "Right-click once to save your exact position and view."));
-        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill 175 Rules",
+        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill: Minecraft Edition Rules",
                 "Right-click to review competition rules."));
         player.getInventory().setItem(6, competitionItem(Material.NETHER_STAR, ENTRY_MENU_ITEM_ID, "Entry Controls",
                 "Open the menu for this entry."));
@@ -2219,7 +2219,7 @@ public final class CompetitionModule {
                 "Right-click to return to the exhibition lobby."));
         player.getInventory().setItem(3, competitionItem(Material.ENDER_EYE, CAMERA_ITEM_ID, "Next Camera View",
                 "Right-click to view the next saved camera, or click a marker."));
-        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill 175 Rules",
+        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill: Minecraft Edition Rules",
                 "Right-click to review competition rules."));
         player.getInventory().setItem(6, competitionItem(owner ? Material.NETHER_STAR : Material.COMPASS,
                 owner ? ENTRY_MENU_ITEM_ID : COMPASS_ITEM_ID,
@@ -2238,7 +2238,7 @@ public final class CompetitionModule {
         // Marker/menu entry can start from any held slot. Put the exit control
         // directly in the player's hand on every entry and recovery path.
         player.getInventory().setHeldItemSlot(3);
-        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill 175 Rules",
+        player.getInventory().setItem(7, competitionItem(Material.WRITTEN_BOOK, RULES_ITEM_ID, "Hill: Minecraft Edition Rules",
                 "Right-click to review competition rules."));
         boolean owner = entry.isMember(participantKey(player));
         if (canEditEntry(player, entry)) {
@@ -2780,7 +2780,7 @@ public final class CompetitionModule {
 
     private void showAuthenticationTitle(Player player) {
         player.showTitle(net.kyori.adventure.title.Title.title(
-                Component.text("Hill 175", NamedTextColor.GOLD, TextDecoration.BOLD),
+                Component.text("Hill: Minecraft Edition", NamedTextColor.GOLD, TextDecoration.BOLD),
                 Component.text(schoolSessions == null ? "Sign in with your competition account" : authenticationHint(player), NamedTextColor.WHITE),
                 Title.Times.times(Duration.ZERO, Duration.ofSeconds(3), Duration.ZERO)
         ));
@@ -2791,7 +2791,7 @@ public final class CompetitionModule {
         player.clearTitle();
         player.showTitle(net.kyori.adventure.title.Title.title(
                 Component.text("Welcome, " + displayName, NamedTextColor.GOLD),
-                Component.text(parties == null ? "Hill 175 Minecraft Competition" : "Your Hill Campus", NamedTextColor.WHITE)
+                Component.text(parties == null ? "Hill: Minecraft Edition" : "Your Hill Campus", NamedTextColor.WHITE)
         ));
     }
 
@@ -3064,7 +3064,7 @@ public final class CompetitionModule {
     }
 
     private static void message(Player player, NamedTextColor color, String text) {
-        player.sendMessage(Component.text("[Hill 175] ", NamedTextColor.GOLD, TextDecoration.BOLD)
+        player.sendMessage(Component.text("[Hill: Minecraft Edition] ", NamedTextColor.GOLD, TextDecoration.BOLD)
                 .append(Component.text(text, color).decoration(TextDecoration.BOLD, false)));
     }
 

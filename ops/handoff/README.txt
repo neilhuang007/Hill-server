@@ -1,7 +1,7 @@
-Hill175 campus and exhibition hub - map folder handoff
+Hill: Minecraft Edition campus and exhibition hub map folders
 =====================================================
 
-This packet holds the maps the Hill175 server reads, each already in the folder
+This packet holds the maps the Hill: Minecraft Edition server reads, each already in the folder
 the server expects. Nothing in the server code names a map, version or archive:
 whatever is in these folders is what the server uses.
 
@@ -28,7 +28,7 @@ Installation
 
    If a folder already exists, move it aside as a backup first. Replace a whole
    folder; do not merge two revisions' files.
-4. Install or update the Hill175 server from the GitHub source:
+4. Install or update the Hill: Minecraft Edition server from the GitHub source:
      Windows: .\ops\prepare-local-runtime.ps1 -Runtime <server folder>
      Linux:   bash ops/install-server.sh --microsoft   (or --allow-development-auth)
    Both check these folders first and say which one is missing or incomplete.

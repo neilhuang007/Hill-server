@@ -1,4 +1,4 @@
-# Hill175 server smoke test
+# Hill: Minecraft Edition server smoke test
 
 Run against Minecraft Java Edition 26.2.
 

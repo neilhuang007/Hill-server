@@ -526,7 +526,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         } catch (RuntimeException exception) {
             disconnect(player);
             plugin.getLogger().warning("A verified player could not enter safely; the connection was closed.");
-            player.kick(Component.text("Hill 175 could not complete your admission. Please reconnect."));
+            player.kick(Component.text("Hill: Minecraft Edition could not complete your admission. Please reconnect."));
         }
     }
 

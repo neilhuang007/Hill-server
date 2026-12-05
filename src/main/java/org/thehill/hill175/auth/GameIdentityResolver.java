@@ -26,7 +26,7 @@ public final class GameIdentityResolver {
             return;
         }
         if (!floodgate.isEnabled()) {
-            throw new IllegalStateException("Installed Floodgate must be enabled before Hill175 authentication starts.");
+            throw new IllegalStateException("Installed Floodgate must be enabled before Hill: Minecraft Edition authentication starts.");
         }
         try {
             ClassLoader loader = floodgate.getClass().getClassLoader();

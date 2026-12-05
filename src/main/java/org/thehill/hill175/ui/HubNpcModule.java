@@ -117,7 +117,7 @@ public final class HubNpcModule implements Listener {
             removeCategoryNpcs();
             throw exception;
         }
-        plugin.getLogger().info("Hill 175 player hub guides ready: " + (categoryNpcs.size() + guideNpcs.size()) + "/" + expected + ".");
+        plugin.getLogger().info("Hill: Minecraft Edition player hub guides ready: " + (categoryNpcs.size() + guideNpcs.size()) + "/" + expected + ".");
     }
 
     public void shutdown() {

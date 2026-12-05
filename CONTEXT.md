@@ -1,4 +1,4 @@
-# Hill 175 Competition Domain Glossary
+# Hill: Minecraft Edition Competition Domain Glossary
 
 ## Terms
 
@@ -63,7 +63,7 @@ The state in which a Participant may fly through or inspect a Build Space but ca
 The protected world and restricted session state before school verification succeeds. Development mode instead uses `/login` or `/register`.
 
 ### Exhibition Hub
-The post-authentication ceremonial Hill 175 hall containing the Hill ram centerpiece, category selectors, rules, navigation, help, and archive displays.
+The post-authentication ceremonial Hill: Minecraft Edition hall containing the Hill ram centerpiece, category selectors, rules, navigation, help, and archive displays.
 
 ### Pending Registration
 A development-only reservation containing a nickname and password hash. Microsoft mode uses a five-minute browser challenge bound to a fresh game connection nonce, then a browser-only confirmation code entered with `/verify`.

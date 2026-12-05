@@ -1,4 +1,4 @@
-# Hill 175 Survival Worldgen
+# Hill: Minecraft Edition Survival Worldgen
 
 The public survival world uses a fresh Paper 26.2 vanilla-client datapack stack. The selected stack is pinned in `server-assets/survival-worldgen-manifest.tsv` from official Modrinth project/version API records:
 

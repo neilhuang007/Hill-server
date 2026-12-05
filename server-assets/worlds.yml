@@ -16,7 +16,7 @@ authentication:
     minecraft-version: 26.2
 
 hub:
-  name: Hill 175 Exhibition Hub 2026-08-26
+  name: "Hill: Minecraft Edition Exhibition Hub 2026-08-26"
   creator: Hill project owner
   selection: operator-installed folder; no name, version or checksum pin in code
   install-template: world-templates/hill_hub
@@ -43,7 +43,7 @@ generated-worlds:
   people: one private hill_people_<entry> clone per People entry
 
 people-campus:
-  name: Hill School anniversary campus
+  name: "Hill: Minecraft Edition Campus"
   selection: operator-installed folder; no revision or region-count pin in code
   install-template: world-templates/hill_people_template
   packaging-script: ops/package-deployment-assets.py

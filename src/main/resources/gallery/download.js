@@ -65,7 +65,7 @@
                         const url = URL.createObjectURL(await result.blob());
                         const link = document.createElement("a");
                         link.href = url;
-                        link.download = "Hill-175-Campus-Java.zip";
+                        link.download = "Hill Minecraft Edition Java Campus.zip";
                         document.body.append(link);
                         link.click();
                         link.remove();

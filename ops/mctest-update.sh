@@ -6,7 +6,7 @@
 #   bash ops/mctest-update.sh --bedrock-only [--bedrock-pack FILE]
 #
 # --bedrock-only updates Geyser, Floodgate, ViaVersion, their configs and the Bedrock map pack,
-# and leaves the running Hill175 plugin, lobby and Paper settings as they are.
+# and leaves the running Hill: Minecraft Edition plugin, lobby and Paper settings as they are.
 # Keeps the existing worlds, plugin data and environment. Writes only settings that differ
 # from each component's defaults, and reports any production setting that is wrong.
 set -euo pipefail
@@ -116,8 +116,8 @@ then
 fi
 CONFIG="${RUNTIME}/plugins/Hill175/config.yml"
 if [[ -f "${CONFIG}" ]]; then
-  grep -A2 -E '^personal-campus:' "${CONFIG}" | grep -qE '^\s+enabled:\s*false' && problem "Hill175 config.yml disables personal campuses; remove that override (enabled is the default)."
-  grep -A2 -E '^gallery:' "${CONFIG}" | grep -qE '^\s+enabled:\s*true' && problem "Hill175 config.yml enables the gallery; the school keeps it disabled (the default)."
+  grep -A2 -E '^personal-campus:' "${CONFIG}" | grep -qE '^\s+enabled:\s*false' && problem "Hill: Minecraft Edition config.yml disables personal campuses; remove that override (enabled is the default)."
+  grep -A2 -E '^gallery:' "${CONFIG}" | grep -qE '^\s+enabled:\s*true' && problem "Hill: Minecraft Edition config.yml enables the gallery; the school keeps it disabled (the default)."
 fi
 # Environment= lines, variables exported inside ExecStart and EnvironmentFile contents all count.
 unit_env="$(systemctl --user show "${UNIT}" -p Environment --value) $(systemctl --user cat "${UNIT}" 2>/dev/null | tr '\n' ' ') $(systemctl --user cat "${UNIT}" 2>/dev/null | sed -n 's/^EnvironmentFile=-\{0,1\}//p' | xargs -r cat 2>/dev/null | tr '\n' ' ')"

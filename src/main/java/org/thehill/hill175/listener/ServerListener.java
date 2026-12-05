@@ -149,7 +149,7 @@ public final class ServerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onJoin(PlayerJoinEvent event) {
         event.joinMessage(competition.usesMicrosoftAuthentication() ? null
-                : Component.text(event.getPlayer().getName() + " joined the Hill 175 server.", NamedTextColor.GRAY));
+                : Component.text(event.getPlayer().getName() + " joined the Hill: Minecraft Edition server.", NamedTextColor.GRAY));
         competition.handleJoin(event.getPlayer());
     }
 
@@ -188,6 +188,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onServerListPing(PaperServerListPingEvent event) {
+        event.motd(event.motd().replaceText(ServerListBrand.JAVA_MOTD));
         if (competition.usesMicrosoftAuthentication()) {
             event.setHidePlayers(true);
         }

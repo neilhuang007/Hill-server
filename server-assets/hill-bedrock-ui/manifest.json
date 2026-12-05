@@ -1,8 +1,8 @@
 {
   "format_version": 2,
   "header": {
-    "name": "Hill 175 Campus Map",
-    "description": "An interactive campus map for Hill 175 building selection.",
+    "name": "Hill: Minecraft Edition Campus Map",
+    "description": "An interactive campus map for Hill: Minecraft Edition building selection.",
     "uuid": "d758ee27-e437-434b-bb9c-17bfc51cd529",
     "version": [1, 0, 3],
     "min_engine_version": [1, 21, 80]

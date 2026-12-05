@@ -418,7 +418,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
                 case "/auth/assets/sign-in.css" -> asset(exchange, path, "text/css; charset=utf-8");
                 case "/auth/assets/Minecraft-Tenv2.woff2", "/auth/assets/NotoSans-Regular.woff2" -> asset(exchange, path, "font/woff2");
                 case "/auth/assets/Minecraft-Seven_v2.woff" -> asset(exchange, path, "font/woff");
-                case "/" -> page(exchange, 200, "Hill 175 school sign-in", "Join the Hill 175 Minecraft server and use /verify to receive your personal sign-in link.");
+                case "/" -> page(exchange, 200, "Hill: Minecraft Edition school sign-in", "Join Hill: Minecraft Edition and use /verify to receive your personal sign-in link.");
                 case "/auth/start" -> startBrowser(exchange, query.get("ticket"));
                 case "/auth/microsoft/callback" -> callback(exchange, query);
                 default -> page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");

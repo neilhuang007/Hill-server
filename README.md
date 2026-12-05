@@ -1,4 +1,4 @@
-# Hill School 175th Anniversary Server
+# Hill: Minecraft Edition
 
 Every student builds in a personal copy of campus. To send a build, the student
 right-clicks the **Send My Build** emerald in the hotbar, clicks the **Box Corner**

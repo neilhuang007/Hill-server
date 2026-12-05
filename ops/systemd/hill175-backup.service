@@ -1,5 +1,5 @@
 [Unit]
-Description=Cold Borg backup for Hill175 Paper runtime
+Description=Cold Borg backup for Hill: Minecraft Edition Paper runtime
 Wants=network-online.target
 After=network-online.target
 

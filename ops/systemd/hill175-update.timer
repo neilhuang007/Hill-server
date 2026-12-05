@@ -1,5 +1,5 @@
 [Unit]
-Description=Check GitHub for Hill175 updates nightly at 04:00 server time
+Description=Check GitHub for Hill: Minecraft Edition updates nightly at 04:00 server time
 
 [Timer]
 OnCalendar=*-*-* 04:00:00

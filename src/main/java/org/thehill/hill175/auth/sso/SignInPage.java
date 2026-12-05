@@ -22,7 +22,7 @@ final class SignInPage {
                 <head>
                   <meta charset="utf-8">
                   <meta name="viewport" content="width=device-width, initial-scale=1">
-                  <title>%1$s | Hill 175</title>
+                  <title>%1$s | Hill: Minecraft Edition</title>
                   <link rel="stylesheet" href="/auth/assets/sign-in.css">
                 </head>
                 <body>

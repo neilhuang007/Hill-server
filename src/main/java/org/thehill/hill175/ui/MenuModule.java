@@ -86,7 +86,7 @@ public final class MenuModule implements Listener {
     public void openCompetition(Player player) {
         if (!competition.isAuthenticated(player)) return;
         HillMenuHolder holder = new HillMenuHolder();
-        Inventory inventory = createInventory(holder, 27, Component.text("Hill 175 Competition", NamedTextColor.GOLD));
+        Inventory inventory = createInventory(holder, 27, Component.text("Hill: Minecraft Edition Competition", NamedTextColor.GOLD));
         holder.inventory = inventory;
         MenuSession session = new MenuSession(inventory);
 
@@ -955,11 +955,11 @@ public final class MenuModule implements Listener {
                     else if (result == CompetitionModule.DetailsUpdateResult.INVALID_DETAILS)
                         openSubmissionDialog(player, entry, false, values.get(0), values.get(1));
                 }, () -> {})) return;
-        player.sendMessage(Component.text("[Hill 175] ", NamedTextColor.GOLD, TextDecoration.BOLD)
+        player.sendMessage(Component.text("[Hill: Minecraft Edition] ", NamedTextColor.GOLD, TextDecoration.BOLD)
                 .append(Component.text("Add a title and description whenever you're ready.", NamedTextColor.YELLOW)
                         .decoration(TextDecoration.BOLD, false)));
         DialogBase base = DialogBase.builder(Component.text("Submission Details", NamedTextColor.GOLD))
-                .externalTitle(Component.text("Edit Hill 175 Submission"))
+                .externalTitle(Component.text("Edit Hill: Minecraft Edition Submission"))
                 .canCloseWithEscape(true)
                 .pause(false)
                 .afterAction(DialogBase.DialogAfterAction.CLOSE)

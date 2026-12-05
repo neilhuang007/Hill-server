@@ -18,6 +18,7 @@ import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.data.CompetitionStore;
 import org.thehill.hill175.data.YamlCompetitionStore;
 import org.thehill.hill175.listener.ServerListener;
+import org.thehill.hill175.listener.ServerListBrand;
 import org.thehill.hill175.ui.HubNpcModule;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
@@ -70,6 +71,7 @@ public final class Hill175Plugin extends JavaPlugin {
     private BlueprintService blueprint;
     private PartyService parties;
     private CampusWorldEdit campusWorldEdit;
+    private Runnable unsubscribeBedrockPing;
 
     @Override
     public void onEnable() {
@@ -324,6 +326,7 @@ public final class Hill175Plugin extends JavaPlugin {
 
         Bukkit.getScheduler().runTask(this, () -> {
             try {
+                unsubscribeBedrockPing = ServerListBrand.subscribeBedrock(this);
                 hubNpcs.spawnCategoryNpcs();
             } catch (RuntimeException exception) {
                 stopAfterStartupFailure(exception);
@@ -338,8 +341,8 @@ public final class Hill175Plugin extends JavaPlugin {
             competition.handleJoin(onlinePlayer);
         }
         getLogger().info(schoolIdentity == null
-                ? "Hill 175 competition server enabled with development identity linking."
-                : "Hill 175 competition server enabled with Microsoft school verification.");
+                ? "Hill: Minecraft Edition competition server enabled with development identity linking."
+                : "Hill: Minecraft Edition competition server enabled with Microsoft school verification.");
     }
 
     private void initializeCampusWorkshop(PluginManager pluginManager) {
@@ -403,12 +406,13 @@ public final class Hill175Plugin extends JavaPlugin {
         // Disabling only this plugin would remove admission and world protections
         // while leaving Paper open to player connections.
         getLogger().log(java.util.logging.Level.SEVERE,
-                "Stopping Paper because Hill175 could not start safely.", exception);
+                "Stopping Paper because Hill: Minecraft Edition could not start safely.", exception);
         getServer().shutdown();
     }
 
     @Override
     public void onDisable() {
+        if (unsubscribeBedrockPing != null) unsubscribeBedrockPing.run();
         if (campusWorldEdit != null) campusWorldEdit.close();
         if (buildReplayViewer != null) buildReplayViewer.close();
         if (buildRecorder != null) buildRecorder.close();

@@ -1,4 +1,4 @@
-# Hill 175 defaults. HILL175_AUTH_MODE=microsoft selects school SSO using the
+# Hill: Minecraft Edition defaults. HILL175_AUTH_MODE=microsoft selects school SSO using the
 # protected environment configuration described in docs/operations/microsoft-sso-setup.md.
 # Never place tenant client secrets or student data in this file.
 authentication:

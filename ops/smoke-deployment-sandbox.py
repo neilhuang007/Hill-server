@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke-start a built Hill175 JAR in disposable, unpublished Docker Paper worlds.
+"""Smoke-start a built Hill: Minecraft Edition JAR in disposable, unpublished Docker Paper worlds.
 
 This is a runtime boot smoke, not an in-game/SSO/production installer acceptance test.
 Docker receives no host volumes, secrets, production network ports or existing saves.
@@ -155,11 +155,11 @@ def main():
             run_script(args.docker, container,
                 'chmod 700 /srv/tools/restic; head -c 32 /dev/urandom | od -An -tx1 | tr -d " \\n" >/srv/campus-backups/restic-password; '
                 '/srv/tools/restic --repo /srv/campus-backups/restic --password-file /srv/campus-backups/restic-password init >/srv/restic-init.log')
-            print('Starting built Hill175 plugin with isolated maps and a fresh Restic repository...')
+            print('Starting built Hill: Minecraft Edition plugin with isolated maps and a fresh Restic repository...')
             log = start_paper(args.docker, container, 'plugin')
             (output / 'plugin-startup.log').write_text(log, encoding='utf-8')
-            if 'Hill 175 competition server enabled' not in log or 'Enabling Hill175' not in log:
-                raise RuntimeError('Paper became ready but Hill175 did not enable:\n' + log[-9000:])
+            if 'Hill: Minecraft Edition competition server enabled' not in log or 'Enabling Hill175' not in log:
+                raise RuntimeError('Paper became ready but Hill: Minecraft Edition did not enable:\n' + log[-9000:])
             if replay_files and 'Private packet replay enabled:' not in log:
                 raise RuntimeError('Hardened packet recorder did not enable')
             if '[ERROR]' in log or 'Exception' in log:
@@ -171,7 +171,7 @@ def main():
             (output / 'invalid-download-response.txt').write_text(response, encoding='utf-8')
             if '404 Not Found' not in response or 'no-store' not in response.lower():
                 raise RuntimeError('Student-map HTTP denied-link response missing 404 or no-store:\n' + response[:3000])
-            print('PASS: Paper ready; Hill175 enabled; no startup errors; private /student-map/ denied unknown token with no-store.')
+            print('PASS: Paper ready; Hill: Minecraft Edition enabled; no startup errors; private /student-map/ denied unknown token with no-store.')
             stop_paper(args.docker, container)
             report['result'] = 'passed'
             report['packet_replay_enabled'] = bool(replay_files)

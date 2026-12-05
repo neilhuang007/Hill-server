@@ -2,7 +2,7 @@
 # ops/mctest-update.sh installs it when missing and keeps %h/hill175-lan-pack/campus-pack.zip
 # identical to the plugin's plugins/Hill175/gallery-assets/campus-pack.zip.
 [Unit]
-Description=Hill 175 campus map pack on the school LAN
+Description=Hill: Minecraft Edition campus map pack on the school LAN
 After=network-online.target
 
 [Service]

@@ -32,8 +32,8 @@ operator-reviewed recovery. [Microsoft claims reference](https://learn.microsoft
 ```mermaid
 sequenceDiagram
     participant Game as Java / Bedrock client
-    participant Paper as Hill175 plugin (server thread)
-    participant Worker as Hill175 sign-in worker
+    participant Paper as Hill: Minecraft Edition plugin (server thread)
+    participant Worker as Hill: Minecraft Edition sign-in worker
     participant Web as Embedded auth service
     participant Browser as Browser through Cloudflare / nginx
     participant Entra as Hill Microsoft Entra

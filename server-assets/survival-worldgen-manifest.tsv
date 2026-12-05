@@ -1,4 +1,4 @@
-# Hill 175 survival worldgen manifest.
+# Hill: Minecraft Edition survival worldgen manifest.
 # Source: official Modrinth v2 project/version API responses acquired 2026-08-31.
 # Runtime target: Paper 26.2. Downloaded archives are server-local assets and must not be committed.
 # Datapacks are installed into the primary Paper world datapacks folder before primary trio generation.

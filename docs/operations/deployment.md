@@ -1,4 +1,4 @@
-# Build and deploy Hill 175 from source
+# Build and deploy Hill: Minecraft Edition from source
 
 This guide builds and deploys the plugin with either Microsoft school verification
 or explicitly acknowledged development authentication. The existing demo remains
@@ -325,7 +325,7 @@ journalctl -u hill175.service -n 100 --no-pager
 systemctl status hill175-backup.timer --no-pager
 ```
 
-Check for a new Paper ready marker, enabled Hill175 plugin, no startup errors,
+Check for a new Paper ready marker, enabled Hill: Minecraft Edition plugin, no startup errors,
 the expected commit and plugin build, and the pinned template checksum/counts.
 The log check reports the preserved map's specific optional Forge gravity and
 step height attribute warnings separately. Different registry failures, error
@@ -361,8 +361,8 @@ uv run --python 3.13 python ops/smoke-deployment-sandbox.py
 
 The helper checks the exact pinned Paper/WorldEdit/LuckPerms/Restic checksums,
 boots Paper 26.2 with Temurin 25, generates a new **synthetic** hub and campus
-region, initializes its own Restic repository, then starts the built Hill175 JAR
-and checks for Paper readiness, Hill175 enablement and startup errors. It uses a
+region, initializes its own Restic repository, then starts the built Hill: Minecraft Edition JAR
+and checks for Paper readiness, Hill: Minecraft Edition enablement and startup errors. It uses a
 random disposable container with no published ports, host mounts, personal map,
 production secrets or real student data, and removes the container afterward.
 Network access is needed to fetch verified dependencies and Paper's vanilla

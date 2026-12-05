@@ -331,7 +331,7 @@ async function menuPopupScenario() {
   );
   const commandTitle = windowTitle(commandWindow);
   console.log(`Opened ${commandTitle}: ${topInventorySummary(commandWindow)}`);
-  if (!commandTitle.includes("Hill 175") || commandWindow.inventoryStart < 9) {
+  if (!commandTitle.includes("Hill: Minecraft Edition") || commandWindow.inventoryStart < 9) {
     throw new Error("/hill175 did not open the competition inventory UI");
   }
   console.log("PASS: /hill175 opened the competition inventory UI");
@@ -352,7 +352,7 @@ async function itemPopupScenario() {
   );
   const itemTitle = windowTitle(itemWindow);
   console.log(`Opened by item ${itemTitle}: ${topInventorySummary(itemWindow)}`);
-  if (!itemTitle.includes("Hill 175")) {
+  if (!itemTitle.includes("Hill: Minecraft Edition")) {
     throw new Error("Right-clicking the Competition Compass opened the wrong UI");
   }
   console.log("PASS: right-clicking the Competition Compass opened the inventory UI");
@@ -374,7 +374,7 @@ async function itemAirPopupScenario() {
   );
   const itemTitle = windowTitle(itemWindow);
   console.log(`Opened from air use ${itemTitle}: ${topInventorySummary(itemWindow)}`);
-  if (!itemTitle.includes("Hill 175")) {
+  if (!itemTitle.includes("Hill: Minecraft Edition")) {
     throw new Error("Right-clicking the Competition Compass into empty air opened the wrong UI");
   }
   await delay(250);

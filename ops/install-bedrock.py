@@ -33,7 +33,7 @@ MANAGED_PATHS = (
     "plugins/floodgate/config.yml",
     STATE,
 )
-CONFIG_HEADER = "# Managed by Hill 175 ops/install-bedrock.py; configure HILL175_BEDROCK_PORT.\n"
+CONFIG_HEADER = "# Managed by Hill: Minecraft Edition ops/install-bedrock.py; configure HILL175_BEDROCK_PORT.\n"
 
 
 def digest(data):
@@ -119,11 +119,11 @@ def config_bytes(port, lan_address=None):
     geyser = {
         "bedrock": bedrock,
         "java": {"auth-type": "floodgate"},
-        "motd": {"primary-motd": "Hill School 175", "secondary-motd": "School verification required",
+        "motd": {"primary-motd": "Hill: Minecraft Edition", "secondary-motd": "School verification required",
                  "passthrough-motd": False, "passthrough-player-counts": False},
         # The campus map pack is offered, not required, like the Java pack. Geyser's
         # integrated pack would force packs again, and Hill uses no custom content.
-        "gameplay": {"server-name": "Hill School 175", "force-resource-packs": False,
+        "gameplay": {"server-name": "Hill: Minecraft Edition", "force-resource-packs": False,
                      "enable-integrated-pack": False, "enable-custom-content": False},
         "log-player-ip-addresses": False,
         "config-version": 12,

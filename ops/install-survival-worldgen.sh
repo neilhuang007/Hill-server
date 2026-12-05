@@ -265,7 +265,7 @@ write_runtime_survival_config() {
   local tmp
   local mapped
 
-  [[ -f "${config_file}" ]] || fail "missing Hill175 runtime config: ${config_file}"
+  [[ -f "${config_file}" ]] || fail "missing Hill: Minecraft Edition runtime config: ${config_file}"
   tmp="$(mktemp)"
   awk '
     /^# BEGIN Hill175 installer-managed survival$/ { skip = 1; next }
@@ -422,7 +422,7 @@ read_manifest() {
     [[ "${load_order}" -eq $((expected_index + 1)) ]] || fail "unexpected load_order for ${slug:-unknown}"
     [[ "${slug}" == "${EXPECTED_SLUGS[expected_index]}" ]] || fail "unexpected pack slug at load order ${load_order}: ${slug}"
     [[ "${version_id}" == "${EXPECTED_VERSION_IDS[expected_index]}" ]] || fail "unexpected version id for ${slug}"
-    [[ "${slug}" != "tectonic" && "${project_title}" != "Tectonic" ]] || fail "Tectonic is forbidden in the Hill175 Terralith stack"
+    [[ "${slug}" != "tectonic" && "${project_title}" != "Tectonic" ]] || fail "Tectonic is forbidden in the Hill: Minecraft Edition Terralith stack"
     [[ "${loader}" == "datapack" ]] || fail "${slug} is not pinned as a datapack"
     [[ ",${game_versions}," == *",26.2,"* ]] || fail "${slug} is not pinned for Minecraft 26.2"
     [[ "${client_side}" == "optional" && "${server_side}" == "required" ]] || fail "${slug} is not server-side datapack content"
@@ -513,7 +513,7 @@ validate_runtime_survival_config() {
   local config_file="$1"
   local tmp
 
-  [[ -f "${config_file}" ]] || fail "missing Hill175 runtime config: ${config_file}"
+  [[ -f "${config_file}" ]] || fail "missing Hill: Minecraft Edition runtime config: ${config_file}"
   tmp="$(mktemp)"
   awk '
     /^# BEGIN Hill175 installer-managed survival$/ { skip = 1; next }
@@ -531,7 +531,7 @@ write_pregen_plan() {
   local target="$1"
 
   {
-    printf 'Hill175 survival pregen plan\n'
+    printf 'Hill: Minecraft Edition survival pregen plan\n'
     printf 'radius_blocks=%s\n' "${PREGEN_RADIUS_BLOCKS}"
     printf 'primary_world=%s\n' "${PRIMARY_WORLD_NAME}"
     printf 'survival_world=%s\n' "${SURVIVAL_WORLD_NAME}"
@@ -604,4 +604,4 @@ write_pregen_plan "${STATE_DIR}/pregen-plan.txt"
 TRANSITION_ACTIVE=false
 trap - EXIT ERR INT TERM
 
-echo "Installed Hill175 survival worldgen datapacks into ${DATAPACKS_DIR}"
+echo "Installed Hill: Minecraft Edition survival worldgen datapacks into ${DATAPACKS_DIR}"

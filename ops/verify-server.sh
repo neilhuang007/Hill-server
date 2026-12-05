@@ -86,12 +86,12 @@ check_latest_log() {
   local latest_log="${RUNTIME_DIR}/logs/latest.log"
 
   [[ -f "${latest_log}" ]] || fail "missing latest log: ${latest_log}"
-  local provider_message='Hill 175 competition server enabled with development identity linking.'
+  local provider_message='Hill: Minecraft Edition competition server enabled with development identity linking.'
   if [[ "${AUTH_MODE}" == microsoft ]]; then
-    provider_message='Hill 175 competition server enabled with Microsoft school verification.'
+    provider_message='Hill: Minecraft Edition competition server enabled with Microsoft school verification.'
   fi
   grep -Fq "${provider_message}" "${latest_log}" \
-    || fail "Paper started without the configured Hill175 authentication provider"
+    || fail "Paper started without the configured Hill: Minecraft Edition authentication provider"
   if ! python3 "${REPO_DIR}/ops/check-startup-log.py" "${latest_log}"; then
     fail "latest.log contains datapack, registry, watchdog, exception, or ERROR lines"
   fi
@@ -116,11 +116,11 @@ verify_chunky_plugin() {
 }
 
 verify_people_template() {
-  [[ -f "${PLUGIN_CONFIG}" ]] || fail "missing Hill175 plugin config: ${PLUGIN_CONFIG}"
+  [[ -f "${PLUGIN_CONFIG}" ]] || fail "missing Hill: Minecraft Edition plugin config: ${PLUGIN_CONFIG}"
   grep -Eq '^  template-folder:[[:space:]]*world-templates/hill_people_template[[:space:]]*$' "${PLUGIN_CONFIG}" \
-    || fail "Hill175 config does not point People entries at world-templates/hill_people_template"
+    || fail "Hill: Minecraft Edition config does not point People entries at world-templates/hill_people_template"
   grep -Eq '^  require-template:[[:space:]]*true[[:space:]]*$' "${PLUGIN_CONFIG}" \
-    || fail "Hill175 config must fail closed when the People template is unavailable"
+    || fail "Hill: Minecraft Edition config must fail closed when the People template is unavailable"
   python3 "${REPO_DIR}/ops/check-campus-template.py" "${PEOPLE_TEMPLATE_DIR}" \
     || fail "invalid operator-selected People template"
 }
@@ -227,7 +227,7 @@ verify_primary_trio_seed_and_config() {
   [[ "${seed}" =~ ^[0-9]+$ ]] || fail "survival seed file is not a positive integer"
   [[ -f "${PRIMARY_TRANSITION_MARKER}" ]] || fail "missing primary-trio transition marker: ${PRIMARY_TRANSITION_MARKER}"
   [[ -f "${SERVER_PROPERTIES}" ]] || fail "missing server.properties: ${SERVER_PROPERTIES}"
-  [[ -f "${PLUGIN_CONFIG}" ]] || fail "missing Hill175 plugin config: ${PLUGIN_CONFIG}"
+  [[ -f "${PLUGIN_CONFIG}" ]] || fail "missing Hill: Minecraft Edition plugin config: ${PLUGIN_CONFIG}"
 
   require_line "${PRIMARY_TRANSITION_MARKER}" "format=hill175-primary-trio-worldgen-v1"
   require_line "${PRIMARY_TRANSITION_MARKER}" "primary_world=world"

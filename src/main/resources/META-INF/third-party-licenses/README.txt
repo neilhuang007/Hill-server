@@ -1,4 +1,4 @@
-Hill 175 bundled runtime dependencies
+Hill: Minecraft Edition bundled runtime dependencies
 
 The plugin JAR includes unmodified classes from these Maven Central artifacts.
 Paper and test dependencies are not bundled. License identifiers were checked

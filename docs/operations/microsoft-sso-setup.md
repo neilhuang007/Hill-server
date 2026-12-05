@@ -20,7 +20,7 @@ also needs the [initial host and asset setup](deployment.md).
 
 ## 1. Register the school application
 
-In Hill's Microsoft Entra tenant, create an **App registration** named Hill 175.
+In Hill's Microsoft Entra tenant, create an **App registration** named Hill: Minecraft Edition.
 Select **Accounts in this organizational directory only**. Add a **Web** platform
 with exactly this redirect URI, substituting the approved hostname:
 
@@ -181,7 +181,7 @@ these directly as game traffic rather than through the HTTPS proxy. Current
 Bedrock clients also need a distinct `HILL175_BEDROCK_PUBLIC_URL` for HTTPS
 signaling through the trusted proxy. Keep direct public TCP access to the Bedrock
 base port blocked. Keep Floodgate's private key out of Git and restrict access to
-it. Hill175 reads Floodgate's authenticated XUID rather than inferring Bedrock
+it. Hill: Minecraft Edition reads Floodgate's authenticated XUID rather than inferring Bedrock
 identity from a username prefix.
 
 Join with each edition and authenticate using the **same Hill school account**.

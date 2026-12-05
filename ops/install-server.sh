@@ -590,4 +590,4 @@ else
   echo "Uncommitted source deployment; automatic updates require a clean committed install."
 fi
 
-echo "Hill 175 is installed. Minecraft TCP port 25566 must be allowed by the host firewall/provider firewall. Daily Borg backups are scheduled by hill175-backup.timer."
+echo "Hill: Minecraft Edition is installed. Minecraft TCP port 25566 must be allowed by the host firewall/provider firewall. Daily Borg backups are scheduled by hill175-backup.timer."

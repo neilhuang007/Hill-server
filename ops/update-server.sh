@@ -51,7 +51,7 @@ main() {
   fi
   # Never reopen a deliberately stopped server or one awaiting failure recovery.
   if ! systemctl is-active --quiet hill175.service; then
-    echo "Hill175 is not active; skipping unattended deployment."
+    echo "Hill: Minecraft Edition is not active; skipping unattended deployment."
     return 0
   fi
   if [[ "${current}" != "${target}" ]]; then

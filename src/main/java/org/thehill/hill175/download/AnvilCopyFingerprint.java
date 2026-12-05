@@ -145,7 +145,7 @@ final class AnvilCopyFingerprint {
             }
         }
         if (counts.isEmpty()) {
-            System.err.println("No Hill175 copy fingerprint found in supported Anvil padding.");
+            System.err.println("No Hill: Minecraft Edition copy fingerprint found in supported Anvil padding.");
             System.exit(1);
         }
         if (counts.size() > 1) System.err.println("Mixed copy fingerprints; do not attribute this region to a single copy.");

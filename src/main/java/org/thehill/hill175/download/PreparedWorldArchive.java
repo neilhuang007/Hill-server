@@ -146,12 +146,12 @@ final class PreparedWorldArchive {
                 }
             }
             mapDigest = HexFormat.of().formatHex(digest.digest());
-            zip.setComment("Hill175 map SHA-256 (before copy markers): " + mapDigest + "; copy fingerprint: " + fingerprint);
+            zip.setComment("Hill: Minecraft Edition map SHA-256 (before copy markers): " + mapDigest + "; copy fingerprint: " + fingerprint);
             zip.putNextEntry(new ZipEntry("world/.hill175-copy.txt"));
-            zip.write(("Hill175 map SHA-256 (before copy markers): " + mapDigest + "\nHill175 copy fingerprint: " + fingerprint
+            zip.write(("Hill: Minecraft Edition map SHA-256 (before copy markers): " + mapDigest + "\nHill: Minecraft Edition copy fingerprint: " + fingerprint
                     + "\nThis identifier does not establish who distributed a copy.\n").getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
-            zip.putNextEntry(new ZipEntry("Hill-175-terms.txt"));
+            zip.putNextEntry(new ZipEntry("Hill Minecraft Edition Terms.txt"));
             zip.write((DownloadTerms.TEXT + "\n").getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
         }

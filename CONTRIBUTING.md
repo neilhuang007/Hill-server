@@ -1,4 +1,4 @@
-# Working on Hill 175
+# Working on Hill: Minecraft Edition
 
 Use JDK 25 and the Gradle wrapper: `gradlew.bat clean test jar` on Windows or
 `bash ./gradlew clean test jar` on Linux. Keep the pinned Paper/world format during

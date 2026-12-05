@@ -77,7 +77,9 @@ class BedrockUiTest(unittest.TestCase):
         for name in ("central_map", "north_map", "map_pin", "map_pin_hover", "screen_background"):
             self.assertIn(f"textures/hill175/{name}.png", self.files)
         controls = self.screen["map_screen"]["controls"]
-        self.assertEqual(36, controls[-2]["back@hill_campus.form_button"]["collection_index"])
+        back = controls[-2]["back_slot"]
+        self.assertEqual("form_buttons", back["collection_name"])
+        self.assertEqual(36, back["controls"][0]["back@hill_campus.form_button"]["collection_index"])
         self.assertEqual("button.menu_exit", controls[3]["close@common_buttons.light_text_button"]["$pressed_button_name"])
 
     def testPinsShowTheirBuildingNameOnNativeHoverAndControllerFocus(self):
