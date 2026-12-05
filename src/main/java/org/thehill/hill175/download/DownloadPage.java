@@ -31,8 +31,8 @@ final class DownloadPage {
                 <html lang="en"><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
                 <meta name="referrer" content="no-referrer">
-                <title>%1$s | Hill 175</title><link rel="stylesheet" href="/student-map/assets/download.css">
-                </head><body><main><p class="eyebrow">Hill 175 · Java Edition</p><h1>%1$s</h1>
+                <title>%1$s | Hill: Minecraft Edition</title><link rel="stylesheet" href="/student-map/assets/download.css">
+                </head><body><main><p class="eyebrow">Hill: Minecraft Edition · Java Edition</p><h1>%1$s</h1>
                 <p>%2$s</p>%3$s</main></body></html>
                 """.formatted(title, message, link);
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
