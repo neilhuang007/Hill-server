@@ -1,0 +1,14 @@
+[Unit]
+Description=The Hill School Minecraft campus tour
+After=network.target
+
+[Service]
+WorkingDirectory=%h/campus-tour/current
+ExecStart=/opt/java25/bin/java -Xmx192m -jar site.jar . 8788 runtime/gallery-assets/campus-site
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

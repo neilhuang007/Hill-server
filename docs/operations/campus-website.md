@@ -29,6 +29,12 @@ The archive contains the rendered mesh tiles, browser artwork, and `SHA256SUMS`.
 
 The Hill School's website can link **Explore The Hill School in Minecraft** to the approved public tour host's `/visit/` or link to its campus homepage. A cross-origin iframe embed is not supported: the tour shell forbids framing, and the inner `/map/` viewer allows same-origin framing only. Use a regular CMS link on `thehill.org`; publishing on the school's host or choosing and provisioning a branded tour hostname, DNS, Cloudflare/HTTPS and origin access is IT work. Do not loosen frame policy to make an embed work. Use the existing public campus host nginx HTTPS setup and restrict origin ingress to the trusted proxy source IPs as described in [Deployment](deployment.md#network-and-microsoft-sso); keep the application listener on loopback. IT should confirm public-use approval for the school branding and bundled artwork (including the [Stoneborn assets](campus-website-artwork.md)), verify the real HTTPS URL opens the rendered tour while unauthenticated, and bypass Cloudflare caching on capability and `/student-map/` responses.
 
+## School VM
+
+On the school network, open [the campus homepage](https://minecraft.thehill.org/). The VM runs the tour as the user service `campus-tour.service` on `127.0.0.1:8788`. nginx routes `/auth/` to Microsoft sign in and `/student-map/` to personal downloads.
+
+For a new release, extract the website archive into `runtime/gallery-assets` inside a fresh release directory and verify its `SHA256SUMS`. From the pulled checkout, run `JAVA_HOME=/opt/java25 bash ops/build-campus-tour.sh /path/to/release/site.jar`. Point `~/campus-tour/current` at the verified release and restart the tour user service. Its unit is in `ops/systemd/campus-tour.service`. The school nginx configuration is in `ops/nginx/mctest-campus.conf`.
+
 ## Browser routes and boundaries
 
 - `/` shows the campus; `/visit/` contains the interactive tour; `/map/` serves the static BlueMap viewer. Same-origin `/map/` gets the viewer's scoped browser-policy exceptions. No real player or marker files are served; the viewer's poll endpoints return empty placeholders.
