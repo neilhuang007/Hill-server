@@ -1,6 +1,7 @@
 package org.thehill.hill175.ui;
 
 import io.papermc.paper.dialog.Dialog;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.registry.data.dialog.ActionButton;
 import io.papermc.paper.registry.data.dialog.DialogBase;
 import io.papermc.paper.registry.data.dialog.action.DialogAction;
@@ -52,9 +53,12 @@ public final class PlayerActions implements Listener, AutoCloseable {
     private final BedrockForms forms;
     private final IconMenu icons;
     private final BlueprintStaging staging;
+    private final SignInDialogs signIn;
+    private final Map<UUID, Long> lastSignInOpen = new HashMap<>();
     private BuildRecorder recordings;
     private BuildReplayViewer replayViewer;
     private static final Duration LIFETIME = Duration.ofMinutes(5);
+    private static final long SIGN_IN_REOPEN_GUARD_NANOS = 400_000_000L;
 
     public PlayerActions(JavaPlugin plugin, CompetitionModule competition, MenuModule menus, BlueprintService blueprint, AccessControl access) {
         this.plugin = plugin;
@@ -67,6 +71,15 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 p -> competition.isAuthenticated(p) ? competition.participantKey(p) : "");
         staging = blueprint == null ? null : new BlueprintStaging(plugin, blueprint, competition);
         if (staging != null) blueprint.playerScreens(staging);
+        signIn = new SignInDialogs(plugin, forms, competition, access::allowed, this::admin);
+        competition.signInPopupCloser(this::closeSignIn);
+    }
+
+    /** Closes any sign-in dialog or form and forgets its pending replies (the player signed in or left). */
+    private void closeSignIn(Player player) {
+        active.remove(player.getUniqueId());
+        lastSignInOpen.remove(player.getUniqueId());
+        signIn.close(player);
     }
 
     public IconMenu icons() { return icons; }
@@ -208,22 +221,24 @@ public final class PlayerActions implements Listener, AutoCloseable {
     }
 
     public void admin(Player player) {
+        signIn.forget(player.getUniqueId());
         fields(player, "Administrator Sign In", "Enter the administrator password.",
-                List.of(field("Password", "", 128)), values -> access.adminPassword(player, values.getFirst()));
+                List.of(field("Password", "", 128)), values -> {
+                    access.adminPassword(player, values.getFirst());
+                    reopenSignInAfterAdminAttempt(player);
+                });
+    }
+
+    /** A correct password signs the player in. Otherwise the player returns to the sign-in popup. */
+    private void reopenSignInAfterAdminAttempt(Player player) {
+        if (!player.isOnline() || competition.isAuthenticated(player)) return;
+        if (competition.usesMicrosoftAuthentication()) signIn.openWithNotice(player, "Administrator sign in did not work. Check the password, or try again later.");
+        else authentication(player);
     }
 
     private void authentication(Player p) {
         if (competition.usesMicrosoftAuthentication()) {
-            switch (competition.schoolSignInStep(p)) {
-                case VERIFY_SCHOOL -> enterBrowserCode(p);
-                case CREATE_PASSWORD -> fields(p, "Create server password",
-                        "Choose a unique password for this Minecraft server, not your Hill/Microsoft password. Do not use spaces.",
-                        List.of(field("Password", "", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH),
-                                field("Repeat password", "", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH)),
-                        v -> competition.register(p, v.get(0), v.get(1)));
-                case LOGIN -> fields(p, "Sign In", "Enter your server password. Forgot it? Close this form and use /verify reset.",
-                        List.of(field("Password", "", 128)), v -> competition.login(p, v.getFirst()));
-            }
+            signIn.open(p);
         } else {
             show(p, "Competition Sign In", "Use your competition password.", List.of(
                     new Choice("Sign In", () -> fields(p, "Sign In", "Enter your competition password.",
@@ -232,27 +247,6 @@ public final class PlayerActions implements Listener, AutoCloseable {
                             List.of(field("Password", "", 128), field("Repeat password", "", 128)),
                             v -> competition.register(p, v.get(0), v.get(1))))));
         }
-    }
-
-    private void enterBrowserCode(Player player) {
-        var link = competition.bedrockSignInLink(player);
-        if (link.isPresent()) {
-            String url = link.orElseThrow();
-            View view = begin(player);
-            if (forms.showText(player, "Hill Microsoft Sign In",
-                    "Tap the link field, select all and copy it into your browser. Stay connected to Minecraft. "
-                            + "After signing in, enter the code from your own browser below and choose Submit.",
-                    List.of(field("Private sign-in link", url, url.length()), field("Browser code", "", 32)),
-                    values -> respond(player, view, () -> {
-                        String code = values.get(1).strip();
-                        if (!code.isEmpty()) competition.verify(player, code);
-                        else player.sendMessage("Return after signing in. Type /hillmenu to enter your browser code.");
-                    }), () -> active.remove(player.getUniqueId(), view))) return;
-            active.remove(player.getUniqueId(), view);
-        }
-        fields(player, "Enter Browser Code",
-                "Sign in using the Hill link in chat, then enter the code from your own browser. Need a new link? Close this form and type /verify.",
-                List.of(field("Code", "", 32)), values -> competition.verify(player, values.getFirst()));
     }
 
     public void visitBlueprint(Player player) {
@@ -438,11 +432,26 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 || event.getItem() != null && !event.getItem().getType().isAir()) return;
         if (competition.isAuthenticated(p) && !p.isSneaking()) return;
         event.setCancelled(true);
-        if (access.allowed(p)) open(p);
+        if (access.allowed(p) && !justOpenedSignIn(p)) open(p);
+    }
+
+    /** One right-click can arrive as several events. Reopening the sign-in popup for each would flicker it. */
+    private boolean justOpenedSignIn(Player p) {
+        if (competition.isAuthenticated(p)) return false;
+        long now = System.nanoTime();
+        Long previous = lastSignInOpen.put(p.getUniqueId(), now);
+        return previous != null && now - previous < SIGN_IN_REOPEN_GUARD_NANOS;
+    }
+
+    /** The client has finished loading the world, or Paper gave up waiting. This starts the automatic sign-in popup. */
+    @EventHandler public void clientLoaded(PlayerClientLoadedWorldEvent event) {
+        competition.handleClientLoaded(event.getPlayer());
     }
 
     @EventHandler public void quit(PlayerQuitEvent event) {
         active.remove(event.getPlayer().getUniqueId());
+        lastSignInOpen.remove(event.getPlayer().getUniqueId());
+        signIn.forget(event.getPlayer().getUniqueId());
         forms.clear(event.getPlayer());
     }
 
@@ -450,6 +459,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
         if (staging != null) staging.close();
         icons.close();
         active.clear();
+        lastSignInOpen.clear();
         forms.close();
     }
 }

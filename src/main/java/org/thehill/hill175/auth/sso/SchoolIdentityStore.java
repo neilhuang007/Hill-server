@@ -86,7 +86,11 @@ final class SchoolIdentityStore implements AutoCloseable {
         restrict(file);
     }
 
-    synchronized void link(String gameIdentity, SchoolIdentity identity, int cap) {
+    void link(String gameIdentity, SchoolIdentity identity, int cap) {
+        link(gameIdentity, identity, cap, () -> { });
+    }
+
+    synchronized void link(String gameIdentity, SchoolIdentity identity, int cap, Runnable beforeReplace) {
         ensureAvailable();
         GameIdentity.validate(gameIdentity);
         validateParticipant(identity.participantKey());
@@ -107,7 +111,7 @@ final class SchoolIdentityStore implements AutoCloseable {
         Map<String, String> updatedLinks = new HashMap<>(current.links);
         updatedNames.put(identity.participantKey(), identity.displayName());
         updatedLinks.put(gameIdentity, identity.participantKey());
-        commit(new Snapshot(Map.copyOf(updatedNames), Map.copyOf(updatedLinks), current.credentials), () -> { });
+        commit(new Snapshot(Map.copyOf(updatedNames), Map.copyOf(updatedLinks), current.credentials), beforeReplace);
     }
 
     synchronized void savePassword(String gameIdentity, String participantKey, PasswordRecord password,

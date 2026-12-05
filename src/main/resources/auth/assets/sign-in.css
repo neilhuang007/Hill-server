@@ -1,0 +1,49 @@
+@font-face {
+    font-family: MinecraftTen;
+    src: url("Minecraft-Tenv2.woff2") format("woff2");
+    font-display: swap;
+}
+@font-face {
+    font-family: MinecraftSeven;
+    src: url("Minecraft-Seven_v2.woff") format("woff");
+    font-display: swap;
+}
+@font-face {
+    font-family: "Noto Sans";
+    src: url("NotoSans-Regular.woff2") format("woff2");
+    font-display: swap;
+}
+
+* { box-sizing: border-box; }
+body {
+    margin: 0;
+    background: #171615;
+    color: #d0c5c0;
+    font: 1rem/1.5 "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+}
+h1 {
+    font-family: MinecraftTen, "Noto Sans", sans-serif;
+    font-weight: 400;
+    line-height: 1;
+    letter-spacing: -.015em;
+    color: #fff;
+}
+main {
+    width: min(calc(100% - 2rem), 40rem);
+    margin: clamp(2.5rem, 8vw, 6rem) auto;
+    overflow-wrap: anywhere;
+}
+.eyebrow {
+    font-family: MinecraftSeven, monospace;
+    margin: 0 0 .75rem;
+    color: #86d562;
+    font-size: .875rem;
+    letter-spacing: .04em;
+}
+h1 {
+    margin: 0 0 1.5rem;
+    font-size: clamp(2rem, 7vw, 3.5rem);
+    text-wrap: balance;
+}
+p { margin: 0 0 1rem; }
+strong { color: #fff; }

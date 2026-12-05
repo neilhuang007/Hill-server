@@ -57,13 +57,13 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
     }
 
     private boolean verify(Player player, String[] args) {
-        boolean school = competition.usesMicrosoftAuthentication();
-        if (args.length > 1) {
-            player.sendMessage(school ? "Usage: /verify [browser-code|reset]" : "Usage: /verify [code shown in your browser]");
-        } else if (school && args.length == 1 && args[0].equalsIgnoreCase("reset")) {
-            competition.resetSchoolPassword(player);
+        if (args.length == 0) {
+            competition.verify(player);
+        } else if (args.length == 1 && args[0].equalsIgnoreCase("reset")) {
+            if (competition.usesMicrosoftAuthentication()) competition.resetSchoolPassword(player);
+            else competition.verify(player);
         } else {
-            competition.verify(player, args.length == 0 ? null : args[0]);
+            player.sendMessage("Usage: /verify [reset]");
         }
         return true;
     }

@@ -193,27 +193,31 @@ not merged across editions.
 ## 6. Student experience and pilot
 
 The account key is the authenticated Java UUID or trusted Floodgate XUID, never a
-mutable nickname. On first login, the student stays locked after school browser
-verification and code confirmation until setting a unique server password in the
-native password setup form or with `/register <password> <repeatPassword>`. A
-legacy linked identity without a password must complete this verification once
-before setting one.
+mutable nickname. On both Java and Bedrock, normal Microsoft sign-in admits the
+requesting connection automatically, on the first visit or a return visit. The
+browser names the verified connection and asks the student to return to Minecraft.
+Tell students to open only their own link and never share it. Completing Microsoft
+sign-in verifies the connection that requested the link, but does not prove the
+person at the browser controls that client. The challenge is single use and bound
+to the requesting connection. The Microsoft callback checks the same browser
+that started the exchange; account roles and local bans still apply.
 
-After enrollment, each connection can use the native single-password form or
-`/login <password>` without SSO, receiving a 30-minute lease. In the lobby,
-`/verify` starts fresh school proof; after confirmation the student can set a
-replacement password. An enrolled student may also use `/verify` for fresh SSO
-admission under their current Entra role. This SSO role expires no later than 30
-minutes or token expiry. Local grants and bans still apply. Password login does
-not recheck Hill membership or grant elevated Microsoft roles; IT must locally
-ban an enrolled identity to revoke its access. These flows describe intended
-operation and do not claim a real tenant pilot has passed.
+In the lobby, `/verify` shows the private sign-in link. Setting a server password
+is optional. Use `/verify reset` to verify in the browser and then set or replace a
+password in the lobby. An existing server password still works in the native
+password form or with `/login <password>` without SSO. Microsoft admission uses the role from the validated token for up to 30 minutes or until the token expires, whichever comes first. Local grants and bans still apply.
+Password login does not recheck Hill membership or grant elevated Microsoft roles;
+IT must locally ban an enrolled identity to revoke its access. These flows
+describe intended operation and do not claim a real tenant pilot has passed.
 
 Before opening admission, verify that a directory member and an invited guest can
 join as players with no role assignment, and that an account outside Hill’s directory
-cannot join. In both editions, test an expired link, a wrong
-confirmation code, disconnect/rejoin, and switching linked devices. Confirm both
-aliases see the same entries and cannot occupy both team slots. Check name display, browser links and the code entry form on actual Bedrock devices. Repeat the camera exit and campus smoke tests.
+cannot join. In both editions, check automatic admission on first and later visits,
+an expired or already used link, a callback in another browser, disconnect and
+rejoin during sign-in, and switching linked devices. Test existing passwords and
+explicit `/verify reset` separately. Confirm both aliases see the same entries and
+cannot occupy both team slots. Check name display and opening the link on actual
+Bedrock devices. Repeat the camera exit and campus smoke tests.
 
 Use the deployed Hill hostname for the live Microsoft pilot. Hill IT should review
 origin access against the actual firewall and proxy configuration, including the

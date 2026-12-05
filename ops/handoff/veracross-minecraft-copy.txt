@@ -5,7 +5,7 @@ Paste the copy below into a sign-in-required Hill Veracross page visible only to
 
 Explore and build at The Hill in Minecraft
 
-Connect to The Hill School network. Join from a supported Minecraft edition and open the Microsoft sign-in link shown in Minecraft. Sign in to your Hill School Microsoft account in the browser. Copy the short confirmation code shown after sign-in, then return to Minecraft and enter it at the in-game prompt. Follow the My Campus guide to your own place to build.
+Connect to The Hill School network. Join from a supported Minecraft edition and open the Microsoft sign-in link shown in Minecraft. Keep Minecraft connected while you sign in to your Hill School Microsoft account in the browser. Return to the game and you will be signed in automatically. Only open the link from your own game, and do not share it. Follow the My Campus guide to your own place to build.
 
 Java Edition (desktop)
 1. Open Minecraft Java Edition, select Multiplayer, then Add Server.

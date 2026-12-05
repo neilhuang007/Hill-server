@@ -1,8 +1,9 @@
 # Microsoft school verification and linked game accounts
 
-The source implements single-tenant Microsoft OIDC, browser/game confirmation,
-durable identity linking and participant-based competition ownership, with native
-password admission for linked game identities. Configuration is entirely through
+The source implements single-tenant Microsoft OIDC, automatic game admission
+after browser verification, durable identity linking and participant-based
+competition ownership, with optional native password admission for linked game
+identities. Configuration is entirely through
 environment variables; see the [Hill IT setup guide](../operations/microsoft-sso-setup.md).
 Do not infer real Hill tenant or pilot acceptance from implementation.
 
@@ -31,8 +32,9 @@ operator-reviewed recovery. [Microsoft claims reference](https://learn.microsoft
 ```mermaid
 sequenceDiagram
     participant Game as Java / Bedrock client
-    participant Paper as Hill175 plugin
-    participant Web as Embedded loopback auth service
+    participant Paper as Hill175 plugin (server thread)
+    participant Worker as Hill175 sign-in worker
+    participant Web as Embedded auth service
     participant Browser as Browser through Cloudflare / nginx
     participant Entra as Hill Microsoft Entra
     Game->>Paper: Join with verified game identity
@@ -45,21 +47,30 @@ sequenceDiagram
     Browser->>Web: Callback with browser cookie and state
     Web->>Entra: Redeem code with client credential and PKCE
     Web->>Web: Validate Hill directory identity and read optional staff roles
-    Web-->>Browser: School name, game label, one-time confirmation code
-    Game->>Paper: Confirm browser code in the game menu
-    Paper->>Web: Confirm exact live connection
+    Web->>Web: Publish in-memory readiness for requesting connection
+    Web-->>Browser: School sign-in verified; return to Minecraft
+    Paper->>Web: Poll readiness by connection ID (in process)
+    Web-->>Paper: Ready
+    Paper->>Worker: Finish verification for that connection
+    Worker->>Web: Consume challenge and check eligibility (in process)
     Web->>Web: Atomically persist participant and game link
-    Web-->>Paper: Participant, display name, expiry
-    Paper->>Paper: Recheck connection; enforce one active alias
+    Web-->>Worker: Verified session result
+    Worker-->>Paper: Schedule result on server thread
+    Paper->>Paper: Recheck live connection and result; enforce one active alias
     Paper-->>Game: Release lobby and apply participant ownership
 ```
 
-The browser cannot directly unlock a game connection. The code shown after school
-sign-in must be typed in the originating game session. Students must not enter
-codes supplied by another person. State, a secure browser cookie, nonce and PKCE
-bind the Microsoft exchange to its request. Disconnect, expiry, replacement or
-restart invalidates pending challenges. The configured callback is fixed, and
-Microsoft endpoints are derived from the configured tenant, never browser input.
+Only open your own link and keep it private. Whoever completes Microsoft sign-in
+through the link verifies the game connection that requested it. The link binds
+the result to that connection, but does not prove that the person in the browser
+controls the Minecraft client. State, a secure browser cookie, nonce and PKCE
+bind the Microsoft exchange to the same browser that started it and to the
+original request. Disconnect, expiry, replacement or restart invalidates pending
+challenges. The callback reports school verification only. The game checks and
+persists the link separately before admitting the player. The verified session
+result stays in process and is not available through an HTTP endpoint. The
+configured callback is fixed, and Microsoft endpoints are derived from the
+configured tenant, never browser input.
 [Authorization code flow](https://learn.microsoft.com/en-us/entra/identity-platform/v2-oauth2-auth-code-flow).
 
 The service exchanges the authorization code over bounded HTTPS requests and uses
@@ -70,19 +81,18 @@ client or persisted in the identity store. The flow requests `openid profile`,
 without `offline_access` or a Graph directory permission.
 [Nimbus OIDC validation](https://connect2id.com/blog/how-to-validate-an-openid-connect-id-token).
 
-Challenges last five minutes, are bounded in memory, and allow at most five code
-attempts. A first-time identity completes school proof, then remains locked until
-the player sets a unique server password in the native setup form or with
-`/register <password> <repeatPassword>`. Legacy links without a password must
-verify once before password setup. Thereafter a native one-password form or
-`/login <password>` admits that identity without SSO for a 30-minute lease.
+Challenges last five minutes, are bounded in memory and can be used only once.
+On both Java and Bedrock, normal Microsoft sign-in admits first-time and returning
+players automatically. No server password is required. Use `/verify` in the
+lobby to open the sign-in link, or `/verify reset` to start explicit server
+password setup or replacement after Hill verification. An existing server
+password still works in the native password form or with `/login <password>`
+without SSO.
 
-In the lobby, `/verify` starts a fresh school proof; on confirmation the player
-may set a replacement password. Optional `/verify` for an enrolled account also
-performs fresh SSO admission using its current Entra role. That role lasts no
-longer than 30 minutes or token expiry. Microsoft may reuse its own browser
-session under Hill's Conditional Access policy. Local grants and bans continue to
-apply. Password admission neither rechecks Hill membership nor grants elevated
+Microsoft admission uses the validated Entra role under the existing live
+session and role policy. Microsoft may reuse its own browser session under
+Hill's Conditional Access policy. Local grants and bans continue to apply.
+Password admission neither rechecks Hill membership nor grants elevated
 Microsoft roles; IT must locally ban an enrolled account to revoke its access.
 
 ## Implementation boundaries
@@ -91,7 +101,7 @@ Microsoft roles; IT must locally ban an enrolled account to revoke its access.
   challenge and HTTP service, and atomic private identity storage. No Bukkit
   dependency and no public grant/UUID approval endpoint.
 - `auth.SsoPlayerSessions`: trusted game identity, per-connection nonce, asynchronous
-  confirmation, main-thread admission, one active connection per participant,
+  verification result, main-thread admission, one active connection per participant,
   session expiry and visibility/name presentation.
 - `CompetitionModule`: resolves the authenticated participant before membership,
   entry limits, invitations, edits and building permission checks. Commands and
@@ -136,7 +146,7 @@ Missing/invalid configuration, an unreadable/corrupt identity file, unavailable
 loopback port or invalid game authentication configuration prevents safe startup.
 Microsoft failures reject authentication; there is no development fallback.
 Game mutations happen on the server thread; Microsoft calls and identity writes
-run off it. Existing verified sessions expire under the same bounded lifetime
+run off it. Existing verified sessions remain subject to the live session policy
 during Microsoft outages.
 
 Public web access goes through a trusted HTTPS proxy to nginx, then over loopback.

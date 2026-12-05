@@ -332,9 +332,12 @@ step height attribute warnings separately. Different registry failures, error
 levels, exceptions and datapack failures still stop deployment.
 Then run the [smoke checklist](../SMOKE_TEST.md), especially:
 
-1. Restricted lobby and authentication for the selected mode: first school
-   proof and password enrollment, subsequent native password admission, optional
-   `/verify` SSO admission, or demo registration/password login.
+1. Restricted lobby and authentication for the selected mode. In full Microsoft
+   mode, check automatic admission after browser sign-in on first and later visits
+   with Java and Bedrock. Use only the link from your own lobby connection. Test
+   existing server passwords and optional password setup or replacement with
+   `/verify reset` separately. In development mode, check demo registration and
+   password login.
 2. Hub navigation, Journey/Place creation, permissions and submission lock.
 3. New People entry with the installed campus terrain, safe ground spawn, campus chart, reset/reentry.
 4. Owner and visitor camera previews: exit item selected, right/left-click exits,

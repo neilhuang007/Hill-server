@@ -65,12 +65,14 @@ On Linux/macOS: `bash ./gradlew clean test jar`. Output:
 Java, Chunky) are listed with their checksums in `server-assets/server-binaries.env`.
 Maps are supplied separately from GitHub.
 
-For first enrollment, a student proves their Hill account through the browser code,
-then sets a unique server password for their authenticated Java UUID or Floodgate
-XUID in the native setup form or `/register <password> <repeatPassword>`. Later
-connections can use the native password form or `/login <password>` for a 30-minute
-lease without SSO. Optional `/verify` performs fresh school admission; password
-login does not recheck Hill membership or grant elevated Microsoft roles. See the
+In full Microsoft mode, sign in to your Hill account in the browser to enter
+Minecraft automatically, on your first or a later Java or Bedrock connection.
+Only open your own private sign-in link: completing sign-in admits the connection
+that requested it. Use `/verify` in the lobby to get your link again. A server
+password is optional. Use `/verify reset` in the lobby to set or replace one, or
+use an existing password in the native form or with `/login <password>` to sign
+in without SSO. Password login does not recheck Hill membership
+or grant elevated Microsoft roles. See the
 [IT guide](docs/operations/microsoft-sso-setup.md) for configuration and recovery.
 
 ## Maps

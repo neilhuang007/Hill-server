@@ -2,9 +2,9 @@
 
 ## School sign-in
 
-The first time you join with a Minecraft account, open the link in chat and sign in to your Hill Microsoft account **in the browser**. Check the Minecraft name shown there, then enter the code from your own browser back in Minecraft. A form opens: choose a new **server password**, different from your Microsoft password, and enter it twice.
+On Java or Bedrock, open the private sign-in link shown in the lobby and sign in to your Hill Microsoft account **in the browser**. Only open your own link and do not share it: whoever signs in with it verifies the Minecraft connection that requested it. The browser shows which connection was verified. Return to Minecraft to continue. This works on your first visit and when you return. If you close the form, use `/hillmenu` to reopen it or type `/verify` to show your link.
 
-Next time that Minecraft account joins, just enter the server password. Close the form by mistake? Reopen it with `/hillmenu`. Forgot your password? Type `/verify reset` in the sign-in lobby. If you use another Minecraft account, verify it once with the same Hill account to reach **the same campus**. Each Minecraft account has its own server password; other signed-in players see your school directory name.
+You do not need a server password to sign in with Microsoft. You can still use an existing server password, or type `/verify reset` in the sign-in lobby to set or replace one. Choose a server password different from your Microsoft password, and never enter your Microsoft password in Minecraft. If you use another Minecraft account, sign in with the same Hill account to reach **the same campus**. Any server password you set belongs to that Minecraft account. Other signed-in players see your school directory name.
 
 ## Save your own campus
 
@@ -91,7 +91,7 @@ can use these commands, and only in their own campus. To share a build, use
 
 ## Entering your campus
 
-Each sign-in lasts up to 30 minutes. When it expires, reconnect and enter your server password.
+Each sign in lasts up to 30 minutes. When it expires, reconnect and sign in with Microsoft or your existing server password.
 
 Authenticate your Java and Bedrock accounts using the same Hill account to share
 your personal campus, guest invitations and legacy competition ownership. Only one linked account may play at a time. Bedrock requires operators to
@@ -152,10 +152,10 @@ blocked to preserve permanent ownership.
 
 | Command | Purpose |
 | --- | --- |
-| `/verify`, `/verify <code>` | Request a school sign-in link or confirm the code from your own browser |
-| `/register <password> <repeatPassword>` | Set a server password after verifying your Hill account |
+| `/verify` | Show your private Microsoft sign-in link in the school lobby |
+| `/verify reset` | Verify your Hill account in the school lobby to set or replace an optional server password |
+| `/register <password> <repeatPassword>` | Register for the development demo |
 | `/login [password]` | Open the password form, or sign in with the server password for this Minecraft account. Prefer the form on shared devices: a client can save typed commands in its history. |
-| `/verify reset` | Verify your Hill account again to replace a forgotten server password |
 | `/hill175`, `/competition` | Open competition menus |
 | `/hub` | Return to exhibition hub |
 | `/rules` | Read rules |

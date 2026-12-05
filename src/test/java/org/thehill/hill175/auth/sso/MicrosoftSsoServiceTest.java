@@ -42,9 +42,9 @@ class MicrosoftSsoServiceTest {
         }
         return values;
     }
-    private MicrosoftSsoService.BrowserProof authorize(MicrosoftSsoService service, UUID connection, String gameIdentity) {
+    private void authorize(MicrosoftSsoService service, UUID connection, String gameIdentity) {
         var browser = service.openBrowser(ticket(service.begin(connection, gameIdentity, "GameName")));
-        return service.completeBrowser(query(browser.url()).get("state"), browser.cookie(), "authorization-code");
+        service.completeBrowser(query(browser.url()).get("state"), browser.cookie(), "authorization-code");
     }
 
     @Test void directAdministratorEntryRequiresTheCanonicalGrantForTheVerifiedTransport() throws Exception {
@@ -59,7 +59,8 @@ class MicrosoftSsoServiceTest {
             assertTrue(service.assignedAdministrator("java:" + other, other, "Builder").isEmpty());
             assertTrue(service.assignedAdministrator("java:" + other, player, "Builder").isEmpty());
             var connection = UUID.randomUUID();
-            service.confirm(connection, authorize(service, connection, gameIdentity).code());
+            authorize(service, connection, gameIdentity);
+            service.finishBrowserSignIn(connection);
             assertTrue(service.assignedAdministrator(gameIdentity, player, "Builder").isEmpty());
             var passwordAdmin = service.passwordAdministrator(gameIdentity, player, "Builder");
             assertEquals(person.participantKey(), passwordAdmin.participantKey());
@@ -74,17 +75,30 @@ class MicrosoftSsoServiceTest {
         }
     }
 
-    @Test void browserAloneCannotAuthenticateAndCodeOnlyWorksOnceForBoundConnection() throws Exception {
+    @Test void browserResultDoesNotEnrollUntilConsumedOnceByItsOwnConnection() throws Exception {
         try (var service = service()) {
             UUID connection = UUID.randomUUID();
-            var proof = authorize(service, connection, "java:" + UUID.randomUUID());
+            String gameIdentity = "java:" + UUID.randomUUID();
+            var browser = service.openBrowser(ticket(service.begin(connection, gameIdentity, "GameName")));
+            assertFalse(service.browserVerified(connection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
+
+            var proof = service.completeBrowser(query(browser.url()).get("state"), browser.cookie(), "authorization-code");
+            assertEquals(person.displayName(), proof.displayName());
+            assertEquals("GameName", proof.gameLabel());
+            assertTrue(service.browserVerified(connection));
             assertTrue(service.nameLookup(person.participantKey()).isEmpty());
-            assertThrows(SsoException.class, () -> service.confirm(UUID.randomUUID(), proof.code()));
-            var session = service.confirm(connection, proof.code());
+            UUID otherConnection = UUID.randomUUID();
+            assertFalse(service.browserVerified(otherConnection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(otherConnection));
+
+            var session = service.finishBrowserSignIn(connection);
             assertEquals(person.participantKey(), session.participantKey());
             assertEquals(clock.instant().plusSeconds(1800), session.expiresAt());
             assertEquals(person.displayName(), service.nameLookup(person.participantKey()).orElseThrow());
-            assertThrows(SsoException.class, () -> service.confirm(connection, proof.code()));
+            assertFalse(service.hasPassword(gameIdentity));
+            assertFalse(service.browserVerified(connection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
         }
     }
 
@@ -95,14 +109,14 @@ class MicrosoftSsoServiceTest {
         char[] secondPassword = "bedrock-password".toCharArray();
         try (var service = service()) {
             UUID connection = UUID.randomUUID();
-            var proof = authorize(service, connection, first);
-            var verified = service.confirm(connection, proof.code());
+            authorize(service, connection, first);
+            var verified = service.finishBrowserSignIn(connection);
             assertFalse(service.hasPassword(first));
             assertThrows(SsoException.class, () -> service.savePassword(second, verified, firstPassword, false));
             service.savePassword(first, verified, firstPassword, false);
             UUID otherConnection = UUID.randomUUID();
-            var otherProof = authorize(service, otherConnection, second);
-            service.savePassword(second, service.confirm(otherConnection, otherProof.code()), secondPassword, false);
+            authorize(service, otherConnection, second);
+            service.savePassword(second, service.finishBrowserSignIn(otherConnection), secondPassword, false);
         }
         try (var service = service()) {
             assertTrue(service.hasPassword(first));
@@ -114,22 +128,25 @@ class MicrosoftSsoServiceTest {
                 assertThrows(SsoException.class, () -> service.savePassword(first, login, secondPassword, true));
             }
             UUID reset = UUID.randomUUID();
-            var resetCode = authorize(service, reset, first);
-            var resetProof = service.confirm(reset, resetCode.code());
+            authorize(service, reset, first);
+            var resetProof = service.finishBrowserSignIn(reset);
             char[] replacement = "replacement-password".toCharArray();
             assertThrows(SsoException.class, () -> service.savePassword(first, resetProof, replacement, false));
             service.savePassword(first, resetProof, replacement, true);
             assertThrows(SsoException.class, () -> service.login(first, firstPassword));
             assertEquals(person.participantKey(), service.login(first, replacement).participantKey());
             UUID fresh = UUID.randomUUID();
-            var freshProof = authorize(service, fresh, "bedrock:67890");
+            authorize(service, fresh, "bedrock:67890");
             service.admissionGuard(subject -> {
                 if (subject.equals(person.participantKey())) throw new SsoException("Banned school account");
             });
             assertThrows(SsoException.class, () -> service.login(first, replacement));
             assertThrows(SsoException.class, () -> service.login(second, secondPassword));
             assertThrows(SsoException.class, () -> service.begin(UUID.randomUUID(), first, "RenamedPlayer"));
-            assertThrows(SsoException.class, () -> service.confirm(fresh, freshProof.code()));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(fresh));
+            assertFalse(service.browserVerified(fresh));
+            service.admissionGuard(ignored -> { });
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(fresh));
         }
     }
 
@@ -152,35 +169,47 @@ class MicrosoftSsoServiceTest {
         }
     }
 
-    @Test void guessesExpireAndDisconnectCannotBeReplayedAfterRejoin() throws Exception {
+    @Test void cancelledBrowserResultCannotCarryOverToARejoinedAlias() throws Exception {
         try (var service = service()) {
             UUID connection = UUID.randomUUID();
-            var proof = authorize(service, connection, "bedrock:12345");
-            for (int i = 0; i < 5; i++) assertThrows(SsoException.class, () -> service.confirm(connection, "wrong"));
-            assertThrows(SsoException.class, () -> service.confirm(connection, proof.code()));
-            clock.advance(11);
-            var next = authorize(service, connection, "bedrock:12345");
+            String gameIdentity = "bedrock:12345";
+            authorize(service, connection, gameIdentity);
+            assertTrue(service.browserVerified(connection));
             service.cancel(connection);
-            assertThrows(SsoException.class, () -> service.confirm(connection, next.code()));
+            assertFalse(service.browserVerified(connection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
+            assertTrue(service.nameLookup(person.participantKey()).isEmpty());
+
             clock.advance(11);
-            var rejoined = UUID.randomUUID();
-            authorize(service, rejoined, "bedrock:12345");
-            assertThrows(SsoException.class, () -> service.confirm(rejoined, next.code()));
+            UUID rejoined = UUID.randomUUID();
+            var browser = service.openBrowser(ticket(service.begin(rejoined, gameIdentity, "GameName")));
+            assertFalse(service.browserVerified(rejoined));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(rejoined));
+            service.completeBrowser(query(browser.url()).get("state"), browser.cookie(), "authorization-code");
+            assertTrue(service.browserVerified(rejoined));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
+            assertEquals(person.participantKey(), service.finishBrowserSignIn(rejoined).participantKey());
         }
     }
 
     @Test void challengeAndTokenExpiryBothLimitAuthorization() throws Exception {
         try (var service = service()) {
             UUID connection = UUID.randomUUID();
-            var proof = authorize(service, connection, "bedrock:12345");
+            authorize(service, connection, "bedrock:12345");
             clock.advance(300);
-            assertThrows(SsoException.class, () -> service.confirm(connection, proof.code()));
+            assertFalse(service.browserVerified(connection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
         }
         SchoolIdentity expiring = new SchoolIdentity(person.participantKey(), person.displayName(), clock.instant().plusSeconds(60));
         try (var service = new MicrosoftSsoService(SsoConfigTest.config(), directory.resolve("identities.json"), clock, (c, v, n) -> expiring)) {
             UUID connection = UUID.randomUUID();
-            var proof = authorize(service, connection, "bedrock:12345");
-            assertEquals(expiring.tokenExpiresAt(), service.confirm(connection, proof.code()).expiresAt());
+            authorize(service, connection, "bedrock:12345");
+            assertEquals(expiring.tokenExpiresAt(), service.finishBrowserSignIn(connection).expiresAt());
+            UUID delayed = UUID.randomUUID();
+            authorize(service, delayed, "bedrock:67890");
+            clock.advance(60);
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(delayed));
+            assertFalse(service.browserVerified(delayed));
         }
     }
 
@@ -196,6 +225,8 @@ class MicrosoftSsoServiceTest {
             assertTimeout(java.time.Duration.ofMillis(200), () -> service.cancel(connection));
             release.countDown();
             assertThrows(java.util.concurrent.ExecutionException.class, completion::get);
+            assertFalse(service.browserVerified(connection));
+            assertThrows(SsoException.class, () -> service.finishBrowserSignIn(connection));
             assertTrue(service.nameLookup(person.participantKey()).isEmpty());
         } finally { release.countDown(); }
     }
@@ -221,16 +252,23 @@ class MicrosoftSsoServiceTest {
             String cookie = responseHeader(redirect, "set-cookie");
             assertTrue(cookie.contains("Secure; HttpOnly; SameSite=Lax; Path=/"));
             String state = query(responseHeader(redirect, "location")).get("state");
-            String page = http(port, "GET", "/auth/microsoft/callback?state=" + state + "&code=browser-code", cookie.split(";", 2)[0]);
+            String callback = "/auth/microsoft/callback?state=" + state + "&code=authorization-code";
+            String page = http(port, "GET", callback, cookie.split(";", 2)[0]);
             assertTrue(page.startsWith("HTTP/1.1 200"));
             assertEquals("no-store, max-age=0", responseHeader(page, "cache-control"));
             assertEquals("no-referrer", responseHeader(page, "referrer-policy"));
             assertTrue(responseHeader(page, "content-security-policy").contains("frame-ancestors 'none'"));
             assertTrue(page.contains("&lt;Game&amp;Name&gt;"));
-            var codeMatcher = java.util.regex.Pattern.compile("/verify ([A-HJ-NP-Z2-9]{10})").matcher(page);
-            assertTrue(codeMatcher.find());
-            assertEquals(person.participantKey(), service.confirm(gameConnection, codeMatcher.group(1)).participantKey());
-            assertTrue(http(port, "GET", "/auth/microsoft/callback?state=" + state + "&code=browser-code", cookie.split(";", 2)[0]).startsWith("HTTP/1.1 400"));
+            assertTrue(page.contains("Microsoft sign-in complete"));
+            assertTrue(page.contains("Your sign-in will finish there automatically."));
+            assertTrue(page.contains("/auth/assets/sign-in.css"));
+            assertFalse(page.contains("/verify "));
+            assertTrue(responseHeader(page, "set-cookie").contains("Max-Age=0"));
+            assertTrue(service.browserVerified(gameConnection));
+            assertTrue(service.nameLookup(person.participantKey()).isEmpty());
+            assertEquals(person.participantKey(), service.finishBrowserSignIn(gameConnection).participantKey());
+            assertFalse(service.browserVerified(gameConnection));
+            assertTrue(http(port, "GET", callback, cookie.split(";", 2)[0]).startsWith("HTTP/1.1 400"));
         }
     }
 

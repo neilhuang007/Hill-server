@@ -51,7 +51,7 @@ Users/Groups app roles on the same Entra application:
 | `HILL175_ENTRA_ADMINISTRATOR_ROLE` | `Hill175.Administrator` | Administrator |
 
 Members and guests who verify through the Hill directory receive Player access by default.
-Role values must be distinct. When a token contains multiple staff roles, the highest applies. An optional `/verify` performs a fresh Microsoft exchange and admits using the
+Role values must be distinct. When a token contains multiple staff roles, the highest applies. Microsoft sign in admits the requesting connection using the
 current Entra role, which expires no later than 30 minutes or token expiry. Local
 grants and bans continue to apply. Password admission does not recheck Hill
 membership or confer elevated Microsoft roles; IT must locally ban an enrolled
@@ -126,12 +126,13 @@ ban assurance.
 ## Names and private storage
 
 The authenticated game identity is its Java UUID or trusted Floodgate XUID,
-never a mutable nickname. First-time school proof leaves the player locked until
-they set a unique server password using the native setup form or
-`/register <password> <repeatPassword>`; legacy links without a password must
-verify once. Subsequent connections use the native single-password form or
-`/login <password>` for a 30-minute lease without SSO. In the lobby `/verify`
-performs fresh school proof and allows setting a replacement password.
+never a mutable nickname. First-time and returning players enter automatically
+after Microsoft browser verification. Players should open only their own private
+sign-in link: whoever completes Microsoft sign-in with the link verifies the
+requesting connection. An existing server password still works in the native
+password form or with `/login <password>` without SSO.
+Use `/verify reset` in the lobby to verify the Hill account before setting or
+replacing an optional server password.
 
 School mode continues to use the sanitized Microsoft `name` claim in chat and the
 player list. Verified viewers see the school name

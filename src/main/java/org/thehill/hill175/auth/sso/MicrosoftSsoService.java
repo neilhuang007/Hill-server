@@ -30,10 +30,12 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.Executors;
 
-/** Browser callbacks cannot grant game access. Only the bound connection can consume a browser-only code. */
+/** Microsoft callbacks verify a one-use challenge that only its original game connection can consume. */
 public final class MicrosoftSsoService implements AutoCloseable {
     static final Duration CHALLENGE_LIFETIME = Duration.ofMinutes(5);
+    /** How long one sign-in lease lasts. Connected players renew it while they stay admitted. */
     private static final Duration LEASE_LIFETIME = Duration.ofMinutes(30);
+    private static final Duration LINK_COOLDOWN = Duration.ofSeconds(10);
     private static final String COOKIE = "__Host-hill175";
     private static final int MAX_PENDING = 1024;
     private static final int MAX_PASSWORD_PROOFS = 4096;
@@ -101,18 +103,48 @@ public final class MicrosoftSsoService implements AutoCloseable {
         server = created;
     }
 
+    /** A browser link and the moment its challenge stops working. */
+    public record SignInLink(String url, Instant expiresAt) { }
+
     public synchronized String begin(UUID connectionId, String gameIdentity, String gameLabel) {
-        Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
-        return config.publicUrl() + "/auth/start?ticket=" + challenge.ticket;
+        return beginLink(connectionId, gameIdentity, gameLabel).url();
+    }
+
+    public synchronized SignInLink beginLink(UUID connectionId, String gameIdentity, String gameLabel) {
+        Challenge challenge = challenges.get(connectionId);
+        if (challenge == null || challenge.state == null || !challenge.expiresAt.isAfter(clock.instant())) {
+            challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
+        } else if (!challenge.gameIdentity.equals(gameIdentity)) {
+            throw unavailable();
+        }
+        return new SignInLink(config.publicUrl() + "/auth/start?ticket=" + challenge.ticket, challenge.expiresAt);
     }
 
     public synchronized String previewAuthorizationLink(UUID connectionId, String gameIdentity, String gameLabel) {
+        return previewLink(connectionId, gameIdentity, gameLabel).url();
+    }
+
+    public synchronized SignInLink previewLink(UUID connectionId, String gameIdentity, String gameLabel) {
         Challenge challenge = issueChallenge(connectionId, gameIdentity, gameLabel);
         try {
-            return openBrowser(challenge.ticket).url();
+            return new SignInLink(openBrowser(challenge.ticket).url(), challenge.expiresAt);
         } finally {
             challenges.remove(connectionId);
         }
+    }
+
+    /** In memory only. True while the connection still has an unexpired challenge that a browser can use. */
+    public synchronized boolean hasPendingLink(UUID connectionId) {
+        Challenge challenge = challenges.get(connectionId);
+        return challenge != null && challenge.expiresAt.isAfter(clock.instant());
+    }
+
+    /** In memory only. How long this game account must wait before it may request another link. */
+    public synchronized Duration linkCooldown(String gameIdentity) {
+        Instant previous = lastRequests.get(gameIdentity);
+        if (previous == null) return Duration.ZERO;
+        Duration remaining = Duration.between(clock.instant(), previous.plus(LINK_COOLDOWN));
+        return remaining.isNegative() ? Duration.ZERO : remaining;
     }
 
     private Challenge issueChallenge(UUID connectionId, String gameIdentity, String gameLabel) {
@@ -124,7 +156,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
         purgeExpired();
         Instant now = clock.instant();
         Instant previous = lastRequests.get(gameIdentity);
-        if (previous != null && previous.plusSeconds(10).isAfter(now)) {
+        if (previous != null && previous.plus(LINK_COOLDOWN).isAfter(now)) {
             throw new SsoException("Please wait ten seconds before requesting another sign-in link.");
         }
         if (challenges.size() >= MAX_PENDING && !challenges.containsKey(connectionId)) {
@@ -141,23 +173,25 @@ public final class MicrosoftSsoService implements AutoCloseable {
         return challenge;
     }
 
-    /** No network access. Success is returned only after the immutable identity association is durable. */
-    public VerifiedSession confirm(UUID connectionId, String code) {
+    public synchronized boolean discardOpenedLink(UUID connectionId) {
+        Challenge challenge = challenges.get(connectionId);
+        return challenge != null && challenge.state != null && !challenge.exchanging && challenges.remove(connectionId, challenge);
+    }
+
+    public synchronized boolean browserVerified(UUID connectionId) {
+        Challenge challenge = challenges.get(connectionId);
+        return challenge != null && challenge.identity != null && challenge.expiresAt.isAfter(clock.instant());
+    }
+
+    /** Worker thread only. Consume this connection's verified challenge and persist the identity association. */
+    public VerifiedSession finishBrowserSignIn(UUID connectionId) {
         Challenge challenge;
         PasswordProof grant;
         synchronized (this) {
             ensureOpen();
             purgeExpired();
             challenge = challenges.get(connectionId);
-            if (challenge == null || challenge.identity == null || challenge.confirmationHash == null) {
-                throw new SsoException("Finish Microsoft sign-in in your browser, then enter its confirmation code here.");
-            }
-            String normalized = code == null ? "" : code.replace("-", "").toUpperCase(java.util.Locale.ROOT);
-            if (!normalized.matches("[A-HJ-NP-Z2-9]{10}")
-                    || !MessageDigest.isEqual(challenge.confirmationHash, hash(normalized))) {
-                if (++challenge.attempts >= 5) challenges.remove(connectionId);
-                throw new SsoException("Invalid confirmation code. After five attempts, request a new sign-in link.");
-            }
+            if (challenge == null || challenge.identity == null) throw unavailable();
             Instant now = clock.instant();
             Instant expiry = challenge.identity.tokenExpiresAt().isBefore(now.plus(LEASE_LIFETIME))
                     ? challenge.identity.tokenExpiresAt() : now.plus(LEASE_LIFETIME);
@@ -174,7 +208,8 @@ public final class MicrosoftSsoService implements AutoCloseable {
         }
         try {
             admissionGuard.accept(challenge.identity.participantKey());
-            identities.link(challenge.gameIdentity, challenge.identity, config.maxLinkedAccounts());
+            identities.link(challenge.gameIdentity, challenge.identity, config.maxLinkedAccounts(),
+                    () -> requireFreshProof(challenge.gameIdentity, grant));
             requireFreshProof(challenge.gameIdentity, grant);
             return grant.proof;
         } catch (RuntimeException exception) {
@@ -378,12 +413,12 @@ public final class MicrosoftSsoService implements AutoCloseable {
                 return;
             }
             Map<String, String> query = query(exchange.getRequestURI().getRawQuery());
-            switch (exchange.getRequestURI().getPath()) {
-                case "/" -> page(exchange, 200, "Start in Minecraft", "Join the Hill 175 server and type /verify in game chat. Open the newest link and stay connected. After Microsoft sign-in, this page will give you a command to run in the same game.");
-                case "/auth/ui/signin.css" -> asset(exchange, "signin.css", "text/css; charset=utf-8");
-                case "/auth/ui/copy.js" -> asset(exchange, "copy.js", "text/javascript; charset=utf-8");
-                case "/auth/ui/pixel.ttf" -> asset(exchange, "Silkscreen-Regular.ttf", "font/ttf");
-                case "/auth/ui/font-license.txt" -> asset(exchange, "Silkscreen-OFL.txt", "text/plain; charset=utf-8");
+            String path = exchange.getRequestURI().getPath();
+            switch (path) {
+                case "/auth/assets/sign-in.css" -> asset(exchange, path, "text/css; charset=utf-8");
+                case "/auth/assets/Minecraft-Tenv2.woff2", "/auth/assets/NotoSans-Regular.woff2" -> asset(exchange, path, "font/woff2");
+                case "/auth/assets/Minecraft-Seven_v2.woff" -> asset(exchange, path, "font/woff");
+                case "/" -> page(exchange, 200, "Hill 175 school sign-in", "Join the Hill 175 Minecraft server and use /verify to receive your personal sign-in link.");
                 case "/auth/start" -> startBrowser(exchange, query.get("ticket"));
                 case "/auth/microsoft/callback" -> callback(exchange, query);
                 default -> page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
@@ -436,18 +471,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
             String cookie = cookie(exchange);
             BrowserProof proof = completeBrowser(query.get("state"), cookie, query.get("code"));
             exchange.getResponseHeaders().set("Set-Cookie", COOKIE + "=; Secure; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
-            String code = escape(proof.code);
-            sendPage(exchange, 200, "Finish in Minecraft",
-                    "<p>Microsoft verified <strong>" + escape(proof.displayName) + "</strong>. Only continue if you are playing as <strong>"
-                    + escape(proof.gameLabel) + "</strong>.</p>"
-                    + "<section aria-labelledby=instruction><h2 id=instruction>Paste this into game chat</h2>"
-                    + "<code id=command tabindex=\"0\">/verify " + code + "</code>"
-                    + "<button type=button id=copy hidden>Copy command</button><span id=feedback role=status></span></section>"
-                    + "<p>Return to the <strong>same game</strong>, open chat, paste the command and press <strong>Send</strong> or <strong>Enter</strong>.</p>"
-                    + "<details><summary>Using the sign-in menu or need help?</summary><p>In the menu, enter just <code>" + code
-                    + "</code>. If Minecraft asks for a server password, choose a new one there, not your Microsoft password. "
-                    + "If you disconnected, rejoin and type <code>/verify</code> for a new link.</p></details>"
-                    + "<p class=private>Keep this code private. Never use a code someone sends you.</p><script defer src=\"/auth/ui/copy.js\"></script>");
+            sendPage(exchange, 200, SignInPage.confirmation(proof.displayName, proof.gameLabel));
         } catch (SsoException exception) {
             page(exchange, 400, "Sign-in not completed", exception.getMessage());
         }
@@ -480,31 +504,23 @@ public final class MicrosoftSsoService implements AutoCloseable {
                 challenges.remove(challenge.connectionId);
                 throw unavailable();
             }
-            String confirmation = confirmationCode();
-            challenge.confirmationHash = hash(confirmation);
             challenge.identity = identity;
             challenge.verifier = null;
             challenge.nonce = null;
             challenge.cookieHash = null;
-            return new BrowserProof(identity.displayName(), challenge.gameLabel, confirmation);
+            return new BrowserProof(identity.displayName(), challenge.gameLabel);
         }
     }
 
     private synchronized void purgeExpired() {
         Instant now = clock.instant();
         challenges.values().removeIf(challenge -> !challenge.expiresAt.isAfter(now));
-        lastRequests.values().removeIf(created -> !created.plusSeconds(10).isAfter(now));
+        lastRequests.values().removeIf(created -> !created.plus(LINK_COOLDOWN).isAfter(now));
     }
 
     private void ensureOpen() { if (closed) throw new SsoException("School sign-in is unavailable. Contact event staff."); }
-    private static SsoException unavailable() { return new SsoException("This request is no longer usable. Return to Minecraft and rejoin if you disconnected. Type /verify in game chat, open only the newest link, and stay in that game until you enter the browser code."); }
+    private static SsoException unavailable() { return new SsoException("This sign-in request is invalid, already used or expired. Use /verify in the game for a new link."); }
     private String token() { byte[] bytes = new byte[32]; random.nextBytes(bytes); return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
-    private String confirmationCode() {
-        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-        StringBuilder code = new StringBuilder();
-        for (int i = 0; i < 10; i++) code.append(alphabet.charAt(random.nextInt(alphabet.length())));
-        return code.toString();
-    }
     private byte[] hash(String value) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");
@@ -541,44 +557,40 @@ public final class MicrosoftSsoService implements AutoCloseable {
         return found;
     }
 
-    private static void asset(HttpExchange exchange, String resource, String type) throws IOException {
-        try (var input = MicrosoftSsoService.class.getResourceAsStream("/auth-ui/" + resource)) {
-            if (input == null) {
-                page(exchange, 404, "Page not found", "Return to the sign-in page.");
-                return;
-            }
-            securityHeaders(exchange);
-            exchange.getResponseHeaders().set("Content-Type", type);
-            byte[] content = input.readAllBytes();
-            exchange.sendResponseHeaders(200, content.length);
-            exchange.getResponseBody().write(content);
-        }
-    }
-
     private static void securityHeaders(HttpExchange exchange) {
         var headers = exchange.getResponseHeaders();
         headers.set("Cache-Control", "no-store, max-age=0");
         headers.set("Pragma", "no-cache");
         headers.set("Referrer-Policy", "no-referrer");
         headers.set("X-Content-Type-Options", "nosniff");
-        headers.set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+        headers.set("Content-Security-Policy", "default-src 'none'; style-src 'self'; font-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'");
         headers.set("Content-Type", "text/html; charset=utf-8");
     }
 
     private static void page(HttpExchange exchange, int status, String title, String message) throws IOException {
-        sendPage(exchange, status, title, "<p>" + escape(message) + "</p>");
+        sendPage(exchange, status, SignInPage.message(title, message));
     }
 
-    private static void sendPage(HttpExchange exchange, int status, String title, String bodyHtml) throws IOException {
+    private static void sendPage(HttpExchange exchange, int status, String html) throws IOException {
         securityHeaders(exchange);
-        String html = "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">"
-                + "<title>" + escape(title) + "</title><link rel=stylesheet href=\"/auth/ui/signin.css\">"
-                + "<main><p class=brand>The Hill School · 175</p><h1>" + escape(title) + "</h1>" + bodyHtml + "</main></html>";
         byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
         exchange.sendResponseHeaders(status, bytes.length);
         exchange.getResponseBody().write(bytes);
     }
-    private static String escape(String value) { return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;"); }
+
+    private static void asset(HttpExchange exchange, String path, String contentType) throws IOException {
+        try (var resource = SignInPage.class.getResourceAsStream(path)) {
+            if (resource == null) {
+                page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
+                return;
+            }
+            securityHeaders(exchange);
+            exchange.getResponseHeaders().set("Content-Type", contentType);
+            byte[] bytes = resource.readAllBytes();
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+        }
+    }
 
     @Override public void close() {
         synchronized (this) {
@@ -626,7 +638,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     interface OidcClient { SchoolIdentity exchange(String code, String pkceVerifier, String nonce); }
     record BrowserStart(String url, String cookie) { }
-    record BrowserProof(String displayName, String gameLabel, String code) { }
+    record BrowserProof(String displayName, String gameLabel) { }
     private static final class Challenge {
         final UUID connectionId;
         final String gameIdentity;
@@ -637,10 +649,8 @@ public final class MicrosoftSsoService implements AutoCloseable {
         String nonce;
         String verifier;
         byte[] cookieHash;
-        byte[] confirmationHash;
         SchoolIdentity identity;
         boolean exchanging;
-        int attempts;
         Challenge(UUID connectionId, String gameIdentity, String gameLabel, String ticket, Instant expiresAt) {
             this.connectionId = connectionId; this.gameIdentity = gameIdentity; this.gameLabel = gameLabel;
             this.ticket = ticket; this.expiresAt = expiresAt;

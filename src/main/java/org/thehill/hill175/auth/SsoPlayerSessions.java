@@ -2,7 +2,6 @@ package org.thehill.hill175.auth;
 
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.entity.Player;
@@ -10,6 +9,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.scoreboard.Team;
 import org.thehill.hill175.auth.sso.MicrosoftSsoService;
+import org.thehill.hill175.auth.sso.MicrosoftSsoService.SignInLink;
 import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
 
@@ -36,7 +36,19 @@ import java.util.function.Supplier;
 /** Bukkit boundary. All player mutations and connection bookkeeping run on the server thread. */
 public final class SsoPlayerSessions implements AutoCloseable {
     public static final int MAX_NEW_PASSWORD_LENGTH = 122;
+    /** A sign-in link with less than this left is replaced rather than shown again. */
+    private static final Duration LINK_REUSE_MARGIN = Duration.ofSeconds(60);
+    private static final Duration LINK_REMINDER_INTERVAL = Duration.ofSeconds(20);
+    private static final long REOPEN_TICKS = 5L;
+    private static final int MAX_LINK_RETRIES = 3;
+    private static final String BEDROCK_PREFIX = "bedrock:";
     public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN }
+
+    /**
+     * What the sign-in popup shows right now. The url is set only while verifying a school account,
+     * linkOnlyPreview stops at Microsoft, and notice is an optional one-time message.
+     */
+    public record Prompt(Step step, String url, boolean linkOnlyPreview, boolean resetting, String notice) { }
 
     private final JavaPlugin plugin;
     private final SchoolNameplates nameplates;
@@ -84,7 +96,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
         player.playerListName(null);
         try {
             String gameIdentity = identityResolver.apply(player);
-            connections.put(player.getUniqueId(), new Connection(gameIdentity, service.hasPassword(gameIdentity)));
+            Connection connection = new Connection(gameIdentity, service.hasPassword(gameIdentity));
+            connection.popup = new SignInPopupTimer(plugin, connection.bedrock, () -> wantsPopup(player, connection),
+                    () -> openSetup.accept(player));
+            connections.put(player.getUniqueId(), connection);
+            connection.popup.start();
             synchronizeViewer(player);
             updateSubject(player);
             return true;
@@ -110,6 +126,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         nameplates.removePlayer(player);
         Connection connection = connections.remove(player.getUniqueId());
         if (connection != null) {
+            connection.popup.cancel();
             service.cancel(connection.id);
         }
         VerifiedSession old = sessions.remove(player.getUniqueId());
@@ -131,12 +148,18 @@ public final class SsoPlayerSessions implements AutoCloseable {
 
     private Connection currentConnection(Player player) {
         Connection connection = connections.get(player.getUniqueId());
+        if (connection != null && connection.proof != null && !connection.proof.expiresAt().isAfter(clock.instant())) {
+            service.cancel(connection.id);
+            connection.proof = null;
+            connection.resetPassword = false;
+        }
         if (connection != null && !connection.enrolled) {
             try {
                 if (service.hasPassword(connection.gameIdentity)) {
                     connection.enrolled = true;
                     connection.proof = null;
-                    connection.awaitingCode = false;
+                    connection.link = null;
+                    connection.awaitingBrowser = false;
                     connection.resetPassword = false;
                 }
             } catch (SsoException unavailable) {
@@ -150,7 +173,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         Connection connection = currentConnection(player);
         if (connection == null) return Step.VERIFY_SCHOOL;
         if (connection.proof != null && connection.proof.expiresAt().isAfter(clock.instant())) return Step.CREATE_PASSWORD;
-        return connection.enrolled && !connection.awaitingCode ? Step.LOGIN : Step.VERIFY_SCHOOL;
+        return connection.enrolled && !connection.awaitingBrowser ? Step.LOGIN : Step.VERIFY_SCHOOL;
     }
 
     public void openPasswordForm(Player player) {
@@ -158,7 +181,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
         if (connection.enrolled) {
             service.cancel(connection.id);
-            connection.awaitingCode = false;
+            connection.link = null;
+            connection.awaitingBrowser = false;
             connection.resetPassword = false;
             connection.proof = null;
         }
@@ -166,6 +190,44 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     public boolean isLinkOnlyPreview() { return Boolean.getBoolean("hill175.preview.linkOnly"); }
+
+    public boolean isBedrockConnection(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        return connection != null && connection.bedrock;
+    }
+
+    /** The client finished loading its world, so the first sign-in popup can open (a little later for Bedrock). */
+    public void clientLoaded(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (connection != null && !closed) connection.popup.clientLoaded();
+    }
+
+    /** Join time chat fallback. The popup itself waits until the client has loaded. */
+    public void announce(Player player) {
+        Connection connection = currentConnection(player);
+        if (connection == null || connection.confirming || closed || session(player).isPresent() || step(player) != Step.VERIFY_SCHOOL) return;
+        SignInLink link = ensureLink(player, connection, false);
+        if (link != null) sendLinkMessages(player, connection, link);
+    }
+
+    /**
+     * The popup content for the player's current step. Empty when no link can be shown yet, in which case
+     * a retry is already scheduled. Reuses the connection's current link and consumes the one-time notice.
+     */
+    public Optional<Prompt> prompt(Player player) {
+        Connection connection = currentConnection(player);
+        if (connection == null || connection.confirming || closed || session(player).isPresent()) return Optional.empty();
+        Step step = step(player);
+        String url = null;
+        if (step == Step.VERIFY_SCHOOL) {
+            SignInLink link = ensureLink(player, connection, false);
+            if (link == null) return Optional.empty();
+            url = link.url();
+        }
+        String notice = connection.notice;
+        connection.notice = null;
+        return Optional.of(new Prompt(step, url, isLinkOnlyPreview(), connection.resetPassword, notice));
+    }
 
     public boolean admitAssignedAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
@@ -187,44 +249,108 @@ public final class SsoPlayerSessions implements AutoCloseable {
         admit(player, connection, service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName()));
     }
 
-    private void showLink(Player player, Connection connection, String url, String heading) {
-        connection.linkUrl = url;
-        connection.linkExpiresAt = clock.instant().plus(LINK_LIFETIME);
-        sendLink(player, connection, heading);
-    }
-
-    public Optional<String> bedrockSignInLink(Player player) {
-        Connection connection = connections.get(player.getUniqueId());
-        if (connection == null || !connection.gameIdentity.startsWith("bedrock:") || !connection.awaitingCode
-                || connection.linkUrl == null || !clock.instant().isBefore(connection.linkExpiresAt)) return Optional.empty();
-        return Optional.of(connection.linkUrl);
-    }
-
-    private void sendLink(Player player, Connection connection, String heading) {
-        player.sendMessage(Component.empty());
-        if (connection.gameIdentity.startsWith("bedrock:")) {
-            player.sendMessage(Component.text(heading + (connection.awaitingCode
-                    ? " Copy your link from the sign-in form. Type /hillmenu to reopen it."
-                    : " Open this link in your browser:"), NamedTextColor.GOLD));
-            player.sendMessage(Component.text(connection.linkUrl, NamedTextColor.AQUA)
-                    .clickEvent(ClickEvent.openUrl(connection.linkUrl)));
-        } else {
-            player.sendMessage(Component.text(heading + " ", NamedTextColor.GOLD)
-                    .append(Component.text("[Click here]", NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
-                            .clickEvent(ClickEvent.openUrl(connection.linkUrl))
-                            .hoverEvent(HoverEvent.showText(Component.text("Open the Hill sign-in page in your browser")))));
+    /**
+     * Shows the sign-in link again. The current link is reused, and a new one is requested only after a
+     * password reset, when the old link is nearly out of time or when the service has dropped it.
+     */
+    public void requestLink(Player player, boolean resetPassword) {
+        if (session(player).isPresent()) {
+            player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
+            return;
         }
-        connection.lastLinkShownAt = clock.instant();
+        Connection connection = currentConnection(player);
+        if (connection == null || connection.confirming || closed) {
+            return;
+        }
+        if (!resetPassword && step(player) == Step.CREATE_PASSWORD) {
+            openSetup.accept(player);
+            return;
+        }
+        connection.awaitingBrowser = true;
+        if (resetPassword) {
+            service.cancel(connection.id);
+            connection.link = null;
+            connection.resetPassword = true;
+            connection.proof = null;
+        } else if (connection.link != null && !connection.linkPreview && service.discardOpenedLink(connection.id)) {
+            connection.link = null;
+        }
+        SignInLink link = ensureLink(player, connection, resetPassword);
+        if (link == null) return;
+        sendLinkMessages(player, connection, link);
+        openSetup.accept(player);
+    }
+
+    private boolean wantsPopup(Player player, Connection connection) {
+        return !closed && player.isOnline() && connections.get(player.getUniqueId()) == connection
+                && session(player).isEmpty();
+    }
+
+    /** Returns the connection's usable link, requesting a new one when needed. Null means none is available yet. */
+    private SignInLink ensureLink(Player player, Connection connection, boolean fresh) {
+        SignInLink existing = connection.link;
+        if (!fresh && existing != null && linkUsable(connection, existing)) return existing;
+        connection.link = null;
+        Duration wait = service.linkCooldown(connection.gameIdentity);
+        if (wait != null && wait.isPositive()) {
+            scheduleLinkRetry(player, connection, wait);
+            return null;
+        }
+        try {
+            boolean preview = isLinkOnlyPreview();
+            SignInLink link = preview
+                    ? service.previewLink(connection.id, connection.gameIdentity, player.getName())
+                    : service.beginLink(connection.id, connection.gameIdentity, player.getName());
+            if (link == null) return null;
+            connection.link = link;
+            connection.linkPreview = preview;
+            connection.linkRetries = 0;
+            if (!preview) {
+                connection.awaitingBrowser = true;
+                connection.proof = null;
+            }
+            return link;
+        } catch (SsoException exception) {
+            player.sendMessage(Component.text(exception.getMessage(), NamedTextColor.RED));
+            return null;
+        }
+    }
+
+    private boolean linkUsable(Connection connection, SignInLink link) {
+        if (!connection.linkPreview && service.browserVerified(connection.id)) return true;
+        if (!link.expiresAt().minus(LINK_REUSE_MARGIN).isAfter(clock.instant())) return false;
+        // A preview link is never tracked by the service; a real one must still have its challenge.
+        return connection.linkPreview || service.hasPendingLink(connection.id);
+    }
+
+    /** A rapid reconnect can hit the ten second link limit. Wait it out instead of leaving the player without a link. */
+    private void scheduleLinkRetry(Player player, Connection connection, Duration wait) {
+        long seconds = Math.max(1L, (wait.toMillis() + 999L) / 1000L);
+        player.sendMessage(Component.text("Your sign in link will be ready in about " + seconds + " seconds.", NamedTextColor.GRAY));
+        if (connection.retryScheduled || connection.linkRetries >= MAX_LINK_RETRIES) return;
+        connection.retryScheduled = true;
+        connection.linkRetries++;
+        long ticks = wait.toMillis() / 50L + 10L;
+        plugin.getServer().getScheduler().runTaskLater(plugin, () -> retryLink(player, connection), ticks);
+    }
+
+    private void retryLink(Player player, Connection connection) {
+        connection.retryScheduled = false;
+        if (connection.confirming || !wantsPopup(player, connection) || step(player) != Step.VERIFY_SCHOOL) return;
+        SignInLink link = ensureLink(player, connection, false);
+        if (link == null) return;
+        sendLinkMessages(player, connection, link);
+        connection.popup.reopen(1L);
     }
 
     /** Called every tick for players who are not signed in; repeats the current link every 20 seconds. */
     public void remindLink(Player player) {
         Connection connection = connections.get(player.getUniqueId());
-        if (closed || connection == null || connection.linkUrl == null || connection.confirming || session(player).isPresent()) return;
+        if (closed || connection == null || connection.link == null || connection.lastLinkShownAt == null || connection.confirming || session(player).isPresent()) return;
         Instant now = clock.instant();
         if (now.isBefore(connection.lastLinkShownAt.plus(LINK_REMINDER_INTERVAL)) || step(player) != Step.VERIFY_SCHOOL) return;
-        if (now.isBefore(connection.linkExpiresAt)) {
-            sendLink(player, connection, "Sign in with your Hill Microsoft account:");
+        if (now.isBefore(connection.link.expiresAt().minus(LINK_REUSE_MARGIN))) {
+            sendLinkMessages(player, connection, connection.link);
             return;
         }
         connection.lastLinkShownAt = now;
@@ -235,46 +361,48 @@ public final class SsoPlayerSessions implements AutoCloseable {
                                 .clickEvent(ClickEvent.runCommand("/verify"))));
     }
 
-    public void requestLink(Player player, boolean resetPassword) {
-        if (session(player).isPresent()) {
-            player.sendMessage(Component.text("Your Hill account is already verified for this connection.", NamedTextColor.YELLOW));
+    /** Bedrock chat shows the URL as plain text; Java can open it directly. */
+    private void sendLinkMessages(Player player, Connection connection, SignInLink link) {
+        connection.lastLinkShownAt = clock.instant();
+        String url = link.url();
+        boolean bedrock = connection.bedrock;
+        if (connection.linkPreview) {
+            player.sendMessage(Component.text(bedrock ? "Open this Microsoft link in your browser: " : "Link preview: ", NamedTextColor.GOLD)
+                    .append(Component.text(bedrock ? url : "[Open Microsoft sign-in]", NamedTextColor.AQUA)
+                            .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+            if (bedrock) player.sendMessage(Component.text("Type /verify to show the sign in form.", NamedTextColor.WHITE));
             return;
         }
-        Connection connection = currentConnection(player);
-        if (connection == null || connection.confirming || closed) {
-            return;
+        String lead = connection.resetPassword ? "Verify your Hill account to set a server password: " : "Sign in with your Hill Microsoft account: ";
+        player.sendMessage(Component.text(lead, NamedTextColor.GOLD)
+                .append(Component.text(bedrock ? url : "[Sign in with Microsoft]", NamedTextColor.AQUA)
+                        .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
+        player.sendMessage(Component.text(connection.resetPassword ? "Stay connected. Return to Minecraft after sign-in to choose your server password."
+                : "Stay connected. This game will sign in automatically when you finish in your browser.", NamedTextColor.WHITE));
+        if (connection.enrolled) {
+            player.sendMessage(bedrock ? Component.text("To go back to password sign in, type /login.", NamedTextColor.WHITE)
+                    : Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
         }
-        try {
-            if (isLinkOnlyPreview()) {
-                String url = service.previewAuthorizationLink(connection.id, connection.gameIdentity, player.getName());
-                showLink(player, connection, url, "Microsoft sign-in preview:");
-                return;
-            }
-            String url = service.begin(connection.id, connection.gameIdentity, player.getName());
-            connection.awaitingCode = true;
-            connection.resetPassword |= resetPassword && connection.enrolled;
-            connection.proof = null;
-            showLink(player, connection, url, connection.resetPassword
-                    ? "Verify your Hill account to reset your server password:" : "Sign in with your Hill Microsoft account:");
-            player.sendMessage(Component.text("[Enter Browser Code]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu"))
-                    .append(Component.text(" or type /verify <code> in Minecraft.", NamedTextColor.WHITE)));
-            if (connection.enrolled) player.sendMessage(Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
-            player.sendMessage(Component.text("Your school name will be visible to other verified participants. Never enter a code supplied by someone else.", NamedTextColor.GRAY));
-            if (connection.gameIdentity.startsWith("bedrock:")) openSetup.accept(player);
-        } catch (SsoException exception) {
-            player.sendMessage(Component.text(exception.getMessage(), NamedTextColor.RED));
-        }
+        player.sendMessage(Component.text("Only open your own sign-in link. Never share it. Your school name will be visible to other verified participants.", NamedTextColor.GRAY));
     }
 
-    public void confirm(Player player, String code) {
-        Connection connection = currentConnection(player);
-        if (connection == null || connection.confirming || closed || session(player).isPresent()) {
-            return;
-        }
-        submit(player, connection, () -> service.confirm(connection.id, code), verified -> {
-            if (!connection.enrolled || connection.resetPassword) {
+    private void fail(Player player, Connection connection, String message) {
+        player.sendMessage(Component.text(message, NamedTextColor.RED));
+        connection.notice = message;
+        connection.popup.reopen(REOPEN_TICKS);
+    }
+
+    private void finishBrowserIfReady(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        if (closed || connection == null || !connection.awaitingBrowser || connection.confirming || connection.linkPreview
+                || connection.link == null || !service.browserVerified(connection.id)) return;
+        submit(player, connection, () -> service.finishBrowserSignIn(connection.id), verified -> {
+            if (connection.resetPassword) {
                 connection.proof = verified;
-                player.sendMessage(Component.text("Hill account verified. Choose a server password to finish signing in. Next time, that’s all you’ll need.", NamedTextColor.GREEN));
+                connection.link = null;
+                connection.awaitingBrowser = false;
+                connection.notice = "Hill account verified. Choose a server password.";
+                player.sendMessage(Component.text(connection.notice, NamedTextColor.GREEN));
                 player.sendMessage(Component.text("If you close the form, reopen it with /hillmenu. Never use your Microsoft password.", NamedTextColor.GRAY));
                 openSetup.accept(player);
             } else {
@@ -287,21 +415,23 @@ public final class SsoPlayerSessions implements AutoCloseable {
         Connection connection = connections.get(player.getUniqueId());
         if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
         if (step(player) != Step.CREATE_PASSWORD) {
-            player.sendMessage(Component.text(connection.enrolled ? "This account already has a password. Use /login or /verify reset." : "Verify your Hill account with /verify before setting a server password.", NamedTextColor.YELLOW));
+            fail(player, connection, connection.enrolled
+                    ? "This account already has a password. Use /login, or /verify reset if you forgot it."
+                    : "Verify your Hill account first. Type /verify to show your sign in link.");
             return;
         }
         int minimum = Math.max(8, plugin.getConfig().getInt("authentication.password-min-length", 8));
         if (password == null || password.length() < minimum || password.length() > MAX_NEW_PASSWORD_LENGTH || password.codePoints().anyMatch(character ->
                 Character.isWhitespace(character) || Character.isSpaceChar(character) || Character.isISOControl(character) || character == '§')) {
-            player.sendMessage(Component.text("Choose a server password of " + minimum + "–" + MAX_NEW_PASSWORD_LENGTH + " characters with no spaces, control characters or §. Use /hillmenu to try again.", NamedTextColor.RED));
+            fail(player, connection, "Choose a server password of " + minimum + " to " + MAX_NEW_PASSWORD_LENGTH + " characters with no spaces. Then try again.");
             return;
         }
         if (!password.equals(repeat)) {
-            player.sendMessage(Component.text("The passwords didn’t match. Open /hillmenu and enter the same new password twice.", NamedTextColor.RED));
+            fail(player, connection, "The two passwords did not match. Enter the same new password twice.");
             return;
         }
         VerifiedSession proof = connection.proof;
-        boolean replace = connection.resetPassword;
+        boolean replace = connection.enrolled;
         submit(player, connection, () -> withPassword(password, secret -> service.savePassword(connection.gameIdentity, proof, secret, replace)), verified -> {
             connection.enrolled = true;
             admit(player, connection, verified);
@@ -312,11 +442,13 @@ public final class SsoPlayerSessions implements AutoCloseable {
         Connection connection = currentConnection(player);
         if (connection == null || connection.confirming || closed || session(player).isPresent()) return;
         if (!connection.enrolled) {
-            player.sendMessage(Component.text(step(player) == Step.CREATE_PASSWORD ? "Open /hillmenu to set your server password first." : "First, verify your Hill account with /verify.", NamedTextColor.YELLOW));
+            fail(player, connection, step(player) == Step.CREATE_PASSWORD
+                    ? "Set your server password first."
+                    : "Verify your Hill account first. Type /verify to show your sign in link.");
             return;
         }
         if (password == null || password.isEmpty() || password.length() > 128) {
-            player.sendMessage(Component.text("Enter your server password using /hillmenu or /login <password>.", NamedTextColor.RED));
+            fail(player, connection, "Enter your server password.");
             return;
         }
         submit(player, connection, () -> withPassword(password, secret -> service.login(connection.gameIdentity, secret)), verified -> admit(player, connection, verified));
@@ -351,7 +483,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
                                     || sessions.containsKey(player.getUniqueId())) return;
                             connection.confirming = false;
                             if (error != null || verified == null || !verified.expiresAt().isAfter(clock.instant())) {
-                                player.sendMessage(Component.text(error == null ? "Sign-in expired. Reopen /hillmenu to try again." : error, NamedTextColor.RED));
+                                fail(player, connection, error == null ? "Sign in expired. Try again." : error);
                                 return;
                             }
                             success.accept(verified);
@@ -363,20 +495,22 @@ public final class SsoPlayerSessions implements AutoCloseable {
             });
         } catch (RejectedExecutionException exception) {
             connection.confirming = false;
-            player.sendMessage(Component.text("Verification is busy. Try again shortly.", NamedTextColor.YELLOW));
+            fail(player, connection, "Verification is busy. Try again shortly.");
         }
     }
 
     private void admit(Player player, Connection connection, VerifiedSession verified) {
         service.cancel(connection.id);
         connection.proof = null;
-        connection.awaitingCode = false;
+        connection.link = null;
+        connection.awaitingBrowser = false;
         connection.resetPassword = false;
         UUID existing = activeParticipants.get(verified.participantKey());
         if (existing != null && !existing.equals(player.getUniqueId())) {
-            player.sendMessage(Component.text("This Hill account is already playing on another connection. Disconnect it, then sign in here.", NamedTextColor.RED));
+            fail(player, connection, "This Hill account is already playing on another connection. Disconnect it, then sign in here.");
             return;
         }
+        connection.popup.cancel();
         activeParticipants.put(verified.participantKey(), player.getUniqueId());
         sessions.put(player.getUniqueId(), verified);
         try {
@@ -393,7 +527,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
     public void expireSessions(Consumer<Player> beforeClosing) {
         nameplates.tick();
         for (Player player : plugin.getServer().getOnlinePlayers()) {
-            if (sessions.containsKey(player.getUniqueId()) && session(player).isEmpty()) {
+            if (!sessions.containsKey(player.getUniqueId())) {
+                finishBrowserIfReady(player);
+                continue;
+            }
+            if (session(player).isEmpty()) {
                 // Save gameplay state before either kick or the next authentication-lock teleport.
                 try {
                     beforeClosing.accept(player);
@@ -478,6 +616,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         nameplates.clear();
         confirmations.shutdownNow();
         for (Connection connection : connections.values()) {
+            connection.popup.cancel();
             service.cancel(connection.id);
         }
         connections.clear();
@@ -486,26 +625,29 @@ public final class SsoPlayerSessions implements AutoCloseable {
         viewerBoards.clear();
     }
 
-    /** Sign-in challenges last five minutes; stop offering a link a minute before it expires. */
-    private static final Duration LINK_LIFETIME = Duration.ofMinutes(4);
-    /** Repeat the link in chat this often, so it never fades or scrolls out of reach while a player signs in. */
-    private static final Duration LINK_REMINDER_INTERVAL = Duration.ofSeconds(20);
-
     private static final class Connection {
         private final UUID id = UUID.randomUUID();
         private final String gameIdentity;
+        private final boolean bedrock;
         private Component displayName;
         private boolean enrolled;
-        private boolean awaitingCode;
+        private boolean awaitingBrowser;
         private boolean resetPassword;
         private boolean confirming;
         private VerifiedSession proof;
-        private String linkUrl;
-        private Instant linkExpiresAt;
+        /** The browser link this connection can still use, so reopening the popup does not request a new one. */
+        private SignInLink link;
         private Instant lastLinkShownAt;
+        private boolean linkPreview;
+        private boolean retryScheduled;
+        private int linkRetries;
+        /** One-time message for the next popup. */
+        private String notice;
+        private SignInPopupTimer popup;
 
         private Connection(String gameIdentity, boolean enrolled) {
             this.gameIdentity = gameIdentity;
+            this.bedrock = gameIdentity.startsWith(BEDROCK_PREFIX);
             this.enrolled = enrolled;
         }
     }

@@ -92,6 +92,9 @@ public final class CompetitionModule {
     private java.util.function.Consumer<Player> hillMenu = player -> { };
     /** The one central menu; every compass and menu entry point opens it. */
     public void hillMenu(java.util.function.Consumer<Player> action) { hillMenu = Objects.requireNonNull(action); }
+    private java.util.function.Consumer<Player> signInPopupCloser = player -> { };
+    public void signInPopupCloser(java.util.function.Consumer<Player> closer) { signInPopupCloser = Objects.requireNonNull(closer); }
+
     public void openHillMenu(Player player) { hillMenu.accept(player); }
 
     private boolean preservePersonalCampus(Player player, Entry entry) {
@@ -308,20 +311,13 @@ public final class CompetitionModule {
         sendAuthenticationInstructions(player);
         if (schoolSessions == null) {
             if (parties == null) sendNavigationTip(player);
-        } else if (schoolSignInStep(player) == SsoPlayerSessions.Step.LOGIN) {
-            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-                if (player.isOnline() && plugin.getServer().getPlayer(player.getUniqueId()) == player
-                        && !isAuthenticated(player) && schoolSignInStep(player) == SsoPlayerSessions.Step.LOGIN) openHillMenu(player);
-            }, 10L);
         } else {
-            // Wait until the client is past the loading screen, or the link scrolls by unseen.
-            plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
-                if (player.isOnline() && plugin.getServer().getPlayer(player.getUniqueId()) == player
-                        && !isAuthenticated(player) && schoolSignInStep(player) == SsoPlayerSessions.Step.VERIFY_SCHOOL) {
-                    schoolSessions.requestLink(player, false);
-                }
-            }, 40L);
+            schoolSessions.announce(player);
         }
+    }
+
+    public void handleClientLoaded(Player player) {
+        if (schoolSessions != null) schoolSessions.clientLoaded(player);
     }
 
     public void handleQuit(Player player) {
@@ -369,10 +365,6 @@ public final class CompetitionModule {
         return schoolSessions.step(player);
     }
 
-    public Optional<String> bedrockSignInLink(Player player) {
-        return schoolSessions == null ? Optional.empty() : schoolSessions.bedrockSignInLink(player);
-    }
-
     public void openSchoolPasswordForm(Player player) {
         if (schoolSessions != null) schoolSessions.openPasswordForm(player);
     }
@@ -381,13 +373,11 @@ public final class CompetitionModule {
         if (schoolSessions != null) schoolSessions.requestLink(player, true);
     }
 
-    public void verify(Player player, String code) {
+    public void verify(Player player) {
         if (schoolSessions == null) {
             message(player, NamedTextColor.YELLOW, "Microsoft verification is not enabled on this development server.");
-        } else if (code == null) {
-            schoolSessions.requestLink(player, false);
         } else {
-            schoolSessions.confirm(player, code);
+            schoolSessions.requestLink(player, false);
         }
     }
 
@@ -544,18 +534,9 @@ public final class CompetitionModule {
     }
 
     public void sendAuthenticationInstructions(Player player) {
-        player.sendMessage(Component.text("[Open Sign In Menu]  You can also use an empty hand on the lobby floor.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
+        player.sendMessage(Component.text("[Open Sign In Menu]  Or type /hillmenu, or use an empty hand in the lobby.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         if (schoolSessions != null) {
-            switch (schoolSignInStep(player)) {
-                case VERIFY_SCHOOL -> message(player, NamedTextColor.GOLD, schoolSessions.isLinkOnlyPreview()
-                        ? "Click Open Microsoft sign-in in chat. This preview stops at Microsoft; no code or password is needed."
-                        : "Open your Hill sign-in link, then enter your browser code with /verify <code>. Need a new link? Use /verify.");
-                case CREATE_PASSWORD -> message(player, NamedTextColor.GOLD, "Choose a new server password in the menu. Never use your Microsoft password.");
-                case LOGIN -> {
-                    message(player, NamedTextColor.GOLD, "Welcome back, " + player.getName() + "! Enter your server password in the sign-in form. Use /login to reopen it.");
-                    player.sendMessage(Component.text("[Forgot your password?]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/verify reset")));
-                }
-            }
+            sendSchoolInstructions(player, schoolSessions.isBedrockConnection(player));
             return;
         }
         if (store.account(participantKey(player)).isPresent()) {
@@ -566,6 +547,46 @@ public final class CompetitionModule {
             message(player, NamedTextColor.WHITE, "/register <password> <repeatPassword>");
         }
         message(player, NamedTextColor.GRAY, "Authentication commands are private and never sent to public chat.");
+    }
+
+    /** Describes the sign-in popup. Bedrock cannot click chat, so every instruction names the command to type. */
+    private void sendSchoolInstructions(Player player, boolean bedrock) {
+        switch (schoolSignInStep(player)) {
+            case VERIFY_SCHOOL -> {
+                if (schoolSessions.isLinkOnlyPreview()) {
+                    message(player, NamedTextColor.GOLD, bedrock
+                            ? "Copy the link in the sign in window into a web browser. This preview stops at Microsoft. Closed the window? Type /verify."
+                            : "Choose Open sign-in page in the sign in window. This preview stops at Microsoft. Closed the window? Type /verify.");
+                    return;
+                }
+                message(player, NamedTextColor.GOLD, bedrock
+                        ? "Copy the link in the sign in window into a web browser, sign in with Microsoft, then return to Minecraft. Closed the window? Type /verify."
+                        : "Choose Open sign-in page in the sign in window, sign in with Microsoft, then return to Minecraft. Closed the window? Type /verify.");
+                message(player, NamedTextColor.GRAY, "Minecraft verifies you automatically. Use your school password only on Microsoft's sign-in page.");
+            }
+            case CREATE_PASSWORD -> message(player, NamedTextColor.GOLD, "Choose a new server password in the sign in window. Closed it? Type /hillmenu. Never use your Microsoft password.");
+            case LOGIN -> {
+                message(player, NamedTextColor.GOLD, "Welcome back, " + player.getName() + ". A window opens for your server password. Closed it? Type /login.");
+                if (bedrock) {
+                    message(player, NamedTextColor.WHITE, schoolSessions.isLinkOnlyPreview()
+                            ? "Type /verify to preview Microsoft sign-in."
+                            : "To sign in with Microsoft instead, type /verify.");
+                    message(player, NamedTextColor.WHITE, "Forgot your password? Type /verify reset.");
+                } else {
+                    player.sendMessage(Component.text(schoolSessions.isLinkOnlyPreview()
+                                    ? "[Preview Microsoft sign-in]" : "[Sign in with Microsoft]", NamedTextColor.AQUA)
+                            .clickEvent(ClickEvent.runCommand("/verify"))
+                            .append(Component.space())
+                            .append(Component.text("[Forgot your password?]", NamedTextColor.AQUA)
+                                    .clickEvent(ClickEvent.runCommand("/verify reset"))));
+                }
+            }
+        }
+    }
+
+    /** The sign-in popup content for the player's current step. Empty when no link is ready yet (a retry is scheduled). */
+    public Optional<SsoPlayerSessions.Prompt> schoolSignInPrompt(Player player) {
+        return schoolSessions == null ? Optional.empty() : schoolSessions.prompt(player);
     }
 
     public void tickSessionLocks() {
@@ -1759,6 +1780,7 @@ public final class CompetitionModule {
             player.kick(Component.text("Your saved survival state could not be secured. Please contact staff."));
             return;
         }
+        if (schoolSessions != null) signInPopupCloser.accept(player);
         teleportHub(player);
         if (blueprint != null) blueprint.onAdmission(player);
         showWelcomeTitle(player, displayName);

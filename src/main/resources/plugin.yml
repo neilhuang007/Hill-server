@@ -35,8 +35,8 @@ commands:
     usage: /hillreplay <recent|play> [minutes (1-120)] [player name]
     permission: hill175.replay
   verify:
-    description: Get a Hill Microsoft sign-in link, confirm your browser code, or start a server password reset
-    usage: /verify [browser-code|reset]
+    description: Open Hill Microsoft sign-in or start server password setup or reset
+    usage: /verify [reset]
   register:
     description: Create a server password for your connected Minecraft account
     usage: /register <password> <repeatPassword>

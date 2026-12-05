@@ -14,15 +14,22 @@ import org.bukkit.scoreboard.ScoreboardManager;
 import org.bukkit.scoreboard.Team;
 import org.junit.jupiter.api.Test;
 import org.thehill.hill175.auth.sso.MicrosoftSsoService;
+import org.thehill.hill175.auth.sso.MicrosoftSsoService.SignInLink;
+import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.AbstractExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -30,15 +37,22 @@ import java.util.logging.Logger;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -51,12 +65,13 @@ class SsoPlayerSessionsTest {
         Player player = f.player("Builder");
         f.sessions.connect(player);
         String url = "https://school.example/auth/start?ticket=test";
-        when(f.backend.begin(any(), anyString(), eq("Builder"))).thenReturn(url);
+        when(f.backend.beginLink(any(), anyString(), eq("Builder"))).thenReturn(
+                new SignInLink(url, f.clock.now.plusSeconds(300)));
         f.sessions.requestLink(player, false);
         verify(player).sendMessage(argThat((Component message) ->
                 message.children().stream().anyMatch(child ->
                         child instanceof TextComponent label
-                                && label.content().equals("[Click here]")
+                                && label.content().equals("[Sign in with Microsoft]")
                                 && ClickEvent.openUrl(url).equals(child.clickEvent()))));
     }
 
@@ -66,7 +81,7 @@ class SsoPlayerSessionsTest {
         Player player = f.player("Builder");
         f.sessions.connect(player);
         String url = "https://school.example/auth/start?ticket=test";
-        when(f.backend.begin(any(), anyString(), eq("Builder"))).thenReturn(url);
+        when(f.backend.beginLink(any(), anyString(), eq("Builder"))).thenReturn(new SignInLink(url, f.clock.now.plusSeconds(300)));
         f.sessions.requestLink(player, false);
         f.sessions.remindLink(player);
         verify(player, org.mockito.Mockito.times(1)).sendMessage(argThat((Component message) -> opens(message, url)));
@@ -100,30 +115,46 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
-    void firstConnectionWaitsForPasswordSetupAndReturningConnectionOnlyNeedsPassword() {
+    void firstMicrosoftSignInWaitsForMainThreadButDoesNotRequireAPassword() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
-        f.sessions.confirm(player, "browser-code");
+        UUID connection = f.queueBrowserSignIn(player);
+        f.pollBrowser();
+        assertEquals(1, f.worker.tasks.size());
+        verify(f.backend, never()).finishBrowserSignIn(any(UUID.class));
         assertTrue(f.sessions.session(player).isEmpty());
         assertTrue(f.admitted.isEmpty());
         f.worker.runNext();
+        verify(f.backend).finishBrowserSignIn(connection);
         assertTrue(f.sessions.session(player).isEmpty());
         f.main.remove().run();
-        assertEquals(List.of(player), f.setup);
-        assertEquals(SsoPlayerSessions.Step.CREATE_PASSWORD, f.sessions.step(player));
-        assertTrue(f.sessions.session(player).isEmpty());
-        f.register(player);
         assertEquals(PARTICIPANT, f.sessions.session(player).orElseThrow().participantKey());
+        assertFalse(f.sessions.session(player).orElseThrow().viaPassword());
         assertEquals(List.of(player), f.admitted);
-        f.sessions.disconnect(player);
+        assertTrue(f.setup.isEmpty());
+        verify(f.backend, never()).savePassword(anyString(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void enrolledPlayerCanUseMicrosoftWithoutResetOrUsePasswordAfterReconnect() {
+        Fixture f = new Fixture();
         when(f.backend.hasPassword(anyString())).thenReturn(true);
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        assertEquals(SsoPlayerSessions.Step.LOGIN, f.sessions.step(player));
+        f.sessions.requestLink(player, false);
+        f.finishBrowser(player);
+        assertFalse(f.sessions.session(player).orElseThrow().viaPassword());
+        verify(f.backend, never()).savePassword(anyString(), any(), any(), anyBoolean());
+
+        f.sessions.disconnect(player);
         f.sessions.connect(player);
         assertEquals(SsoPlayerSessions.Step.LOGIN, f.sessions.step(player));
         assertTrue(f.sessions.session(player).isEmpty());
         f.login(player);
         assertTrue(f.sessions.session(player).orElseThrow().viaPassword());
-        verify(f.backend, never()).begin(any(), anyString(), anyString());
+        verify(f.backend).beginLink(any(), anyString(), anyString());
     }
 
     @Test
@@ -131,11 +162,10 @@ class SsoPlayerSessionsTest {
         Fixture f = new Fixture();
         Player player = f.player("Visitor");
         f.sessions.connect(player);
-        f.sessions.confirm(player, "pending-code");
+        f.queueBrowserSignIn(player);
         f.worker.runNext();
         VerifiedSession administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
-        when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
-                .thenReturn(administrator);
+        when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName())).thenReturn(administrator);
         f.sessions.admitAdministrator(player);
         f.main.remove().run();
         assertEquals(administrator, f.sessions.session(player).orElseThrow());
@@ -147,17 +177,22 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
-    void rejectsAConfirmationAfterDisconnectAndRejoinWithTheSameMinecraftUuid() {
+    void rejectsAQueuedBrowserResultAfterRejoinWithTheSameMinecraftUuid() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
-        f.sessions.confirm(player, "browser-code");
+        UUID oldConnection = f.queueBrowserSignIn(player);
         f.worker.runNext();
         f.sessions.disconnect(player);
         f.sessions.connect(player);
         f.main.remove().run();
         assertTrue(f.sessions.session(player).isEmpty());
         assertTrue(f.admitted.isEmpty());
+        verify(f.backend).cancel(oldConnection);
+        assertNotEquals(oldConnection, f.queueBrowserSignIn(player));
+        f.worker.runNext();
+        f.main.remove().run();
+        assertEquals(List.of(player), f.admitted);
     }
 
     @Test
@@ -167,14 +202,12 @@ class SsoPlayerSessionsTest {
         Player bedrock = f.player(".BedrockBuilder");
         f.sessions.connect(java);
         f.sessions.connect(bedrock);
-        f.confirm(java);
-        f.register(java);
-        f.confirm(bedrock);
-        f.register(bedrock);
+        f.finishBrowser(java);
+        f.finishBrowser(bedrock);
         assertTrue(f.sessions.session(java).isPresent());
         assertTrue(f.sessions.session(bedrock).isEmpty());
         f.sessions.disconnect(java);
-        f.login(bedrock);
+        f.finishBrowser(bedrock);
         assertEquals(PARTICIPANT, f.sessions.session(bedrock).orElseThrow().participantKey());
     }
 
@@ -183,8 +216,7 @@ class SsoPlayerSessionsTest {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
-        f.confirm(player);
-        f.register(player);
+        f.finishBrowser(player);
         f.clock.now = f.clock.now.plusSeconds(1800);
         assertTrue(f.sessions.session(player).isEmpty());
         List<Player> savedBeforeClosing = new ArrayList<>();
@@ -197,25 +229,225 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
+    void theSignInLinkIsReusedUntilItIsNearlyOutOfTime() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        String first = f.sessions.prompt(player).orElseThrow().url();
+        assertEquals(first, f.sessions.prompt(player).orElseThrow().url());
+        f.sessions.requestLink(player, false);
+        verify(f.backend, times(1)).beginLink(any(), anyString(), anyString());
+        f.clock.now = f.clock.now.plusSeconds(250);
+        String second = f.sessions.prompt(player).orElseThrow().url();
+        assertNotEquals(first, second);
+        verify(f.backend, times(2)).beginLink(any(), anyString(), anyString());
+    }
+
+    @Test
+    void aVerifiedBrowserResultIsNotDiscardedWhenTheLinkIsNearExpiry() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        String first = f.sessions.prompt(player).orElseThrow().url();
+        UUID connection = f.linkConnections.get(player.getName());
+        f.browserResults.add(connection);
+        f.clock.now = f.clock.now.plusSeconds(250);
+        assertEquals(first, f.sessions.prompt(player).orElseThrow().url());
+        verify(f.backend).beginLink(any(), anyString(), anyString());
+        f.finishBrowser(player);
+        assertTrue(f.sessions.session(player).isPresent());
+    }
+
+    @Test
+    void aLinkTheServiceHasDroppedIsReplacedEvenWithTimeLeft() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        String first = f.sessions.prompt(player).orElseThrow().url();
+        when(f.backend.hasPendingLink(any(UUID.class))).thenReturn(false);
+        assertNotEquals(first, f.sessions.prompt(player).orElseThrow().url());
+    }
+
+    @Test
+    void passwordResetAlwaysRequestsANewLinkAndAsksForTheResetPrompt() {
+        Fixture f = new Fixture();
+        when(f.backend.hasPassword(anyString())).thenReturn(true);
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        assertEquals(SsoPlayerSessions.Step.LOGIN, f.sessions.step(player));
+        assertEquals(null, f.sessions.prompt(player).orElseThrow().url());
+        f.sessions.requestLink(player, true);
+        f.browserResults.add(f.linkConnections.get(player.getName()));
+        f.sessions.requestLink(player, true);
+        f.pollBrowser();
+        assertTrue(f.worker.tasks.isEmpty());
+        verify(f.backend, times(2)).beginLink(any(), anyString(), anyString());
+        SsoPlayerSessions.Prompt prompt = f.sessions.prompt(player).orElseThrow();
+        assertEquals(SsoPlayerSessions.Step.VERIFY_SCHOOL, prompt.step());
+        assertTrue(prompt.resetting());
+        int formsBeforeCallback = f.setup.size();
+        f.finishBrowser(player);
+        assertEquals(formsBeforeCallback + 1, f.setup.size());
+        assertEquals(SsoPlayerSessions.Step.CREATE_PASSWORD, f.sessions.step(player));
+        assertTrue(f.sessions.session(player).isEmpty());
+        f.register(player);
+        verify(f.backend).savePassword(eq("java:" + player.getUniqueId()), any(), any(char[].class), eq(true));
+        assertEquals(List.of(player), f.admitted);
+    }
+
+    @Test
+    void explicitPasswordResetForAnUnenrolledAliasSavesWithoutReplacing() {
+        Fixture f = new Fixture();
+        Player player = f.player(".BedrockBuilder");
+        f.sessions.connect(player);
+        f.sessions.requestLink(player, true);
+        f.finishBrowser(player);
+        assertEquals(SsoPlayerSessions.Step.CREATE_PASSWORD, f.sessions.step(player));
+        assertTrue(f.sessions.session(player).isEmpty());
+        f.register(player);
+        verify(f.backend).savePassword(eq("bedrock:123456"), any(), any(char[].class), eq(false));
+        assertEquals(List.of(player), f.admitted);
+    }
+
+    @Test
+    void aRateLimitedLinkIsRetriedAutomaticallyAndThenOpensThePopup() {
+        Fixture f = new Fixture();
+        when(f.backend.linkCooldown(anyString())).thenReturn(Duration.ofSeconds(8), Duration.ZERO);
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        f.sessions.announce(player);
+        verify(f.backend, never()).beginLink(any(), anyString(), anyString());
+        assertTrue(f.setup.isEmpty());
+        f.runDelayed(8_000 / 50 + 10);
+        verify(f.backend, times(1)).beginLink(any(), anyString(), anyString());
+        f.runDelayed(1L);
+        assertEquals(List.of(player), f.setup);
+    }
+
+    @Test
+    void javaPopupOpensOnceAfterTheClientHasLoaded() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        f.sessions.clientLoaded(player);
+        assertTrue(f.setup.isEmpty());
+        f.runDelayed(SignInPopupTimer.JAVA_OPEN_TICKS);
+        assertEquals(List.of(player), f.setup);
+        f.sessions.clientLoaded(player);
+        assertEquals(List.of(), f.pendingDelays());
+        f.runAllDelayed();
+        assertEquals(List.of(player), f.setup);
+    }
+
+    @Test
+    void bedrockPopupWaitsLongerAfterTheClientHasLoaded() {
+        Fixture f = new Fixture();
+        Player player = f.player(".BedrockBuilder");
+        f.sessions.connect(player);
+        assertTrue(f.sessions.isBedrockConnection(player));
+        f.sessions.clientLoaded(player);
+        assertTrue(f.pendingDelays().contains(SignInPopupTimer.BEDROCK_OPEN_TICKS));
+        assertFalse(f.pendingDelays().contains(SignInPopupTimer.JAVA_OPEN_TICKS));
+        f.runDelayed(SignInPopupTimer.BEDROCK_OPEN_TICKS);
+        assertEquals(List.of(player), f.setup);
+    }
+
+    @Test
+    void theFallbackTimerOpensThePopupWhenTheClientNeverReports() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        f.runDelayed(SignInPopupTimer.FALLBACK_TICKS);
+        assertEquals(List.of(player), f.setup);
+    }
+
+    @Test
+    void administratorEntryCancelsEveryPendingPopup() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        f.sessions.clientLoaded(player);
+        var administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
+        when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
+                .thenReturn(administrator);
+        f.sessions.admitAdministrator(player);
+        assertEquals(List.of(), f.pendingDelays());
+        f.runAllDelayed();
+        assertTrue(f.setup.isEmpty());
+    }
+
+    @Test
+    void resultDisappearingAfterThePollDoesNotAdmitAndReopensThePopup() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        UUID connection = f.queueBrowserSignIn(player);
+        f.browserResults.remove(connection);
+        f.worker.runNext();
+        f.main.remove().run();
+        assertTrue(f.admitted.isEmpty());
+        assertTrue(f.sessions.session(player).isEmpty());
+        assertTrue(f.setup.isEmpty());
+        f.runDelayed(5L);
+        assertEquals(List.of(player), f.setup);
+        assertEquals(Fixture.NO_BROWSER_RESULT, f.sessions.prompt(player).orElseThrow().notice());
+        assertEquals(null, f.sessions.prompt(player).orElseThrow().notice());
+    }
+
+    @Test
+    void aPendingLinkWithoutABrowserResultDoesNotQueueWorkerOrAdmit() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        assertFalse(f.sessions.prompt(player).orElseThrow().linkOnlyPreview());
+        f.pollBrowser();
+        verify(f.backend).browserVerified(f.linkConnections.get(player.getName()));
+        verify(f.backend, never()).finishBrowserSignIn(any(UUID.class));
+        assertTrue(f.worker.tasks.isEmpty());
+        assertTrue(f.main.isEmpty());
+        assertTrue(f.admitted.isEmpty());
+    }
+
+    @Test
+    void linkOnlyPreviewNeverConsumesABrowserResult() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        System.setProperty("hill175.preview.linkOnly", "true");
+        try {
+            f.sessions.connect(player);
+            SsoPlayerSessions.Prompt prompt = f.sessions.prompt(player).orElseThrow();
+            assertTrue(prompt.linkOnlyPreview());
+            assertTrue(prompt.url().startsWith("https://login.example/preview"));
+            when(f.backend.browserVerified(any(UUID.class))).thenReturn(true);
+            f.pollBrowser();
+            assertTrue(f.worker.tasks.isEmpty());
+            assertTrue(f.admitted.isEmpty());
+            verify(f.backend, never()).beginLink(any(), anyString(), anyString());
+            verify(f.backend, never()).finishBrowserSignIn(any(UUID.class));
+        } finally {
+            System.clearProperty("hill175.preview.linkOnly");
+        }
+    }
+
+    @Test
     void authenticationDoesNotRevealPlayersToAnUnauthenticatedViewer() {
         Fixture f = new Fixture();
         Player verified = f.player("Builder");
         Player unverified = f.player("Visitor");
         f.sessions.connect(verified);
         f.sessions.connect(unverified);
-        f.confirm(verified);
-        f.register(verified);
+        f.finishBrowser(verified);
         verify(unverified, never()).showPlayer(f.plugin, verified);
         verify(verified).setVisibleByDefault(false);
         assertFalse(f.sessions.session(unverified).isPresent());
     }
 
     @Test
-    void closingTheControllerInvalidatesQueuedConfirmationCallbacks() {
+    void closingTheControllerInvalidatesQueuedBrowserCallbacks() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
-        f.sessions.confirm(player, "browser-code");
+        f.queueBrowserSignIn(player);
         f.worker.runNext();
         f.sessions.close();
         f.main.remove().run();
@@ -223,6 +455,7 @@ class SsoPlayerSessionsTest {
     }
 
     private static final class Fixture {
+        private static final String NO_BROWSER_RESULT = "The browser result is no longer available.";
         private final JavaPlugin plugin = mock(JavaPlugin.class);
         private final MicrosoftSsoService backend = mock(MicrosoftSsoService.class);
         private final List<Player> online = new ArrayList<>();
@@ -231,7 +464,11 @@ class SsoPlayerSessionsTest {
         private final ArrayDeque<Runnable> main = new ArrayDeque<>();
         private final ManualExecutor worker = new ManualExecutor();
         private final MutableClock clock = new MutableClock();
+        private final List<Delayed> delayed = new ArrayList<>();
+        private final Map<String, UUID> linkConnections = new HashMap<>();
+        private final Set<UUID> browserResults = new HashSet<>();
         private final SsoPlayerSessions sessions;
+        private int linkCount;
 
         private Fixture() {
             Server server = mock(Server.class);
@@ -252,14 +489,57 @@ class SsoPlayerSessionsTest {
                 main.add(invocation.getArgument(1, Runnable.class));
                 return mock(BukkitTask.class);
             }).when(scheduler).runTask(eq(plugin), any(Runnable.class));
-            when(backend.confirm(any(UUID.class), anyString())).thenAnswer(ignored ->
-                    new VerifiedSession(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800)));
-            when(backend.savePassword(anyString(), any(VerifiedSession.class), any(char[].class), eq(false)))
+            doAnswer(invocation -> {
+                Delayed task = new Delayed(invocation.getArgument(1, Runnable.class), invocation.getArgument(2, Long.class));
+                delayed.add(task);
+                BukkitTask handle = mock(BukkitTask.class);
+                doAnswer(cancel -> { task.cancelled = true; return null; }).when(handle).cancel();
+                return handle;
+            }).when(scheduler).runTaskLater(eq(plugin), any(Runnable.class), anyLong());
+            when(backend.beginLink(any(UUID.class), anyString(), anyString())).thenAnswer(invocation -> {
+                linkConnections.put(invocation.getArgument(2), invocation.getArgument(0));
+                return new SignInLink("https://login.example/auth/start?ticket=" + (++linkCount), clock.now.plusSeconds(300));
+            });
+            when(backend.previewLink(any(UUID.class), anyString(), anyString())).thenAnswer(ignored ->
+                    new SignInLink("https://login.example/preview/" + (++linkCount), clock.now.plusSeconds(300)));
+            when(backend.hasPendingLink(any(UUID.class))).thenReturn(true);
+            when(backend.browserVerified(any(UUID.class))).thenAnswer(invocation ->
+                    browserResults.contains(invocation.getArgument(0, UUID.class)));
+            doAnswer(invocation -> {
+                browserResults.remove(invocation.getArgument(0, UUID.class));
+                return null;
+            }).when(backend).cancel(any(UUID.class));
+            when(backend.finishBrowserSignIn(any(UUID.class))).thenAnswer(invocation -> {
+                if (!browserResults.remove(invocation.getArgument(0, UUID.class))) throw new SsoException(NO_BROWSER_RESULT);
+                return new VerifiedSession(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800));
+            });
+            when(backend.savePassword(anyString(), any(VerifiedSession.class), any(char[].class), anyBoolean()))
                     .thenAnswer(invocation -> invocation.getArgument(1));
             when(backend.login(anyString(), any(char[].class))).thenAnswer(ignored ->
                     VerifiedSession.passwordLogin(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800)));
-            sessions = new SsoPlayerSessions(plugin, backend, player -> "java:" + player.getUniqueId(),
+            sessions = new SsoPlayerSessions(plugin, backend,
+                    player -> player.getName().startsWith(".") ? "bedrock:123456" : "java:" + player.getUniqueId(),
                     (player, identity) -> admitted.add(player), worker, clock, setup::add);
+        }
+
+        private List<Long> pendingDelays() {
+            return delayed.stream().filter(task -> !task.cancelled && !task.ran).map(task -> task.ticks).toList();
+        }
+
+        private void runDelayed(long ticks) {
+            Delayed task = delayed.stream().filter(candidate -> !candidate.cancelled && !candidate.ran && candidate.ticks == ticks)
+                    .findFirst().orElseThrow(() -> new AssertionError("No pending task with delay " + ticks + ": " + pendingDelays()));
+            task.ran = true;
+            task.task.run();
+        }
+
+        private void runAllDelayed() {
+            for (int index = 0; index < delayed.size(); index++) {
+                Delayed task = delayed.get(index);
+                if (task.cancelled || task.ran) continue;
+                task.ran = true;
+                task.task.run();
+            }
         }
 
         private Player player(String name) {
@@ -283,10 +563,35 @@ class SsoPlayerSessionsTest {
             main.remove().run();
         }
 
-        private void confirm(Player player) {
-            sessions.confirm(player, "browser-code");
+        private void pollBrowser() {
+            sessions.expireSessions(ignored -> fail("Polling browser sign-in must not close a connection."));
+        }
+
+        private UUID queueBrowserSignIn(Player player) {
+            sessions.prompt(player).orElseThrow();
+            UUID connection = linkConnections.get(player.getName());
+            assertNotNull(connection, "Completing browser sign-in requires an issued full link.");
+            browserResults.add(connection);
+            pollBrowser();
+            return connection;
+        }
+
+        private void finishBrowser(Player player) {
+            queueBrowserSignIn(player);
             worker.runNext();
             main.remove().run();
+        }
+    }
+
+    private static final class Delayed {
+        private final Runnable task;
+        private final long ticks;
+        private boolean cancelled;
+        private boolean ran;
+
+        private Delayed(Runnable task, long ticks) {
+            this.task = task;
+            this.ticks = ticks;
         }
     }
 
