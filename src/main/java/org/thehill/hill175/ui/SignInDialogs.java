@@ -18,6 +18,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.SsoPlayerSessions;
 import org.thehill.hill175.auth.SsoPlayerSessions.Prompt;
 import org.thehill.hill175.auth.SsoPlayerSessions.Step;
+import org.thehill.hill175.auth.sso.MicrosoftSsoService;
 import org.thehill.hill175.competition.CompetitionModule;
 
 import java.time.Duration;
@@ -39,10 +40,11 @@ import java.util.function.Predicate;
 final class SignInDialogs {
     static final String TITLE = "Hill School Sign In";
     /**
-     * The Bedrock sign-in link form title. The Hill Bedrock pack matches this exact text to draw a QR code beside the
-     * form, bound to the text of the second element (the link input). The first element must stay the label.
+     * The Bedrock sign-in QR form title. The Hill Bedrock pack matches this exact text to restyle the form: the content
+     * is the sign-in link only and the single button carries the server-generated QR code as its image.
      */
     static final String BEDROCK_LINK_TITLE = "Hill School Sign-In Link";
+    private static final String COPY_LINK_LABEL = "Copy sign-in link";
     private static final int LOGIN_PASSWORD_LENGTH = 128;
     private static final int BODY_WIDTH = 320;
     private static final int CONTROL_WIDTH = 300;
@@ -243,17 +245,37 @@ final class SignInDialogs {
     // Bedrock form
 
     private void showBedrock(Player player, Prompt prompt, String notice, Object token) {
-        List<BedrockForms.Field> fields = bedrockFields(prompt);
         updateQrMap(player, prompt);
-        boolean shown = forms.showText(player, bedrockTitle(prompt), bedrockContent(prompt, notice), fields,
-                values -> respond(player, prompt.step(), token, () -> bedrockSubmitted(player, prompt, token, values)),
-                () -> closed(player, prompt, token));
+        boolean shown = prompt.step() == Step.VERIFY_SCHOOL
+                ? showBedrockQr(player, prompt, notice, token)
+                : showBedrockFields(player, prompt, bedrockContent(prompt, notice), token);
         if (!shown) current.remove(player.getUniqueId(), token);
     }
 
-    /** Only the sign-in link form gets the title the pack draws its QR code for. Every other step keeps the usual one. */
-    private static String bedrockTitle(Prompt prompt) {
-        return prompt.step() == Step.VERIFY_SCHOOL ? BEDROCK_LINK_TITLE : TITLE;
+    /**
+     * The sign-in link step opens on the QR form. Its content must stay just the link, so a notice goes to chat.
+     * Its one button leads to the copyable link form.
+     */
+    private boolean showBedrockQr(Player player, Prompt prompt, String notice, Object token) {
+        if (notice != null && !notice.isBlank()) player.sendMessage(Component.text(notice, NamedTextColor.YELLOW));
+        List<BedrockForms.Button> buttons = List.of(new BedrockForms.Button(COPY_LINK_LABEL,
+                MicrosoftSsoService.qrImageUrl(prompt.url()).orElse(null)));
+        return forms.showButtons(player, BEDROCK_LINK_TITLE, prompt.url(), buttons,
+                index -> respond(player, prompt.step(), token, () -> showBedrockCopy(player, prompt, token)),
+                () -> closed(player, prompt, token));
+    }
+
+    /** The plain form with the link in a text field. Submitting it goes back to the QR form. */
+    private void showBedrockCopy(Player player, Prompt prompt, Object token) {
+        if (!showBedrockFields(player, prompt, bedrockContent(prompt, null), token)) {
+            current.remove(player.getUniqueId(), token);
+        }
+    }
+
+    private boolean showBedrockFields(Player player, Prompt prompt, String content, Object token) {
+        return forms.showText(player, TITLE, content, bedrockFields(prompt),
+                values -> respond(player, prompt.step(), token, () -> bedrockSubmitted(player, prompt, token, values)),
+                () -> closed(player, prompt, token));
     }
 
     /** The link step carries the sign-in link on a held map too. Any other step takes the map back. */
@@ -279,10 +301,9 @@ final class SignInDialogs {
     private static String bedrockVerifySteps(Prompt prompt) {
         List<String> lines = new ArrayList<>();
         if (prompt.resetting()) lines.add("Verify your Hill account to choose a new server password.");
-        lines.add("1. Scan the QR code with your phone camera, or copy the sign-in link below.");
-        lines.add("2. Sign in with your Hill Microsoft account.");
+        lines.add("1. Select the sign-in link below and copy it.");
+        lines.add("2. Open it in a web browser and sign in with your Hill Microsoft account.");
         lines.add(verificationFinish(prompt, 3));
-        lines.add("The QR code is also on the map in your hand.");
         return String.join("\n", lines);
     }
 

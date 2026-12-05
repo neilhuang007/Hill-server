@@ -39,14 +39,21 @@ public final class BedrockForms implements AutoCloseable {
 
     public boolean show(Player player, String title, String content, List<String> labels,
                         IntConsumer response, Runnable close) {
+        List<Button> buttons = List.copyOf(labels).stream().map(label -> new Button(label, null)).toList();
+        return showButtons(player, title, content, buttons, response, close);
+    }
+
+    /** Like {@link #show}, with an optional image on each button. A Bedrock client loads URL images itself. */
+    public boolean showButtons(Player player, String title, String content, List<Button> buttonList,
+                               IntConsumer response, Runnable close) {
         requireTitle(title);
-        List<String> buttons = List.copyOf(labels);
+        List<Button> buttons = List.copyOf(buttonList);
         Objects.requireNonNull(response, "response");
         Objects.requireNonNull(close, "close");
         if (buttons.isEmpty()) throw new IllegalArgumentException("A button form needs at least one button.");
         PendingForm pending = begin(player);
         if (pending == null) return false;
-        return send(pending, () -> transport.show(player.getUniqueId(), title,
+        return send(pending, () -> transport.showButtons(player.getUniqueId(), title,
                 Objects.requireNonNullElse(content, ""), buttons,
                 index -> dispatch(pending, () -> {
                     if (index >= 0 && index < buttons.size()) response.accept(index);
@@ -182,6 +189,14 @@ public final class BedrockForms implements AutoCloseable {
         }
     }
 
+    /** One form button. The image is an http(s) URL the client downloads or a path inside a resource pack, or null. */
+    public record Button(String label, String image) {
+        public Button {
+            Objects.requireNonNull(label, "label");
+            if (image != null && image.isBlank()) image = null;
+        }
+    }
+
     // Identity equality is intentional: opening an identical form invalidates every earlier response.
     private static final class PendingForm {
         private final Player player;
@@ -193,6 +208,11 @@ public final class BedrockForms implements AutoCloseable {
         boolean isBedrock(UUID playerId);
         boolean show(UUID playerId, String title, String content, List<String> buttons,
                      IntConsumer response, Runnable close);
+        /** Transports that cannot draw button images fall back to text-only buttons. */
+        default boolean showButtons(UUID playerId, String title, String content, List<Button> buttons,
+                                    IntConsumer response, Runnable close) {
+            return show(playerId, title, content, buttons.stream().map(Button::label).toList(), response, close);
+        }
         boolean showFields(UUID playerId, String title, String content, List<Field> fields,
                            Consumer<List<String>> response, Runnable close);
         void close(UUID playerId);
@@ -208,6 +228,9 @@ public final class BedrockForms implements AutoCloseable {
         private final Method title;
         private final Method content;
         private final Method button;
+        private final Method imageButton;
+        private final Object urlImage;
+        private final Object pathImage;
         private final Method label;
         private final Method input;
         private final Method build;
@@ -222,7 +245,8 @@ public final class BedrockForms implements AutoCloseable {
             Class<?> builderType = load(loader, "org.geysermc.cumulus.form.util.FormBuilder");
             Class<?> simpleType = load(loader, "org.geysermc.cumulus.form.SimpleForm");
             Class<?> customType = load(loader, "org.geysermc.cumulus.form.CustomForm");
-            api = apiType.getMethod("getInstance").invoke(null);
+            Class<?> imageKind = load(loader, "org.geysermc.cumulus.util.FormImage$Type");
+            api =apiType.getMethod("getInstance").invoke(null);
             if (api == null) throw new IllegalStateException("Floodgate's forms API is unavailable.");
             isBedrock = apiType.getMethod("isFloodgatePlayer", UUID.class);
             sendForm = apiType.getMethod("sendForm", UUID.class, formType);
@@ -235,7 +259,10 @@ public final class BedrockForms implements AutoCloseable {
             closeHandler = builderType.getMethod("closedOrInvalidResultHandler", Runnable.class);
             content = simpleBuilder.getReturnType().getMethod("content", String.class);
             button = simpleBuilder.getReturnType().getMethod("button", String.class);
-            label = customBuilder.getReturnType().getMethod("label", String.class);
+            imageButton = simpleBuilder.getReturnType().getMethod("button", String.class, imageKind, String.class);
+            urlImage = imageKind.getField("URL").get(null);
+            pathImage = imageKind.getField("PATH").get(null);
+            label =customBuilder.getReturnType().getMethod("label", String.class);
             input = customBuilder.getReturnType().getMethod("input", String.class, String.class, String.class);
             clickedButtonId = load(loader, "org.geysermc.cumulus.response.SimpleFormResponse").getMethod("clickedButtonId");
             inputAt = load(loader, "org.geysermc.cumulus.response.CustomFormResponse").getMethod("asInput", int.class);
@@ -247,11 +274,30 @@ public final class BedrockForms implements AutoCloseable {
         @Override
         public boolean show(UUID playerId, String formTitle, String formContent, List<String> buttons,
                             IntConsumer response, Runnable close) {
+            return showButtons(playerId, formTitle, formContent,
+                    buttons.stream().map(text -> new Button(text, null)).toList(), response, close);
+        }
+
+        @Override
+        public boolean showButtons(UUID playerId, String formTitle, String formContent, List<Button> buttons,
+                                   IntConsumer response, Runnable close) {
             Object builder = invoke(simpleBuilder, null);
             invoke(title, builder, formTitle);
             invoke(content, builder, formContent);
-            buttons.forEach(text -> invoke(button, builder, text));
+            buttons.forEach(entry -> addButton(builder, entry));
             return send(playerId, builder, value -> response.accept((int) invoke(clickedButtonId, value)), close);
+        }
+
+        private void addButton(Object builder, Button entry) {
+            if (entry.image() == null) {
+                invoke(button, builder, entry.label());
+                return;
+            }
+            invoke(imageButton, builder, entry.label(), isWebImage(entry.image()) ? urlImage : pathImage, entry.image());
+        }
+
+        private static boolean isWebImage(String image) {
+            return image.startsWith("https://") || image.startsWith("http://");
         }
 
         @Override

@@ -10,7 +10,7 @@
             {"binding_name": "#title_text", "binding_type": "global"},
             {
               "binding_type": "view",
-              "source_property_name": "(not (#title_text = 'Hill Campus Map'))",
+              "source_property_name": "(not ((#title_text = 'Hill Campus Map') or (#title_text = 'Hill School Sign-In Link')))",
               "target_property_name": "#visible"
             }
           ]
@@ -27,27 +27,9 @@
             }
           ]
         }
-      }
-    ]
-  },
-  "custom_router": {
-    "type": "panel",
-    "size": ["100%", "100%"],
-    "controls": [
-      {
-        "vanilla@server_form.custom_form": {
-          "bindings": [
-            {"binding_name": "#title_text", "binding_type": "global"},
-            {
-              "binding_type": "view",
-              "source_property_name": "(not (#title_text = 'Hill School Sign-In Link'))",
-              "target_property_name": "#visible"
-            }
-          ]
-        }
       },
       {
-        "sign_in@hill_campus.sign_in_screen": {
+        "sign_in@hill_campus.sign_in_link_screen": {
           "bindings": [
             {"binding_name": "#title_text", "binding_type": "global"},
             {
@@ -60,131 +42,156 @@
       }
     ]
   },
-  "sign_in_screen@common_dialogs.main_panel_no_buttons": {
+  "sign_in_link_screen@common_dialogs.main_panel_no_buttons": {
     "$title_panel": "common_dialogs.standard_title_label",
     "$title_size": ["100% - 15px", 10],
     "$title_max_size": ["100% - 15px", 10],
     "$text_name": "#title_text",
     "$title_text_binding_type": "none",
-    "$child_control": "hill_campus.sign_in_body",
+    "$child_control": "hill_campus.sign_in_link_body",
     "size": ["100% - 4px", "100% - 4px"],
     "max_size": [480, 280],
     "layer": 2
   },
-  "sign_in_body": {
+  "sign_in_link_body": {
     "type": "stack_panel",
     "orientation": "horizontal",
     "size": ["100%", "100%"],
     "controls": [
-      {"qr_column@hill_campus.sign_in_qr_column": {}},
-      {"column_gap": {"type": "panel", "size": [4, "100%"]}},
+      {"qr_area@hill_campus.sign_in_link_qr_area": {}},
+      {"column_gap": {"type": "panel", "size": [6, "100%"]}},
       {
-        "form_side": {
+        "steps_side": {
           "type": "panel",
           "size": ["fill", "100%"],
           "controls": [
-            {"form@server_form.custom_form_panel": {}}
+            {"steps@hill_campus.sign_in_link_steps": {}}
           ]
         }
       }
     ]
   },
-  "sign_in_qr_column": {
-    "type": "stack_panel",
-    "orientation": "vertical",
-    "size": ["45%", "100%c"],
-    "min_size": [140, 0],
+  "sign_in_link_qr_area": {
+    "type": "panel",
+    "size": ["48%", "100%x"],
     "anchor_from": "left_middle",
     "anchor_to": "left_middle",
     "controls": [
       {
-        "qr_frame": {
+        "qr_border": {
+          "type": "image",
+          "texture": "textures/ui/White",
+          "keep_ratio": false,
+          "size": ["100%", "100%"],
+          "anchor_from": "center",
+          "anchor_to": "center",
+          "layer": 1
+        }
+      },
+      {
+        "qr_code": {
+          "type": "custom",
+          "renderer": "qr_code_renderer",
+          "size": ["100% - 12px", "100% - 12px"],
+          "anchor_from": "center",
+          "anchor_to": "center",
+          "layer": 2,
+          "bindings": [
+            {
+              "binding_name": "#form_text",
+              "binding_name_override": "#qr_code_content"
+            }
+          ]
+        }
+      },
+      {
+        "qr_image_slot": {
           "type": "panel",
-          "collection_name": "custom_form",
-          "size": ["100%", "100%x"],
+          "collection_name": "form_buttons",
+          "size": ["100%", "100%"],
+          "anchor_from": "center",
+          "anchor_to": "center",
+          "layer": 3,
           "controls": [
             {
-              "qr_border": {
+              "qr_image": {
                 "type": "image",
-                "texture": "textures/ui/White",
-                "keep_ratio": false,
-                "collection_index": 1,
+                "collection_index": 0,
+                "keep_ratio": true,
                 "size": ["100%", "100%"],
                 "anchor_from": "center",
                 "anchor_to": "center",
-                "layer": 1,
+                "layer": 3,
                 "bindings": [
                   {
                     "binding_type": "collection_details",
-                    "binding_collection_name": "custom_form"
+                    "binding_collection_name": "form_buttons"
                   },
                   {
+                    "binding_name": "#form_button_texture",
+                    "binding_name_override": "#texture",
                     "binding_type": "collection",
-                    "binding_collection_name": "custom_form",
-                    "binding_name": "#custom_input_text",
-                    "binding_name_override": "#qr_code_content"
-                  }
-                ]
-              }
-            },
-            {
-              "qr_code": {
-                "type": "custom",
-                "renderer": "qr_code_renderer",
-                "collection_index": 1,
-                "size": ["100% - 10px", "100% - 10px"],
-                "anchor_from": "center",
-                "anchor_to": "center",
-                "layer": 2,
-                "bindings": [
-                  {
-                    "binding_type": "collection_details",
-                    "binding_collection_name": "custom_form"
+                    "binding_collection_name": "form_buttons"
                   },
                   {
+                    "binding_name": "#form_button_texture_file_system",
+                    "binding_name_override": "#texture_file_system",
                     "binding_type": "collection",
-                    "binding_collection_name": "custom_form",
-                    "binding_name": "#custom_input_text",
-                    "binding_name_override": "#qr_code_content"
+                    "binding_collection_name": "form_buttons"
+                  },
+                  {
+                    "binding_type": "view",
+                    "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
+                    "target_property_name": "#visible"
                   }
                 ]
               }
             }
           ]
         }
-      },
-      {"qr_gap": {"type": "panel", "size": ["100%", 3]}},
+      }
+    ]
+  },
+  "sign_in_link_step": {
+    "type": "label",
+    "color": [1, 1, 1],
+    "size": ["100%", "default"],
+    "anchor_from": "top_left",
+    "anchor_to": "top_left",
+    "text_alignment": "left",
+    "layer": 2
+  },
+  "sign_in_link_steps": {
+    "type": "stack_panel",
+    "orientation": "vertical",
+    "size": ["100%", "100%c"],
+    "anchor_from": "left_middle",
+    "anchor_to": "left_middle",
+    "controls": [
+      {"step_scan@hill_campus.sign_in_link_step": {"text": "1. Scan the QR code with your phone camera."}},
+      {"gap_scan": {"type": "panel", "size": ["100%", 4]}},
+      {"step_sign_in@hill_campus.sign_in_link_step": {"text": "2. Sign in with your Hill Microsoft account."}},
+      {"gap_sign_in": {"type": "panel", "size": ["100%", 4]}},
+      {"step_return@hill_campus.sign_in_link_step": {"text": "3. Return to Minecraft. Sign-in finishes automatically."}},
+      {"gap_return": {"type": "panel", "size": ["100%", 8]}},
       {
-        "qr_caption_slot": {
+        "step_copy@hill_campus.sign_in_link_step": {
+          "text": "Playing on this phone or tablet? Choose Copy sign-in link.",
+          "color": [0.7, 0.7, 0.7],
+          "font_scale_factor": 0.8
+        }
+      },
+      {"gap_copy": {"type": "panel", "size": ["100%", 6]}},
+      {
+        "copy_slot": {
           "type": "panel",
-          "collection_name": "custom_form",
-          "size": ["100%", 12],
+          "collection_name": "form_buttons",
+          "size": ["100%", 30],
           "controls": [
             {
-              "qr_caption": {
-                "type": "label",
-                "text": "Scan with your phone camera",
-                "collection_index": 1,
-                "color": [0.7, 0.7, 0.7],
-                "font_scale_factor": 0.8,
-                "text_alignment": "center",
-                "size": ["100%", "default"],
-                "max_size": ["100%", 12],
-                "anchor_from": "center",
-                "anchor_to": "center",
-                "layer": 2,
-                "bindings": [
-                  {
-                    "binding_type": "collection_details",
-                    "binding_collection_name": "custom_form"
-                  },
-                  {
-                    "binding_type": "collection",
-                    "binding_collection_name": "custom_form",
-                    "binding_name": "#custom_input_text",
-                    "binding_name_override": "#qr_code_content"
-                  }
-                ]
+              "copy@hill_campus.form_button": {
+                "collection_index": 0,
+                "size": ["100%", "100%"]
               }
             }
           ]

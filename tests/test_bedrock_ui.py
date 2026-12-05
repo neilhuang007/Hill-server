@@ -60,18 +60,57 @@ class BedrockUiTest(unittest.TestCase):
         self.assertEqual({"namespace", "main_screen_content", "custom_input"}, set(hook))
         self.assertEqual({"$max_text_edit_length": 2048}, hook["custom_input"])  # Long sign-in links stay whole.
         factory = hook["main_screen_content"]["controls"][0]["server_form_factory"]
-        self.assertEqual("@hill_campus.custom_router", factory["control_ids"]["custom_form"])
-        custom = self.screen["custom_router"]["controls"]
-        self.assertEqual("(not (#title_text = 'Hill School Sign-In Link'))",
-                         custom[0]["vanilla@server_form.custom_form"]["bindings"][1]["source_property_name"])
-        self.assertEqual("(#title_text = 'Hill School Sign-In Link')",
-                         custom[1]["sign_in@hill_campus.sign_in_screen"]["bindings"][1]["source_property_name"])
+        self.assertEqual("@hill_campus.form_router", factory["control_ids"]["long_form"])
+        self.assertEqual("@server_form.custom_form", factory["control_ids"]["custom_form"])  # CustomForms stay vanilla.
+        for removed in ("custom_router", "sign_in_screen", "sign_in_body", "sign_in_qr_column"):
+            self.assertNotIn(removed, self.screen)
         controls = self.screen["form_router"]["controls"]
+        self.assertEqual(3, len(controls))
         vanilla = controls[0]["vanilla@server_form.long_form"]
         campus = controls[1]["map@hill_campus.map_screen"]
-        self.assertEqual("(not (#title_text = 'Hill Campus Map'))", vanilla["bindings"][1]["source_property_name"])
+        signIn = controls[2]["sign_in@hill_campus.sign_in_link_screen"]
+        self.assertEqual("(not ((#title_text = 'Hill Campus Map') or (#title_text = 'Hill School Sign-In Link')))",
+                         vanilla["bindings"][1]["source_property_name"])
         self.assertEqual("(#title_text = 'Hill Campus Map')", campus["bindings"][1]["source_property_name"])
+        self.assertEqual("(#title_text = 'Hill School Sign-In Link')", signIn["bindings"][1]["source_property_name"])
+        for child in (vanilla, campus, signIn):
+            self.assertEqual({"binding_name": "#title_text", "binding_type": "global"}, child["bindings"][0])
+            self.assertEqual("#visible", child["bindings"][1]["target_property_name"])
         self.assertNotIn("third_party_server_screen", hook)  # Vanilla Escape / gamepad Back mappings survive.
+
+    def testSignInLinkScreenFeedsTheNativeQrFromTheGlobalFormTextAndLayersTheButtonImage(self):
+        dialog = self.screen["sign_in_link_screen@common_dialogs.main_panel_no_buttons"]
+        self.assertEqual("#title_text", dialog["$text_name"])
+        self.assertEqual(["100% - 4px", "100% - 4px"], dialog["size"])
+        self.assertEqual([480, 280], dialog["max_size"])
+        qrArea = self.screen["sign_in_link_qr_area"]
+        self.assertEqual(["48%", "100%x"], qrArea["size"])  # Square, so the native QR keeps its modules square.
+        border, native, image = [next(iter(control.values())) for control in qrArea["controls"]]
+        self.assertEqual("textures/ui/White", border["texture"])
+        self.assertEqual("qr_code_renderer", native["renderer"])
+        self.assertEqual([{"binding_name": "#form_text", "binding_name_override": "#qr_code_content"}],
+                         native["bindings"])  # Global binding, like vanilla xbl_console_qr_signin.
+        self.assertEqual([1, 2, 3], [border["layer"], native["layer"], image["layer"]])
+        self.assertEqual("form_buttons", image["collection_name"])
+        self.assertEqual(0, image["controls"][0]["qr_image"]["collection_index"])
+        self.assertTrue(image["controls"][0]["qr_image"]["keep_ratio"])
+        imageBindings = image["controls"][0]["qr_image"]["bindings"]
+        self.assertEqual({"binding_type": "collection_details", "binding_collection_name": "form_buttons"},
+                         imageBindings[0])
+        self.assertEqual(["#texture", "#texture_file_system"],
+                         [binding["binding_name_override"] for binding in imageBindings[1:3]])
+        self.assertEqual("(not ((#texture = '') or (#texture = 'loading')))", imageBindings[3]["source_property_name"])
+
+    def testSignInLinkScreenKeepsTheVanillaCopyButtonOnCollectionIndexZero(self):
+        steps = self.screen["sign_in_link_steps"]["controls"]
+        copySlot = next(control["copy_slot"] for control in steps if "copy_slot" in control)
+        self.assertEqual("form_buttons", copySlot["collection_name"])
+        self.assertEqual(30, copySlot["size"][1])
+        copyButton = copySlot["controls"][0]["copy@hill_campus.form_button"]
+        self.assertEqual(0, copyButton["collection_index"])
+        texts = [next(iter(control.values())).get("text") for control in steps]
+        self.assertIn("1. Scan the QR code with your phone camera.", texts)
+        self.assertIn("Playing on this phone or tablet? Choose Copy sign-in link.", texts)
 
     def testTextureReferencesAreAllPresentAndBackHasTheFinalIndex(self):
         for name in ("central_map", "north_map", "map_pin", "map_pin_hover", "screen_background"):

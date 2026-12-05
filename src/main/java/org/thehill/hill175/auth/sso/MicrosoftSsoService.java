@@ -2,11 +2,15 @@ package org.thehill.hill175.auth.sso;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import io.nayuki.qrcodegen.QrCode;
 import org.thehill.hill175.auth.PasswordHasher;
 import org.thehill.hill175.auth.sso.SchoolIdentityStore.GameCredential;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import javax.imageio.ImageIO;
+import java.awt.image.BufferedImage;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -37,6 +41,11 @@ public final class MicrosoftSsoService implements AutoCloseable {
     private static final Duration LEASE_LIFETIME = Duration.ofMinutes(30);
     private static final Duration LINK_COOLDOWN = Duration.ofSeconds(10);
     private static final String COOKIE = "__Host-hill175";
+    private static final String QR_PREFIX = "/auth/qr/";
+    private static final String QR_SUFFIX = ".png";
+    private static final String START_QUERY = "/auth/start?ticket=";
+    private static final int QR_MODULE_PIXELS = 8;
+    private static final int QR_BORDER_MODULES = 4;
     private static final int MAX_PENDING = 1024;
     private static final int MAX_PASSWORD_PROOFS = 4096;
     private static final int MAX_PASSWORD_LIMIT_KEYS = 8192;
@@ -117,7 +126,7 @@ public final class MicrosoftSsoService implements AutoCloseable {
         } else if (!challenge.gameIdentity.equals(gameIdentity)) {
             throw unavailable();
         }
-        return new SignInLink(config.publicUrl() + "/auth/start?ticket=" + challenge.ticket, challenge.expiresAt);
+        return new SignInLink(startUrl(challenge), challenge.expiresAt);
     }
 
     public synchronized String previewAuthorizationLink(UUID connectionId, String gameIdentity, String gameLabel) {
@@ -421,7 +430,14 @@ public final class MicrosoftSsoService implements AutoCloseable {
                 case "/" -> page(exchange, 200, "Hill: Minecraft Edition school sign-in", "Join Hill: Minecraft Edition and use /verify to receive your personal sign-in link.");
                 case "/auth/start" -> startBrowser(exchange, query.get("ticket"));
                 case "/auth/microsoft/callback" -> callback(exchange, query);
-                default -> page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
+                default -> {
+                    // The ticket sits in the path so Bedrock loads the picture like any image file.
+                    if (path.startsWith(QR_PREFIX) && path.endsWith(QR_SUFFIX)) {
+                        qrImage(exchange, path.substring(QR_PREFIX.length(), path.length() - QR_SUFFIX.length()));
+                    } else {
+                        page(exchange, 404, "Page not found", "Use the sign-in link provided in the game.");
+                    }
+                }
             }
           } catch (SsoException | IllegalArgumentException exception) {
               page(exchange, 400, "Invalid sign-in request", "Use /verify in the game to request a new sign-in link.");
@@ -444,12 +460,57 @@ public final class MicrosoftSsoService implements AutoCloseable {
         exchange.sendResponseHeaders(302, -1);
     }
 
-    synchronized BrowserStart openBrowser(String ticket) {
+    /** Serves the QR code of a link nobody has opened yet. It never opens the challenge or consumes the ticket. */
+    private void qrImage(HttpExchange exchange, String ticket) throws IOException {
+        byte[] png;
+        try { png = qrPng(startUrl(unopenedChallenge(ticket))); }
+        catch (SsoException exception) { page(exchange, 410, "Sign-in link unavailable", exception.getMessage()); return; }
+        var headers = exchange.getResponseHeaders();
+        headers.set("Content-Type", "image/png");
+        headers.set("Cache-Control", "no-store");
+        headers.set("X-Content-Type-Options", "nosniff");
+        exchange.sendResponseHeaders(200, png.length);
+        exchange.getResponseBody().write(png);
+    }
+
+    private static byte[] qrPng(String text) throws IOException {
+        QrCode code = QrCode.encodeText(text, QrCode.Ecc.MEDIUM);
+        int pixels = (code.size + 2 * QR_BORDER_MODULES) * QR_MODULE_PIXELS;
+        BufferedImage image = new BufferedImage(pixels, pixels, BufferedImage.TYPE_BYTE_BINARY);
+        for (int y = 0; y < pixels; y++) {
+            for (int x = 0; x < pixels; x++) {
+                boolean dark = code.getModule(x / QR_MODULE_PIXELS - QR_BORDER_MODULES, y / QR_MODULE_PIXELS - QR_BORDER_MODULES);
+                image.setRGB(x, y, dark ? 0xFF000000 : 0xFFFFFFFF);
+            }
+        }
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        if (!ImageIO.write(image, "png", bytes)) throw new IOException("No PNG writer is available.");
+        return bytes.toByteArray();
+    }
+
+    /** The picture of a sign-in link's QR code, or empty when the link is not one of this service's start links. */
+    public static Optional<String> qrImageUrl(String signInUrl) {
+        int start = signInUrl == null ? -1 : signInUrl.indexOf(START_QUERY);
+        if (start < 0) return Optional.empty();
+        String ticket = signInUrl.substring(start + START_QUERY.length());
+        if (!ticket.matches("[A-Za-z0-9_-]{43}")) return Optional.empty();
+        return Optional.of(signInUrl.substring(0, start) + QR_PREFIX + ticket + QR_SUFFIX);
+    }
+
+    private String startUrl(Challenge challenge) { return config.publicUrl() + START_QUERY + challenge.ticket; }
+
+    /** Finds the live challenge for a ticket that has not been opened in a browser. Read only. */
+    private synchronized Challenge unopenedChallenge(String ticket) {
         ensureOpen();
         purgeExpired();
         if (ticket == null || !ticket.matches("[A-Za-z0-9_-]{43}")) throw unavailable();
         Challenge challenge = challenges.values().stream().filter(c -> c.ticket.equals(ticket)).findFirst().orElseThrow(MicrosoftSsoService::unavailable);
         if (challenge.state != null) throw unavailable();
+        return challenge;
+    }
+
+    synchronized BrowserStart openBrowser(String ticket) {
+        Challenge challenge = unopenedChallenge(ticket);
         challenge.state = token();
         challenge.nonce = token();
         challenge.verifier = token();
