@@ -49,6 +49,10 @@ public final class BlueprintReview implements Listener, AutoCloseable {
     private final CompetitionModule competition;
     private final BlueprintOutlines outlines;
     private final Map<UUID, Session> sessions = new HashMap<>();
+    /** Areas of recently loaded requests, grouped ahead of time on a worker thread so opening a review is quick. */
+    private final Map<UUID, List<ChangeAreas.Area>> areaCache = java.util.Collections.synchronizedMap(new java.util.LinkedHashMap<>(16, 0.75f, true) {
+        @Override protected boolean removeEldestEntry(Map.Entry<UUID, List<ChangeAreas.Area>> eldest) { return size() > 16; }
+    });
     private BukkitTask timer;
     private boolean closed;
 
@@ -66,28 +70,61 @@ public final class BlueprintReview implements Listener, AutoCloseable {
         timer = Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 10L, 10L);
     }
 
+    /** Groups a request's changed blocks into areas. Meant for a worker thread; the result is kept for {@link #show}. */
+    void prepareAreas(BlueprintRepository.Submission submission) {
+        if (areaCache.containsKey(submission.id())) return;
+        areaCache.put(submission.id(), ChangeAreas.of(submission.changes().stream().map(BlockChange::position).toList()));
+    }
+
     /** Moves the reviewer next to the request on the blueprint and shows its proposed blocks. */
     public Shown show(Player player, UUID proposalId) throws IOException {
         requireAccess(player);
         if (sessions.size() >= 8 && !sessions.containsKey(player.getUniqueId())) {
             throw new IllegalStateException("Eight reviews are already open. Try again in a moment.");
         }
-        BlueprintRepository.Submission submission = service.repository().read(proposalId);
+        BlueprintRepository.Submission submission = service.repository().cached(proposalId);
+        if (submission == null) {
+            if (!service.repository().exists(proposalId)) throw new IllegalArgumentException("That request no longer exists.");
+            service.warmRequest(proposalId);
+            throw new IllegalStateException("Loading that request. Open it again in a moment.");
+        }
         if (submission.status() != BlueprintRepository.Status.PENDING) throw new IllegalStateException("That request was already decided.");
         World world = service.acceptedWorld();
-        BlueprintMerge.Plan plan = BlueprintMerge.plan(submission.changes(), new BukkitBlueprintBlocks(world));
-        Set<BlockPosition> conflicts = new HashSet<>();
-        for (BlueprintMerge.Conflict conflict : plan.conflicts()) conflicts.add(conflict.position());
-        List<PreviewBlock> blocks = new ArrayList<>();
-        for (BlockChange change : submission.changes()) blocks.add(new PreviewBlock(change, conflicts.contains(change.position())));
-        Session session = new Session(player, competition.participantKey(player), submission, world, blocks);
+        List<PreviewBlock> blocks = new ArrayList<>(submission.changes().size());
+        for (BlockChange change : submission.changes()) blocks.add(new PreviewBlock(change));
+        List<ChangeAreas.Area> prepared = areaCache.get(submission.id());
+        if (prepared == null) prepared = ChangeAreas.of(blocks.stream().map(block -> block.change.position()).toList());
+        Session session = new Session(player, competition.participantKey(player), submission, world, blocks, prepared);
         end(player);
         sessions.put(player.getUniqueId(), session);
         if (!focus(player, session)) {
             end(player);
             throw new IllegalStateException("The review could not open. Try again.");
         }
-        return new Shown(submission.id(), submission.title(), competition.displayName(submission.author()), blocks.size(), session.areas.size(), session.conflicts);
+        markConflictsLater(player, session);
+        return new Shown(submission.id(), submission.title(), competition.displayName(submission.author()), blocks.size(), session.areas.size(), 0);
+    }
+
+    /**
+     * Checking the proposal against the blueprint takes a few ticks, so the reviewer sees the blocks at once and the
+     * pink conflict boxes appear when the check is done.
+     */
+    private void markConflictsLater(Player player, Session session) {
+        service.planRequest(session.submission).whenComplete((plan, error) -> {
+            if (!valid(player, session)) return;
+            if (error != null) {
+                plugin.getLogger().log(java.util.logging.Level.WARNING, "Could not check a request against the blueprint.", error);
+                player.sendMessage("The request could not be checked against the blueprint, so conflicts are not marked. Try opening it again.");
+                return;
+            }
+            Set<BlockPosition> found = new HashSet<>();
+            for (BlueprintMerge.Conflict conflict : plan.conflicts()) found.add(conflict.position());
+            session.markConflicts(found);
+            drawBoxes(player, session);
+            if (found.isEmpty()) return;
+            player.sendMessage(net.kyori.adventure.text.Component.text(found.size() + " blocks conflict with the current blueprint (pink boxes). "
+                    + "The blueprint's version stays unless you choose the student's.", net.kyori.adventure.text.format.NamedTextColor.LIGHT_PURPLE));
+        });
     }
 
     private boolean focus(Player player, Session session) {
@@ -103,7 +140,7 @@ public final class BlueprintReview implements Listener, AutoCloseable {
                 || !player.getWorld().equals(session.world) || sessions.get(player.getUniqueId()) != session) return false;
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             if (!valid(player, session)) return;
-            render(player, session, block -> true);
+            render(player, session, session.blocks);
             drawBoxes(player, session);
         }, 2L);
         return true;
@@ -113,22 +150,28 @@ public final class BlueprintReview implements Listener, AutoCloseable {
         List<BlueprintOutlines.Box> boxes = new ArrayList<>();
         session.blocks.stream().filter(block -> block.conflict).limit(24)
                 .forEach(block -> boxes.add(BlueprintOutlines.Box.block(block.change.position(), BlueprintOutlines.Tone.CONFLICT)));
+        Set<BlockPosition> conflictPositions = session.conflictPositions();
         for (ChangeAreas.Area area : session.areas) {
-            boolean conflict = area.positions().stream().anyMatch(session.conflictPositions::contains);
+            boolean conflict = !conflictPositions.isEmpty() && area.positions().stream().anyMatch(conflictPositions::contains);
             boxes.add(BlueprintOutlines.Box.around(area, conflict ? BlueprintOutlines.Tone.CONFLICT : BlueprintOutlines.Tone.CHANGE));
         }
         outlines.show(player, session.world, boxes, LIFETIME);
     }
 
-    private void render(Player player, Session session, java.util.function.Predicate<PreviewBlock> selected) {
+    /** Sends the proposed blocks among {@code candidates} that the reviewer can see. Each chunk is checked once. */
+    private void render(Player player, Session session, java.util.Collection<PreviewBlock> candidates) {
         if (!valid(player, session)) return;
         try {
             Map<Position, BlockData> changes = new HashMap<>();
-            List<PreviewBlock> visible = session.blocks.stream().filter(selected).filter(block -> player.isChunkSent(block.chunk)
-                    && session.world.isChunkLoaded(block.change.position().blockX() >> 4, block.change.position().blockZ() >> 4)).toList();
+            Map<Long, Boolean> seen = new HashMap<>();
+            List<PreviewBlock> visible = new ArrayList<>();
+            for (PreviewBlock block : candidates) {
+                boolean shown = seen.computeIfAbsent(block.chunk, key -> player.isChunkSent(key) && session.world.isChunkLoaded(ChunkTickets.chunkX(key), ChunkTickets.chunkZ(key)));
+                if (shown) visible.add(block);
+            }
             for (PreviewBlock block : visible) {
                 BlockPosition position = block.change.position();
-                changes.put(Position.block(position.blockX(), position.blockY(), position.blockZ()), block.after);
+                changes.put(Position.block(position.blockX(), position.blockY(), position.blockZ()), block.after(session.parsed));
             }
             if (!changes.isEmpty()) player.sendMultiBlockChange(changes);
             for (PreviewBlock block : visible) {
@@ -155,7 +198,7 @@ public final class BlueprintReview implements Listener, AutoCloseable {
         Session session = sessions.get(event.getPlayer().getUniqueId());
         if (session == null || !event.getWorld().equals(session.world)) return;
         long chunk = event.getChunk().getChunkKey();
-        Bukkit.getScheduler().runTask(plugin, () -> render(event.getPlayer(), session, block -> block.chunk == chunk));
+        Bukkit.getScheduler().runTask(plugin, () -> render(event.getPlayer(), session, session.byChunk.getOrDefault(chunk, List.of())));
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
@@ -191,7 +234,12 @@ public final class BlueprintReview implements Listener, AutoCloseable {
             session.repairQueued = false;
             Set<BlockPosition> affected = Set.copyOf(session.corrections);
             session.corrections.clear();
-            render(player, session, changed -> affected.contains(changed.change.position()));
+            List<PreviewBlock> touched = new ArrayList<>();
+            for (BlockPosition position : affected) {
+                PreviewBlock proposed = session.byPosition.get(position);
+                if (proposed != null) touched.add(proposed);
+            }
+            render(player, session, touched);
         });
     }
 
@@ -225,10 +273,13 @@ public final class BlueprintReview implements Listener, AutoCloseable {
         try {
             Map<Position, BlockData> restored = new HashMap<>();
             List<TileState> tiles = new ArrayList<>();
+            Map<Long, Boolean> seen = new HashMap<>();
             for (PreviewBlock block : session.blocks) {
                 BlockPosition position = block.change.position();
-                if (!player.isChunkSent(block.chunk) || !session.world.isChunkLoaded(position.blockX() >> 4, position.blockZ() >> 4)) continue;
-                BlockState actual = location(session.world, position).getBlock().getState();
+                boolean shown = seen.computeIfAbsent(block.chunk, key -> player.isChunkSent(key)
+                        && session.world.isChunkLoaded(ChunkTickets.chunkX(key), ChunkTickets.chunkZ(key)));
+                if (!shown) continue;
+                BlockState actual = location(session.world, position).getBlock().getState(false);
                 restored.put(Position.block(position.blockX(), position.blockY(), position.blockZ()), actual.getBlockData());
                 if (actual instanceof TileState tile) tiles.add(tile);
             }
@@ -273,37 +324,56 @@ public final class BlueprintReview implements Listener, AutoCloseable {
         final World world;
         final List<PreviewBlock> blocks;
         final List<ChangeAreas.Area> areas;
-        final Set<BlockPosition> conflictPositions = new HashSet<>();
+        final Map<Long, List<PreviewBlock>> byChunk = new HashMap<>();
+        final Map<BlockPosition, PreviewBlock> byPosition = new HashMap<>();
+        /** Block data text is parsed once per distinct state, and only for blocks that are actually shown. */
+        final Map<String, BlockData> parsed = new HashMap<>();
         final Instant expires = Instant.now().plus(LIFETIME);
-        final long conflicts;
         final Set<BlockPosition> corrections = new HashSet<>();
+        private Set<BlockPosition> conflictPositions = Set.of();
         boolean repairQueued;
 
-        Session(Player player, String identity, BlueprintRepository.Submission submission, World world, List<PreviewBlock> blocks) {
+        Session(Player player, String identity, BlueprintRepository.Submission submission, World world, List<PreviewBlock> blocks,
+                List<ChangeAreas.Area> areas) {
             this.player = player;
             this.identity = identity;
             this.submission = submission;
             this.world = world;
             this.blocks = List.copyOf(blocks);
-            for (PreviewBlock block : blocks) if (block.conflict) conflictPositions.add(block.change.position());
-            conflicts = conflictPositions.size();
-            areas = ChangeAreas.of(blocks.stream().map(block -> block.change.position()).toList());
+            this.areas = areas;
+            for (PreviewBlock block : blocks) {
+                byChunk.computeIfAbsent(block.chunk, key -> new ArrayList<>()).add(block);
+                byPosition.put(block.change.position(), block);
+            }
+        }
+
+        Set<BlockPosition> conflictPositions() { return conflictPositions; }
+
+        void markConflicts(Set<BlockPosition> found) {
+            conflictPositions = Set.copyOf(found);
+            for (BlockPosition position : found) {
+                PreviewBlock block = byPosition.get(position);
+                if (block != null) block.conflict = true;
+            }
         }
     }
 
     private static final class PreviewBlock {
         final BlockChange change;
-        final boolean conflict;
-        final BlockData after;
+        boolean conflict;
         final long chunk;
+        private BlockData after;
         private BlockState afterState;
         private boolean loaded;
 
-        PreviewBlock(BlockChange change, boolean conflict) {
+        PreviewBlock(BlockChange change) {
             this.change = change;
-            this.conflict = conflict;
-            after = Bukkit.createBlockData(change.after().blockData());
             chunk = Chunk.getChunkKey(change.position().blockX() >> 4, change.position().blockZ() >> 4);
+        }
+
+        BlockData after(Map<String, BlockData> parsed) {
+            if (after == null) after = parsed.computeIfAbsent(change.after().blockData(), Bukkit::createBlockData);
+            return after;
         }
 
         BlockState proposedState() throws IOException {

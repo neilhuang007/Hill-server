@@ -102,9 +102,11 @@ Both previews require a signed-in Java client. The Microsoft console prompts for
 real Entra settings privately. To preview only link generation, add `-LinkOnly`
 with `-TenantId` and `-ClientId` set to the public IDs of the school app. This skips
 the secret prompt and sends a private, clickable **Open Microsoft sign-in** link in
-Minecraft chat on first join or `/verify`. It goes directly to Microsoft and cannot
-redeem a code. In full Microsoft mode, `/verify` issues the school's start link;
-the browser needs the configured HTTPS origin to route to that same Paper instance.
+Minecraft chat on first join or `/verify`. It goes directly to Microsoft and does
+not complete the exchange at Paper or admit the player. In full Microsoft mode,
+`/verify` shows the school's start link. The configured HTTPS origin must route to
+that same Paper instance so verification can admit the requesting connection
+automatically. Only open your own private link and do not share it.
 
 For these previews the gallery stays disabled. Put only the illustrated Java
 `campus-pack.zip` in `runtime/hill175-join-preview/pack-only/` and the matching map

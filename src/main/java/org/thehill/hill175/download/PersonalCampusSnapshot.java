@@ -46,6 +46,8 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
     private static final long FREE_RESERVE = 1024L * 1024 * 1024;
     private static final long MAX_SNAPSHOT_NANOS = Duration.ofSeconds(3).toNanos();
     private static final long MAX_COPY_NANOS = Duration.ofSeconds(30).toNanos();
+    /** Longest the game thread may spend copying when the file store has no Unix change times (development only). */
+    private static final long MAX_GAME_THREAD_NANOS = Duration.ofSeconds(1).toNanos();
     private final PartyService parties;
 
     public PersonalCampusSnapshot(PartyService parties) {
@@ -61,9 +63,53 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
 
     @Override
     public StudentMapDownloadService.SnapshotCopy snapshot(Player player, String campus, Path emptyPrivateDirectory) throws IOException {
+        return prepare(player, campus).copyInto(emptyPrivateDirectory);
+    }
+
+    /**
+     * Game thread part: validates ownership, saves the world (needed so the files on disk are consistent) and reads
+     * the world facts for level.dat. Everything that walks or copies files runs later in {@code copyInto}, on a
+     * builder thread, except on file stores without Unix change times where the copy must stay on the game thread.
+     */
+    @Override
+    public StudentMapDownloadService.SnapshotPlan prepare(Player player, String campus) throws IOException {
         DownloadCampus owned = parties.ownedDownloadCampus(player);
         if (!binding(owned).equals(campus)) throw new IOException("Your personal campus changed. Use /download again.");
         Path source = source(owned);
+        boolean unixChangeTimes = Files.getFileStore(source).supportsFileAttributeView("unix");
+        if (!unixChangeTimes && "Linux".equalsIgnoreCase(System.getProperty("os.name"))) {
+            throw new IOException("Linux campus storage must provide Unix file change times.");
+        }
+        World world = owned.world();
+        saveWorld(world);
+        DownloadCampus saved = parties.ownedDownloadCampus(player);
+        if (saved.world() != world || !binding(saved).equals(campus) || !source(saved).equals(source)) {
+            throw new IOException("Your campus changed during the download snapshot. Use /download again.");
+        }
+        LevelFacts facts = LevelFacts.capture(world);
+        if (unixChangeTimes) {
+            return directory -> copyAsync(source, directory, facts);
+        }
+        return new StudentMapDownloadService.SnapshotPlan() {
+            @Override public StudentMapDownloadService.SnapshotCopy copyInto(Path directory) throws IOException {
+                return copyOnGameThread(source, directory, facts);
+            }
+            @Override public boolean needsGameThread() { return true; }
+        };
+    }
+
+    private static void saveWorld(World world) throws IOException {
+        boolean autoSave = world.isAutoSave();
+        try {
+            world.save(true);
+        } catch (RuntimeException exception) {
+            throw new IOException("Paper could not save your campus for download. Try again or contact staff.", exception);
+        } finally {
+            if (world.isAutoSave() != autoSave) world.setAutoSave(autoSave);
+        }
+    }
+
+    private static Path checkedDestination(Path source, Path emptyPrivateDirectory) throws IOException {
         Path requestedDestination = emptyPrivateDirectory.toAbsolutePath().normalize();
         requireDirectory(requestedDestination);
         Path destination = requestedDestination.toRealPath();
@@ -73,32 +119,26 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
         try (var contents = Files.newDirectoryStream(destination)) {
             if (contents.iterator().hasNext()) throw new IOException("Snapshot storage must be empty.");
         }
+        return destination;
+    }
 
+    /** Builder thread: inventory walk and level.dat now, the bulk file copy later in the returned step. */
+    private static StudentMapDownloadService.SnapshotCopy copyAsync(Path source, Path emptyPrivateDirectory, LevelFacts facts) throws IOException {
+        Path destination = checkedDestination(source, emptyPrivateDirectory);
         long expires = System.nanoTime() + MAX_SNAPSHOT_NANOS;
-        boolean unixChangeTimes = Files.getFileStore(source).supportsFileAttributeView("unix");
-        if (!unixChangeTimes && "Linux".equalsIgnoreCase(System.getProperty("os.name"))) {
-            throw new IOException("Linux campus storage must provide Unix file change times.");
-        }
-        World world = owned.world();
-
-        boolean autoSave = world.isAutoSave();
-        try {
-            world.save(true);
-        } catch (RuntimeException exception) {
-            throw new IOException("Paper could not save your campus for download. Try again or contact staff.", exception);
-        } finally {
-            if (world.isAutoSave() != autoSave) world.setAutoSave(autoSave);
-        }
-        DownloadCampus saved = parties.ownedDownloadCampus(player);
-        if (saved.world() != world || !binding(saved).equals(campus) || !source(saved).equals(source)) {
-            throw new IOException("Your campus changed during the download snapshot. Use /download again.");
-        }
-        Inventory inventory = inventory(source, expires, unixChangeTimes);
-        writeLevelData(destination.resolve("level.dat"), world);
+        Inventory inventory = inventory(source, expires, true);
+        writeLevelData(destination.resolve("level.dat"), facts);
         checkTime(expires);
-        if (unixChangeTimes) {
-            return () -> copyInventory(inventory, destination, true, System.nanoTime() + MAX_COPY_NANOS);
-        }
+        return () -> copyInventory(inventory, destination, true, System.nanoTime() + MAX_COPY_NANOS);
+    }
+
+    /** Only for file stores without Unix change times (development machines). Bounded to a short stall. */
+    private static StudentMapDownloadService.SnapshotCopy copyOnGameThread(Path source, Path emptyPrivateDirectory, LevelFacts facts) throws IOException {
+        Path destination = checkedDestination(source, emptyPrivateDirectory);
+        long expires = System.nanoTime() + MAX_GAME_THREAD_NANOS;
+        Inventory inventory = inventory(source, expires, false);
+        writeLevelData(destination.resolve("level.dat"), facts);
+        checkTime(expires);
         return copyOnGameThreadWithoutUnixChangeTimes(inventory, destination, expires);
     }
 
@@ -321,10 +361,20 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
         }
     }
 
-    @SuppressWarnings("deprecation")
-    private static void writeLevelData(Path target, World world) throws IOException {
-        Location spawn = world.getSpawnLocation();
-        int version = Bukkit.getUnsafe().getDataVersion();
+    /** World values that level.dat needs, read on the game thread so a builder thread never touches the live world. */
+    private record LevelFacts(int dataVersion, String minecraftVersion, long fullTime, String difficulty,
+                              int spawnX, int spawnY, int spawnZ, float spawnPitch, float spawnYaw) {
+        @SuppressWarnings("deprecation")
+        static LevelFacts capture(World world) {
+            Location spawn = world.getSpawnLocation();
+            return new LevelFacts(Bukkit.getUnsafe().getDataVersion(), Bukkit.getMinecraftVersion(), world.getFullTime(),
+                    world.getDifficulty().name().toLowerCase(Locale.ROOT), spawn.getBlockX(), spawn.getBlockY(), spawn.getBlockZ(),
+                    Location.normalizePitch(spawn.getPitch()), Location.normalizeYaw(spawn.getYaw()));
+        }
+    }
+
+    private static void writeLevelData(Path target, LevelFacts facts) throws IOException {
+        int version = facts.dataVersion();
         try (var out = new DataOutputStream(new GZIPOutputStream(Files.newOutputStream(target,
                 StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, LinkOption.NOFOLLOW_LINKS)))) {
             tag(out, 10, "");
@@ -336,24 +386,24 @@ public final class PersonalCampusSnapshot implements StudentMapDownloadService.C
             tag(out, 1, "allowCommands"); out.writeByte(1);
             tag(out, 1, "initialized"); out.writeByte(1);
             tag(out, 4, "LastPlayed"); out.writeLong(System.currentTimeMillis());
-            tag(out, 4, "Time"); out.writeLong(world.getFullTime());
+            tag(out, 4, "Time"); out.writeLong(facts.fullTime());
             tag(out, 10, "Version");
-            text(out, "Name", Bukkit.getMinecraftVersion());
+            text(out, "Name", facts.minecraftVersion());
             text(out, "Series", "main");
             integer(out, "Id", version);
             tag(out, 1, "Snapshot"); out.writeByte(0);
             out.writeByte(0);
             tag(out, 10, "difficulty_settings");
-            text(out, "difficulty", world.getDifficulty().name().toLowerCase(Locale.ROOT));
+            text(out, "difficulty", facts.difficulty());
             tag(out, 1, "locked"); out.writeByte(0);
             tag(out, 1, "hardcore"); out.writeByte(0);
             out.writeByte(0);
             tag(out, 10, "spawn");
             text(out, "dimension", "minecraft:overworld");
             tag(out, 11, "pos"); out.writeInt(3);
-            out.writeInt(spawn.getBlockX()); out.writeInt(spawn.getBlockY()); out.writeInt(spawn.getBlockZ());
-            tag(out, 5, "pitch"); out.writeFloat(Location.normalizePitch(spawn.getPitch()));
-            tag(out, 5, "yaw"); out.writeFloat(Location.normalizeYaw(spawn.getYaw()));
+            out.writeInt(facts.spawnX()); out.writeInt(facts.spawnY()); out.writeInt(facts.spawnZ());
+            tag(out, 5, "pitch"); out.writeFloat(facts.spawnPitch());
+            tag(out, 5, "yaw"); out.writeFloat(facts.spawnYaw());
             out.writeByte(0);
             tag(out, 10, "DataPacks");
             tag(out, 9, "Enabled"); out.writeByte(8); out.writeInt(1); out.writeUTF("vanilla");

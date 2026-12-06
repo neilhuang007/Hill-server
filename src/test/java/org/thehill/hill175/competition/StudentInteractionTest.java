@@ -40,6 +40,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
 
@@ -92,10 +93,18 @@ class StudentInteractionTest {
         when(fixture.linker.begin(playerName, fixture.player.getUniqueId())).thenReturn(ticket);
         when(fixture.linker.complete(ticket)).thenReturn(new IdentityLinker.LinkResult(true, "development", "Student", "Approved"));
         when(fixture.hasher.hash(any())).thenReturn(new PasswordHasher.PasswordRecord("salt", "hash", 10));
+        // The hash runs on the password worker, then its result is applied on the server thread. The player is
+        // online for that first hop and gone before the link completes, so only the account is saved.
+        when(fixture.player.isOnline()).thenReturn(true, false);
         BukkitScheduler scheduler = mock(BukkitScheduler.class);
         try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
             bukkit.when(Bukkit::getScheduler).thenReturn(scheduler);
             fixture.competition.register(fixture.player, "testPassword", "testPassword");
+            verifyNoInteractions(fixture.hasher);
+            fixture.passwordWorker.runNext();
+            ArgumentCaptor<Runnable> applied = ArgumentCaptor.forClass(Runnable.class);
+            verify(scheduler).runTask(eq(fixture.plugin), applied.capture());
+            applied.getValue().run();
             ArgumentCaptor<Runnable> callback = ArgumentCaptor.forClass(Runnable.class);
             verify(scheduler).runTaskLater(eq(fixture.plugin), callback.capture(), anyLong());
             callback.getValue().run();
@@ -166,11 +175,18 @@ class StudentInteractionTest {
         Entry entry = fixture.authenticateAt(new Location(fixture.world, 10, 72, 30));
         entry.category(Category.PEOPLE);
         Location destination = new Location(fixture.world, 50, 72, 30);
-        when(fixture.worlds.buildingDestination(entry, "chapel")).thenReturn(Optional.of(destination));
-        when(fixture.player.teleport(destination)).thenReturn(true);
-        assertTrue(fixture.competition.travelToBuilding(fixture.player, "chapel"));
+        var lookup = new CompletableFuture<Optional<Location>>();
+        when(fixture.worlds.buildingDestinationAsync(entry, "chapel")).thenReturn(lookup);
+        when(fixture.player.isOnline()).thenReturn(true);
+        when(fixture.player.teleportAsync(destination)).thenReturn(CompletableFuture.completedFuture(true));
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            assertTrue(fixture.competition.travelToBuilding(fixture.player, "chapel"));
+            verify(fixture.player, never()).teleportAsync(any(Location.class));
+            lookup.complete(Optional.of(destination));
+            verify(fixture.player).teleportAsync(destination);
+        }
         assertEquals(entry, fixture.competition.currentEntry(fixture.player).orElseThrow());
-        verify(fixture.player).teleport(destination);
         verify(fixture.player, never()).getInventory();
     }
 
@@ -180,8 +196,16 @@ class StudentInteractionTest {
         Entry entry = fixture.authenticateAt(new Location(fixture.world, 10, 72, 30));
         entry.category(Category.PEOPLE);
         Location destination = new Location(fixture.world, 200, 72, 30);
-        when(fixture.worlds.buildingDestination(entry, "chapel")).thenReturn(Optional.of(destination));
-        assertFalse(fixture.competition.travelToBuilding(fixture.player, "chapel"));
+        var lookup = new CompletableFuture<Optional<Location>>();
+        when(fixture.worlds.buildingDestinationAsync(entry, "chapel")).thenReturn(lookup);
+        when(fixture.player.isOnline()).thenReturn(true);
+        try (MockedStatic<Bukkit> bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(Bukkit::isPrimaryThread).thenReturn(true);
+            assertTrue(fixture.competition.travelToBuilding(fixture.player, "chapel"));
+            lookup.complete(Optional.of(destination));
+        }
+        verify(fixture.worlds).cameraRegion(entry);
+        verify(fixture.player, never()).teleportAsync(any(Location.class));
         verify(fixture.player, never()).teleport(any(Location.class));
     }
 
@@ -242,6 +266,7 @@ class StudentInteractionTest {
         private final Player player = mock(Player.class);
         private final World world = mock(World.class);
         private final List<Entry> entries = new ArrayList<>();
+        private final ManualExecutor passwordWorker = new ManualExecutor();
         private final CompetitionModule competition;
 
         private Fixture(String playerName) {
@@ -257,7 +282,7 @@ class StudentInteractionTest {
             when(store.entries()).thenReturn(entries);
             when(store.entry(any())).thenAnswer(call -> entries.stream()
                     .filter(entry -> entry.id().equals(call.getArgument(0))).findFirst());
-            competition = new CompetitionModule(plugin, store, worlds, hasher, linker);
+            competition = new CompetitionModule(plugin, store, worlds, hasher, linker, null, passwordWorker);
         }
 
         private Entry entry() {

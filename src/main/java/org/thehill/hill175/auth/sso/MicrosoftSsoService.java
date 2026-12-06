@@ -38,7 +38,7 @@ import java.util.concurrent.Executors;
 public final class MicrosoftSsoService implements AutoCloseable {
     static final Duration CHALLENGE_LIFETIME = Duration.ofMinutes(5);
     /** How long one sign-in lease lasts. Connected players renew it while they stay admitted. */
-    private static final Duration LEASE_LIFETIME = Duration.ofMinutes(30);
+    public static final Duration LEASE_LIFETIME = Duration.ofMinutes(30);
     private static final Duration LINK_COOLDOWN = Duration.ofSeconds(10);
     private static final String COOKIE = "__Host-hill175";
     private static final String QR_PREFIX = "/auth/qr/";
@@ -406,6 +406,8 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     public Optional<String> nameLookup(String participantKey) { return identities.nameLookup(participantKey); }
     public void requireGameAdmission(String gameIdentity) { identities.participantLookup(gameIdentity).ifPresent(admissionGuard); }
+    /** In memory only (no disk or network), so it is cheap enough to repeat while a player stays connected. */
+    public void requireParticipantAdmission(String participantKey) { admissionGuard.accept(participantKey); }
     public void admissionGuard(java.util.function.Consumer<String> guard) { admissionGuard = java.util.Objects.requireNonNull(guard); }
 
     private void handle(HttpExchange exchange) throws IOException {

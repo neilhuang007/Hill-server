@@ -14,7 +14,9 @@ import org.thehill.hill175.model.BuildRegion;
 import java.awt.Color;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.WeakHashMap;
 
 public final class CampusChartMapRenderer extends MapRenderer {
     static final int MAP_SIZE = 128;
@@ -31,9 +33,44 @@ public final class CampusChartMapRenderer extends MapRenderer {
 
     private static final int CENTER_PIXEL = MAP_SIZE / 2;
 
+    private static final int MARKER_ABSENT = -1;
+
+    /** Where the "You" marker was last drawn on one player's canvas, and the cursors sent with it. */
+    private static final class CanvasState {
+        int markerX = MARKER_ABSENT;
+        int markerY = MARKER_ABSENT;
+        byte direction;
+        MapCursorCollection cursors;
+    }
+
+    /** Creates the map cursors. A seam so unit tests do not need a running server for {@code MapCursor.Type}. */
+    interface CursorFactory {
+        MapCursor building(byte x, byte y, String caption);
+
+        MapCursor player(byte x, byte y, byte direction);
+    }
+
+    private static final class BukkitCursors implements CursorFactory {
+        @Override
+        public MapCursor building(byte x, byte y, String caption) {
+            return new MapCursor(x, y, (byte) 0, MapCursor.Type.BANNER_BLUE, true, Component.text(caption));
+        }
+
+        @Override
+        public MapCursor player(byte x, byte y, byte direction) {
+            return new MapCursor(x, y, direction, MapCursor.Type.PLAYER, true, Component.text("You"));
+        }
+    }
+
     private final BuildRegion bounds;
     private final Color[] basePixels;
     private final List<BuildingCatalog.Building> buildings;
+    private final CursorFactory cursorFactory;
+    private List<MapCursor> buildingCursors;
+    private MapCursorCollection buildingOnlyCursors;
+    private final Map<MapCanvas, CanvasState> canvasStates = new WeakHashMap<>();
+    /** Palette bytes of the base chart plus building labels, captured once from the first drawn canvas. */
+    private byte[] composite;
 
     public CampusChartMapRenderer(BuildRegion bounds) {
         this(bounds, List.of());
@@ -44,7 +81,13 @@ public final class CampusChartMapRenderer extends MapRenderer {
     }
 
     public CampusChartMapRenderer(BuildRegion bounds, List<BuildingCatalog.Building> buildings, List<BuildRegion> editableRegions) {
+        this(bounds, buildings, editableRegions, new BukkitCursors());
+    }
+
+    CampusChartMapRenderer(BuildRegion bounds, List<BuildingCatalog.Building> buildings, List<BuildRegion> editableRegions,
+                           CursorFactory cursorFactory) {
         super(true);
+        this.cursorFactory = Objects.requireNonNull(cursorFactory, "cursorFactory");
         this.bounds = Objects.requireNonNull(bounds, "bounds");
         this.buildings = List.copyOf(Objects.requireNonNull(buildings, "buildings"));
         this.basePixels = this.buildings.isEmpty() ? basePixels() : campusPixels();
@@ -55,33 +98,110 @@ public final class CampusChartMapRenderer extends MapRenderer {
         }
     }
 
+    /**
+     * The canvas keeps its pixels between ticks, so the chart is painted once per canvas (the first
+     * canvas pays for palette matching, later ones copy the captured bytes). Afterwards a tick only
+     * touches pixels when the player's marker moved to another map pixel.
+     */
     @Override
-    public void render(MapView view, MapCanvas canvas, Player player) {
+    public synchronized void render(MapView view, MapCanvas canvas, Player player) {
+        CanvasState state = canvasStates.get(canvas);
+        if (state == null) {
+            state = paintChart(canvas);
+            canvasStates.put(canvas, state);
+        }
+        updateMarker(canvas, state, player);
+    }
+
+    private CanvasState paintChart(MapCanvas canvas) {
+        if (buildingOnlyCursors == null) {
+            buildingCursors = createBuildingCursors();
+            buildingOnlyCursors = new MapCursorCollection();
+            buildingCursors.forEach(buildingOnlyCursors::addCursor);
+        }
+        if (composite == null) {
+            paintBaseWithColors(canvas);
+            composite = captureCanvas(canvas);
+        } else {
+            copyComposite(canvas);
+        }
+        CanvasState state = new CanvasState();
+        state.cursors = buildingOnlyCursors;
+        return state;
+    }
+
+    private void paintBaseWithColors(MapCanvas canvas) {
         for (int y = 0; y < MAP_SIZE; y++) {
             int row = y * MAP_SIZE;
             for (int x = 0; x < MAP_SIZE; x++) {
                 canvas.setPixelColor(x, y, basePixels[row + x]);
             }
         }
-        MapCursorCollection cursors = buildingCursors(canvas);
-        if (player == null || player.getWorld() == null || !bounds.worldName().equals(player.getWorld().getName())) {
-            canvas.setCursors(cursors);
+        drawBuildingLabels(canvas);
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private static byte[] captureCanvas(MapCanvas canvas) {
+        byte[] captured = new byte[MAP_SIZE * MAP_SIZE];
+        for (int y = 0; y < MAP_SIZE; y++) {
+            for (int x = 0; x < MAP_SIZE; x++) {
+                captured[(y * MAP_SIZE) + x] = canvas.getPixel(x, y);
+            }
+        }
+        return captured;
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private void copyComposite(MapCanvas canvas) {
+        for (int y = 0; y < MAP_SIZE; y++) {
+            int row = y * MAP_SIZE;
+            for (int x = 0; x < MAP_SIZE; x++) {
+                canvas.setPixel(x, y, composite[row + x]);
+            }
+        }
+    }
+
+    private void updateMarker(MapCanvas canvas, CanvasState state, Player player) {
+        boolean isInChartWorld = player != null && player.getWorld() != null
+                && bounds.worldName().equals(player.getWorld().getName());
+        if (!isInChartWorld) {
+            clearMarker(canvas, state);
+            canvas.setCursors(state.cursors);
             return;
         }
         Location location = player.getLocation();
         int markerX = worldXToPixel(bounds, location.getX());
         int markerY = worldZToPixel(bounds, location.getZ());
-        drawCurrentLocation(canvas, markerX, markerY);
+        byte direction = cursorDirection(location.getYaw());
+        boolean hasMoved = markerX != state.markerX || markerY != state.markerY;
+        if (hasMoved) {
+            clearMarker(canvas, state);
+            drawCurrentLocation(canvas, markerX, markerY);
+        }
+        if (hasMoved || direction != state.direction) {
+            state.markerX = markerX;
+            state.markerY = markerY;
+            state.direction = direction;
+            state.cursors = cursorsWithMarker(markerX, markerY, direction);
+        }
+        canvas.setCursors(state.cursors);
+    }
 
-        cursors.addCursor(new MapCursor(
-                pixelToCursorCoordinate(markerX),
-                pixelToCursorCoordinate(markerY),
-                cursorDirection(location.getYaw()),
-                MapCursor.Type.PLAYER,
-                true,
-                Component.text("You")
-        ));
-        canvas.setCursors(cursors);
+    private void clearMarker(MapCanvas canvas, CanvasState state) {
+        if (state.markerX == MARKER_ABSENT) {
+            return;
+        }
+        restoreCurrentLocation(canvas, state.markerX, state.markerY);
+        state.markerX = MARKER_ABSENT;
+        state.markerY = MARKER_ABSENT;
+        state.cursors = buildingOnlyCursors;
+    }
+
+    private MapCursorCollection cursorsWithMarker(int markerX, int markerY, byte direction) {
+        MapCursorCollection cursors = new MapCursorCollection();
+        buildingCursors.forEach(cursors::addCursor);
+        cursors.addCursor(cursorFactory.player(pixelToCursorCoordinate(markerX), pixelToCursorCoordinate(markerY), direction));
+        return cursors;
     }
 
     private void drawBuildings() {
@@ -94,19 +214,19 @@ public final class CampusChartMapRenderer extends MapRenderer {
         }
     }
 
-    private MapCursorCollection buildingCursors(MapCanvas canvas) {
-        MapCursorCollection cursors = new MapCursorCollection();
+    private void drawBuildingLabels(MapCanvas canvas) {
         for (ChartMarker marker : buildingMarkers()) {
-            int x = marker.pixelX();
-            int z = marker.pixelZ();
             String label = Integer.toString(marker.mapNumber());
-            canvas.drawText(Math.min(x + 2, MAP_SIZE - MinecraftFont.Font.getWidth(label) - 1),
-                    Math.min(z + 1, MAP_SIZE - MinecraftFont.Font.getHeight() - 1), MinecraftFont.Font, label);
-            cursors.addCursor(new MapCursor(pixelToCursorCoordinate(x), pixelToCursorCoordinate(z),
-                    (byte) 0, MapCursor.Type.BANNER_BLUE, true,
-                    Component.text(marker.caption())));
+            canvas.drawText(Math.min(marker.pixelX() + 2, MAP_SIZE - MinecraftFont.Font.getWidth(label) - 1),
+                    Math.min(marker.pixelZ() + 1, MAP_SIZE - MinecraftFont.Font.getHeight() - 1), MinecraftFont.Font, label);
         }
-        return cursors;
+    }
+
+    private List<MapCursor> createBuildingCursors() {
+        return buildingMarkers().stream()
+                .map(marker -> cursorFactory.building(pixelToCursorCoordinate(marker.pixelX()),
+                        pixelToCursorCoordinate(marker.pixelZ()), marker.caption()))
+                .toList();
     }
 
     List<ChartMarker> buildingMarkers() {
@@ -184,6 +304,26 @@ public final class CampusChartMapRenderer extends MapRenderer {
             }
         }
         setCanvasPixel(canvas, centerX, centerY, MARKER_COLOR);
+    }
+
+    /** Puts back exactly the pixels {@link #drawCurrentLocation} covers, from the captured chart. */
+    private void restoreCurrentLocation(MapCanvas canvas, int centerX, int centerY) {
+        for (int offset = -4; offset <= 4; offset++) {
+            restoreCanvasPixel(canvas, centerX + offset, centerY);
+            restoreCanvasPixel(canvas, centerX, centerY + offset);
+        }
+        for (int x = centerX - 1; x <= centerX + 1; x++) {
+            for (int y = centerY - 1; y <= centerY + 1; y++) {
+                restoreCanvasPixel(canvas, x, y);
+            }
+        }
+    }
+
+    @SuppressWarnings({"deprecation", "removal"})
+    private void restoreCanvasPixel(MapCanvas canvas, int x, int y) {
+        if (isCanvasPixel(x, y)) {
+            canvas.setPixel(x, y, composite[(y * MAP_SIZE) + x]);
+        }
     }
 
     private static void drawNorthArrow(Color[] pixels) {

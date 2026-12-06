@@ -4,10 +4,12 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
+import org.bukkit.Bukkit;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
+import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.ui.BedrockForms;
 
 import java.io.IOException;
@@ -19,13 +21,16 @@ import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
@@ -40,9 +45,22 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         void finish() throws IOException;
     }
 
+    /** The part of a snapshot that does not need the game thread. Runs on a builder thread. */
+    public interface SnapshotPlan {
+        SnapshotCopy copyInto(Path emptyPrivateDirectory) throws IOException;
+
+        /** True when the copy must run on the game thread; the service then supplies the directory there (development stores only). */
+        default boolean needsGameThread() { return false; }
+    }
+
     public interface CampusSource {
         String ownedCampus(Player player) throws IOException;
         SnapshotCopy snapshot(Player player, String campus, Path emptyPrivateDirectory) throws IOException;
+
+        /** Runs on the game thread: validate and save the world. File walking and copying belong in the returned plan. */
+        default SnapshotPlan prepare(Player player, String campus) throws IOException {
+            return directory -> snapshot(player, campus, directory);
+        }
     }
 
     private record Prompt(Player session, String campus, String nonce, Instant expires) { }
@@ -68,6 +86,8 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
     private HttpServer server;
     private boolean closed;
     private Instant nextSnapshot = Instant.MIN;
+    /** Runs player-facing steps (chat, forms) on the game thread. Inline when no server is running, as in unit tests. */
+    private volatile Executor gameThread = StudentMapDownloadService::runOnGameThread;
 
     public static Optional<StudentMapDownloadService> fromEnvironment(Path pluginData, Predicate<Player> authenticated, CampusSource campuses) {
         return fromEnvironment(System.getenv(), pluginData, authenticated, campuses);
@@ -135,6 +155,19 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         bedrock = forms;
     }
 
+    /** Overrides how player-facing steps are handed back to the game thread. */
+    void gameThread(Executor executor) {
+        gameThread = java.util.Objects.requireNonNull(executor);
+    }
+
+    private static void runOnGameThread(Runnable task) {
+        if (Bukkit.getServer() == null || Bukkit.isPrimaryThread()) {
+            task.run();
+            return;
+        }
+        Bukkit.getScheduler().runTask(JavaPlugin.getProvidingPlugin(StudentMapDownloadService.class), task);
+    }
+
     public synchronized int port() {
         return server == null ? port : server.getAddress().getPort();
     }
@@ -197,48 +230,172 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         }
         MapDownloadTickets.Ticket ticket;
         try {
-            ticket = tickets.issue(player.getUniqueId(), Instant.now());
+            ticket = tickets.reserve(player.getUniqueId(), Instant.now());
         } catch (IllegalStateException limit) {
             player.sendMessage(limit.getMessage());
             return;
         }
         nextSnapshot = Instant.now().plusSeconds(5);
-        Path snapshot = null;
+        PreparedCopy prepared;
         try {
-            audit.append(Instant.now(), DownloadTerms.ACCEPT_EVENT, ticket.player(), ticket.fingerprint(), "PENDING", 0);
-            snapshot = Files.createTempDirectory(stateDir, "personal-snapshot-");
-            privatePermissions(snapshot, true);
-            SnapshotCopy copy = campuses.snapshot(player, campus, snapshot);
-            Path frozen = snapshot;
-            synchronized (this) {
-                if (closed || !Instant.now().isBefore(ticket.expires())) throw new IOException("Snapshot expired or closed");
-                audit.append(Instant.now(), "ISSUED", ticket.player(), ticket.fingerprint(), "PENDING", 0);
-                CompletableFuture<Artifact> future = CompletableFuture.supplyAsync(() -> build(ticket, frozen, copy), builders);
-                snapshot = null;
-                builds.put(ticket.token(), future);
-                issuedLinks.put(ticket.token(), ticket);
-                future.thenAccept(artifact -> { synchronized (this) { artifacts.add(artifact.file()); } });
-            }
+            prepared = prepareOnGameThread(player, campus);
         } catch (IOException | RuntimeException failure) {
             tickets.revoke(ticket.token());
-            try { audit.append(Instant.now(), "BUILD_FAILED", ticket.player(), ticket.fingerprint(), "PENDING", 0); }
-            catch (IOException auditError) { failure.addSuppressed(auditError); }
+            recordFailedAttempt(ticket);
             throw failure;
-        } finally {
-            if (snapshot != null) deleteSnapshot(snapshot);
         }
+        startBuild(player, ticket, prepared);
+    }
+
+    /** What the game thread leaves for the builder: the plan, plus the finished copy when it had to run on the game thread. */
+    private record PreparedCopy(SnapshotPlan plan, Path directory, SnapshotCopy copy) { }
+
+    /** Game thread: validates and saves the world. Only development file stores also copy here, within a short bound. */
+    private PreparedCopy prepareOnGameThread(Player player, String campus) throws IOException {
+        SnapshotPlan plan = campuses.prepare(player, campus);
+        if (!plan.needsGameThread()) return new PreparedCopy(plan, null, null);
+        Path directory = createPrivateDirectory();
+        try {
+            return new PreparedCopy(plan, directory, plan.copyInto(directory));
+        } catch (IOException | RuntimeException failure) {
+            deleteQuietly(directory);
+            throw failure;
+        }
+    }
+
+    /** Registers the build and hands every blocking step (disk records, directory, inventory walk) to a builder thread. */
+    private void startBuild(Player player, MapDownloadTickets.Ticket ticket, PreparedCopy prepared) throws IOException {
+        CompletableFuture<Artifact> future = new CompletableFuture<>();
+        synchronized (this) {
+            if (closed) {
+                discard(ticket, prepared);
+                throw new IOException("Snapshot expired or closed");
+            }
+            builds.put(ticket.token(), future);
+        }
+        future.thenAccept(artifact -> { synchronized (this) { artifacts.add(artifact.file()); } });
+        try {
+            builders.execute(() -> runBuild(future, player, ticket, prepared));
+        } catch (RejectedExecutionException busy) {
+            synchronized (this) { builds.remove(ticket.token()); }
+            discard(ticket, prepared);
+            player.sendMessage("Campus downloads are busy. Try /download again in a moment.");
+        }
+    }
+
+    private void discard(MapDownloadTickets.Ticket ticket, PreparedCopy prepared) {
+        tickets.cancel(ticket.token());
+        if (prepared.directory() != null) deleteQuietly(prepared.directory());
+    }
+
+    private void runBuild(CompletableFuture<Artifact> future, Player player, MapDownloadTickets.Ticket ticket, PreparedCopy prepared) {
+        try {
+            future.complete(issueThenBuild(player, ticket, prepared));
+        } catch (Throwable failure) {
+            future.completeExceptionally(failure);
+        }
+    }
+
+    /** Builder thread: durable records and the snapshot first, then the link goes to the player, then the ZIP is built. */
+    private Artifact issueThenBuild(Player player, MapDownloadTickets.Ticket ticket, PreparedCopy prepared) {
+        IssuedCopy issued;
+        try {
+            issued = issue(ticket, prepared);
+        } catch (IOException | RuntimeException failure) {
+            abandon(player, ticket, failure);
+            throw new IllegalStateException("Could not prepare map copy.", failure);
+        }
+        announceLink(player, ticket);
+        return build(ticket, issued.directory(), issued.copy());
+    }
+
+    private record IssuedCopy(Path directory, SnapshotCopy copy) { }
+
+    private IssuedCopy issue(MapDownloadTickets.Ticket ticket, PreparedCopy prepared) throws IOException {
+        Path snapshot = prepared.directory();
+        try {
+            tickets.persist(ticket);
+            audit.append(Instant.now(), DownloadTerms.ACCEPT_EVENT, ticket.player(), ticket.fingerprint(), "PENDING", 0);
+            if (snapshot == null) snapshot = createPrivateDirectory();
+            SnapshotCopy copy = prepared.copy() != null ? prepared.copy() : prepared.plan().copyInto(snapshot);
+            requireOpen(ticket);
+            audit.append(Instant.now(), "ISSUED", ticket.player(), ticket.fingerprint(), "PENDING", 0);
+            synchronized (this) { issuedLinks.put(ticket.token(), ticket); }
+            IssuedCopy issued = new IssuedCopy(snapshot, copy);
+            snapshot = null;
+            return issued;
+        } finally {
+            if (snapshot != null) deleteQuietly(snapshot);
+        }
+    }
+
+    private synchronized void requireOpen(MapDownloadTickets.Ticket ticket) throws IOException {
+        if (closed || !Instant.now().isBefore(ticket.expires())) throw new IOException("Snapshot expired or closed");
+    }
+
+    private Path createPrivateDirectory() throws IOException {
+        Path directory = Files.createTempDirectory(stateDir, "personal-snapshot-");
+        privatePermissions(directory, true);
+        return directory;
+    }
+
+    private void abandon(Player player, MapDownloadTickets.Ticket ticket, Exception failure) {
+        tickets.revoke(ticket.token());
+        try { audit.append(Instant.now(), "BUILD_FAILED", ticket.player(), ticket.fingerprint(), "PENDING", 0); }
+        catch (IOException auditError) { failure.addSuppressed(auditError); }
+        System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Personal campus download unavailable: " + failure.getClass().getSimpleName());
+        try {
+            gameThread.execute(() -> player.sendMessage("Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff."));
+        } catch (RuntimeException closing) {
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "The player could not be told that the download failed.");
+        }
+    }
+
+    /** The game thread could not prepare the copy; keep the same acceptance and failure trail, written off the game thread. */
+    private void recordFailedAttempt(MapDownloadTickets.Ticket ticket) {
+        try {
+            housekeeping.execute(() -> {
+                try {
+                    tickets.persist(ticket);
+                    audit.append(Instant.now(), DownloadTerms.ACCEPT_EVENT, ticket.player(), ticket.fingerprint(), "PENDING", 0);
+                    audit.append(Instant.now(), "BUILD_FAILED", ticket.player(), ticket.fingerprint(), "PENDING", 0);
+                } catch (IOException | RuntimeException unavailable) {
+                    System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "A failed download attempt could not be audited.");
+                }
+            });
+        } catch (RejectedExecutionException closing) {
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "A failed download attempt was not audited because downloads are closing.");
+        }
+    }
+
+    private void announceLink(Player player, MapDownloadTickets.Ticket ticket) {
         String url = publicBase.resolve(ticket.token()).toString();
-        player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
-        player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
-        if (bedrock != null && bedrock.isBedrock(player)) {
-            bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",
-                    java.util.List.of(new BedrockForms.Field("url", "Download link", url, url.length())), ignored -> { }, () -> { });
+        try {
+            gameThread.execute(() -> {
+                player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
+                player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
+                if (bedrock != null && bedrock.isBedrock(player)) {
+                    bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",
+                            java.util.List.of(new BedrockForms.Field("url", "Download link", url, url.length())), ignored -> { }, () -> { });
+                }
+            });
+        } catch (RuntimeException unavailable) {
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "The download link could not be shown to the player.");
         }
     }
 
     private static void deleteSnapshot(Path directory) throws IOException {
         try (var paths = Files.walk(directory)) {
             for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
+    }
+
+    private static boolean deleteQuietly(Path directory) {
+        try {
+            deleteSnapshot(directory);
+            return true;
+        } catch (IOException | RuntimeException failure) {
+            return false;
         }
     }
 
@@ -375,34 +532,78 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         DownloadPage.show(exchange, status, title, "Return to Minecraft and use <strong>/download</strong> for a private link.", null, null);
     }
 
-    private synchronized void cleanup() {
-        Instant now = Instant.now();
+    /**
+     * Housekeeping thread. The service lock is only held for in-memory bookkeeping; audit records and file
+     * deletions happen outside it so the game thread (which takes the same lock for prompts) never waits on the disk.
+     */
+    private void cleanup() {
+        try {
+            Instant now = Instant.now();
+            tickets.purge(now);
+            List<ExpiredLink> expired = collectExpiredLinks(now);
+            List<String> confirmed = auditExpiredLinks(now, expired);
+            CleanupPlan plan = planCleanup(confirmed);
+            for (CompletableFuture<Artifact> abandoned : plan.abandoned()) {
+                abandoned.thenAccept(artifact -> deleteFileQuietly(artifact.file()));
+            }
+            List<Path> deleted = plan.unreferenced().stream().filter(StudentMapDownloadService::deleteFileQuietly).toList();
+            synchronized (this) { artifacts.removeAll(deleted); }
+        } catch (RuntimeException failure) {
+            System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Download housekeeping failed: " + failure.getClass().getSimpleName());
+        }
+    }
+
+    private record ExpiredLink(MapDownloadTickets.Ticket ticket, String mapDigest) { }
+    private record CleanupPlan(List<CompletableFuture<Artifact>> abandoned, List<Path> unreferenced) { }
+
+    private synchronized List<ExpiredLink> collectExpiredLinks(Instant now) {
         prompts.values().removeIf(prompt -> !now.isBefore(prompt.expires()));
-        tickets.purge(now);
-        issuedLinks.entrySet().removeIf(entry -> {
+        List<ExpiredLink> expired = new ArrayList<>();
+        for (Map.Entry<String, MapDownloadTickets.Ticket> entry : issuedLinks.entrySet()) {
             MapDownloadTickets.Ticket ticket = entry.getValue();
-            if (now.isBefore(ticket.expires())) return false;
+            if (now.isBefore(ticket.expires())) continue;
             CompletableFuture<Artifact> future = builds.get(entry.getKey());
             Artifact artifact = future != null && future.isDone() && !future.isCompletedExceptionally() ? future.getNow(null) : null;
+            expired.add(new ExpiredLink(ticket, artifact == null ? "PENDING" : artifact.mapDigest()));
+        }
+        return expired;
+    }
+
+    private List<String> auditExpiredLinks(Instant now, List<ExpiredLink> expired) {
+        List<String> confirmed = new ArrayList<>();
+        for (ExpiredLink link : expired) {
             try {
-                audit.append(now, "LINK_EXPIRED", ticket.player(), ticket.fingerprint(),
-                        artifact == null ? "PENDING" : artifact.mapDigest(), 0);
-                return true;
-            } catch (IOException unavailable) { return false; }
-        });
+                audit.append(now, "LINK_EXPIRED", link.ticket().player(), link.ticket().fingerprint(), link.mapDigest(), 0);
+                confirmed.add(link.ticket().token());
+            } catch (IOException unavailable) { /* keep the link so the next pass retries the audit record */ }
+        }
+        return confirmed;
+    }
+
+    private synchronized CleanupPlan planCleanup(List<String> confirmedExpiredTokens) {
+        confirmedExpiredTokens.forEach(issuedLinks::remove);
+        Instant now = Instant.now();
         Set<Path> retained = new HashSet<>(inFlight.keySet());
+        List<CompletableFuture<Artifact>> abandoned = new ArrayList<>();
         for (Map.Entry<String, CompletableFuture<Artifact>> entry : builds.entrySet()) {
-            if (tickets.lookup(entry.getKey(), Instant.now()) == null && !issuedLinks.containsKey(entry.getKey())) {
-                entry.getValue().thenAccept(artifact -> { try { Files.deleteIfExists(artifact.file()); } catch (IOException ignored) { } });
+            if (tickets.lookup(entry.getKey(), now) == null && !issuedLinks.containsKey(entry.getKey())) {
+                abandoned.add(entry.getValue());
             } else if (entry.getValue().isDone() && !entry.getValue().isCompletedExceptionally()) {
                 retained.add(entry.getValue().getNow(null).file());
             }
         }
-        builds.keySet().removeIf(token -> tickets.lookup(token, Instant.now()) == null && !issuedLinks.containsKey(token));
-        artifacts.removeIf(file -> {
-            if (retained.contains(file)) return false;
-            try { Files.deleteIfExists(file); return true; } catch (IOException ignored) { return false; }
-        });
+        builds.keySet().removeIf(token -> tickets.lookup(token, now) == null && !issuedLinks.containsKey(token));
+        List<Path> unreferenced = artifacts.stream().filter(file -> !retained.contains(file)).toList();
+        return new CleanupPlan(abandoned, unreferenced);
+    }
+
+    private static boolean deleteFileQuietly(Path file) {
+        try {
+            Files.deleteIfExists(file);
+            return true;
+        } catch (IOException failure) {
+            return false;
+        }
     }
 
     @Override public synchronized void close() {

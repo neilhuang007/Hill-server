@@ -354,9 +354,9 @@ async function assertLockedCamera(target) {
 
 async function selectPlaceBuilding() {
   await expectWindow(() => command("/entry create place"), "Choose a Campus Area");
-  await expectWindow(() => clickText("Choose a Single Building"), "Hill Campus Map");
+  await expectWindow(() => clickText("Choose a Single Building"), "Choose a Hill Building");
   if (currentForm.data.type !== "form" || currentForm.data.buttons.length !== 37)
-    throw new Error("Campus map must expose all 36 named buildings plus Back.");
+    throw new Error("The building list must expose all 36 named buildings plus Back.");
   const building = cleanText(currentForm.data.buttons[0].text);
   await expectWindow(() => clickText(building), "Build Here");
   await expectMessage(() => clickText("Build Here"), "Owner Mode");

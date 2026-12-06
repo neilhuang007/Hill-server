@@ -247,8 +247,28 @@ class MicrosoftSsoServiceTest {
             assertTrue(http(port, "POST", "/auth/start", null).startsWith("HTTP/1.1 405"));
             UUID gameConnection = UUID.randomUUID();
             String browserUrl = service.begin(gameConnection, "bedrock:123456", "<Game&Name>");
+            String qrPath = URI.create(MicrosoftSsoService.qrImageUrl(browserUrl).orElseThrow()).getPath();
+            byte[] qrResponse = httpBytes(port, "GET", qrPath, null);
+            String qrHeaders = new String(qrResponse, StandardCharsets.ISO_8859_1);
+            int body = qrHeaders.indexOf("\r\n\r\n") + 4;
+            assertTrue(qrHeaders.startsWith("HTTP/1.1 200"));
+            assertEquals("image/png", responseHeader(qrHeaders.substring(0, body), "content-type"));
+            assertEquals("no-store", responseHeader(qrHeaders.substring(0, body), "cache-control"));
+            var image = javax.imageio.ImageIO.read(new java.io.ByteArrayInputStream(qrResponse, body, qrResponse.length - body));
+            assertNotNull(image);
+            var qr = io.nayuki.qrcodegen.QrCode.encodeText(browserUrl, io.nayuki.qrcodegen.QrCode.Ecc.MEDIUM);
+            int scale = image.getWidth() / (qr.size + 8);
+            assertTrue(scale > 0);
+            assertEquals((qr.size + 8) * scale, image.getHeight());
+            for (int y = -4; y < qr.size + 4; y++) {
+                for (int x = -4; x < qr.size + 4; x++) {
+                    int rgb = image.getRGB((x + 4) * scale + scale / 2, (y + 4) * scale + scale / 2);
+                    assertEquals(qr.getModule(x, y), rgb == java.awt.Color.BLACK.getRGB());
+                }
+            }
             String redirect = http(port, "GET", URI.create(browserUrl).getRawPath() + "?" + URI.create(browserUrl).getRawQuery(), null);
             assertTrue(redirect.startsWith("HTTP/1.1 302"));
+            assertTrue(http(port, "GET", qrPath, null).startsWith("HTTP/1.1 410"));
             String cookie = responseHeader(redirect, "set-cookie");
             assertTrue(cookie.contains("Secure; HttpOnly; SameSite=Lax; Path=/"));
             String state = query(responseHeader(redirect, "location")).get("state");
@@ -273,12 +293,16 @@ class MicrosoftSsoServiceTest {
     }
 
     private static String http(int port, String method, String path, String cookie) throws Exception {
+        return new String(httpBytes(port, method, path, cookie), StandardCharsets.UTF_8);
+    }
+
+    private static byte[] httpBytes(int port, String method, String path, String cookie) throws Exception {
         try (Socket socket = new Socket("127.0.0.1", port)) {
             socket.setSoTimeout(3000);
             String request = method + " " + path + " HTTP/1.1\r\nHost: auth.example.test\r\nX-Forwarded-Proto: https\r\nConnection: close\r\n"
                     + (cookie == null ? "" : "Cookie: " + cookie + "\r\n") + "\r\n";
             socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
-            return new String(socket.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            return socket.getInputStream().readAllBytes();
         }
     }
 

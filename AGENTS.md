@@ -1,5 +1,10 @@
 # Hill Minecraft deployment
 
+Connect to The Hill School network first.
+
+* Java Edition: Select Multiplayer, then Add Server. Enter `java.thehill.org` and join.
+* Bedrock Edition: Select Play, then Servers, then Add Server. Enter `bedrock.thehill.org`, set the port to `19132`, and join.
+
 ## Release workflow
 
 1. Work on local `main`. Preserve other contributors' edits and integrate upstream changes before pushing.

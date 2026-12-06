@@ -65,6 +65,7 @@ public final class BlueprintListener implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void leftWorld(PlayerChangedWorldEvent event) {
         if (service.isBlueprint(event.getFrom())) service.editorLeft(event.getPlayer());
+        service.campusEntered(event.getPlayer().getWorld());
     }
     @EventHandler(priority = EventPriority.MONITOR)
     public void quit(PlayerQuitEvent event) { service.editorLeft(event.getPlayer()); }

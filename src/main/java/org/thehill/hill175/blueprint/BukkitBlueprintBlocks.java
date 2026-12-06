@@ -16,6 +16,8 @@ import java.util.Random;
 
 final class BukkitBlueprintBlocks implements BlueprintMerge.Blocks {
     private final World world;
+    /** Most blocks of a change share a few states, so each state string is parsed once per operation. */
+    private final Map<String, org.bukkit.block.data.BlockData> parsed = new java.util.HashMap<>();
 
     BukkitBlueprintBlocks(World world) { this.world = world; }
 
@@ -45,26 +47,29 @@ final class BukkitBlueprintBlocks implements BlueprintMerge.Blocks {
      */
     @Override
     public void write(Map<BlockPosition, BlockSnapshot> blocks) throws IOException {
-        for (var entry : blocks.entrySet()) {
-            BlockPosition position = entry.getKey();
-            if (position.blockY() < world.getMinHeight() || position.blockY() >= world.getMaxHeight()) {
-                throw new IOException("Blueprint change is outside world height.");
-            }
-            block(position).setBlockData(Bukkit.createBlockData(entry.getValue().blockData()), false);
+        for (var entry : blocks.entrySet()) writeShape(entry.getKey(), entry.getValue());
+        for (var entry : blocks.entrySet()) writeEntity(entry.getKey(), entry.getValue());
+        for (var entry : blocks.entrySet()) verify(entry.getKey(), entry.getValue());
+    }
+
+    @Override
+    public void writeShape(BlockPosition position, BlockSnapshot snapshot) throws IOException {
+        if (position.blockY() < world.getMinHeight() || position.blockY() >= world.getMaxHeight()) {
+            throw new IOException("Blueprint change is outside world height.");
         }
-        for (var entry : blocks.entrySet()) {
-            byte[] bytes = entry.getValue().structure();
-            if (bytes.length == 0) continue;
-            var structure = Bukkit.getStructureManager().loadStructure(new ByteArrayInputStream(bytes));
-            if (structure.getSize().getBlockX() != 1 || structure.getSize().getBlockY() != 1
-                    || structure.getSize().getBlockZ() != 1 || structure.getEntityCount() != 0) {
-                throw new IOException("Invalid block entity snapshot size.");
-            }
-            structure.place(block(entry.getKey()).getLocation(), false, StructureRotation.NONE, Mirror.NONE, 0, 1.0f, new Random(0));
+        block(position).setBlockData(parsed.computeIfAbsent(snapshot.blockData(), Bukkit::createBlockData), false);
+    }
+
+    @Override
+    public void writeEntity(BlockPosition position, BlockSnapshot snapshot) throws IOException {
+        byte[] bytes = snapshot.structure();
+        if (bytes.length == 0) return;
+        var structure = Bukkit.getStructureManager().loadStructure(new ByteArrayInputStream(bytes));
+        if (structure.getSize().getBlockX() != 1 || structure.getSize().getBlockY() != 1
+                || structure.getSize().getBlockZ() != 1 || structure.getEntityCount() != 0) {
+            throw new IOException("Invalid block entity snapshot size.");
         }
-        for (var entry : blocks.entrySet()) {
-            if (!read(entry.getKey()).equals(entry.getValue())) throw new IOException("Block restoration did not match its snapshot: " + entry.getKey());
-        }
+        structure.place(block(position).getLocation(), false, StructureRotation.NONE, Mirror.NONE, 0, 1.0f, new Random(0));
     }
 
     private Block block(BlockPosition position) { return world.getBlockAt(position.blockX(), position.blockY(), position.blockZ()); }

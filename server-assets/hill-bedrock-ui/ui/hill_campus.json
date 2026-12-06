@@ -213,20 +213,25 @@
     ]
   },
   "map_pin@hill_campus.form_button": {
-    "size": [16, 16],
+    "size": [10, 12],
     "anchor_from": "top_left",
     "anchor_to": "top_left",
     "$button_text_binding_type": "none",
-    "$button_text_max_size": [14, 10],
-    "$button_font_scale_factor": 0.85,
+    "$button_text": "",
+    "$button_text_max_size": [8, 8],
     "$button_state_panel": "hill_campus.pin_state",
     "$default_button_texture": "textures/hill175/map_pin",
     "$hover_button_texture": "textures/hill175/map_pin_hover",
     "$pressed_button_texture": "textures/hill175/map_pin_hover",
     "$default_text_color": [1, 1, 1],
-    "$hover_text_color": [0.08, 0.16, 0.24],
-    "$pressed_text_color": [0.08, 0.16, 0.24],
+    "$hover_text_color": [1, 1, 1],
+    "$pressed_text_color": [1, 1, 1],
     "layer": 4
+  },
+  "map_pin_unavailable@hill_campus.map_pin": {
+    "$default_button_texture": "textures/hill175/map_pin_unavailable",
+    "$hover_button_texture": "textures/hill175/map_pin_unavailable_hover",
+    "$pressed_button_texture": "textures/hill175/map_pin_unavailable_hover"
   },
   "pin_state": {
     "type": "panel",
@@ -236,7 +241,7 @@
       {
         "building_name": {
           "type": "panel",
-          "size": [150, 34],
+          "size": [180, 30],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "offset": "$tooltip_offset",
@@ -255,7 +260,7 @@
               "name": {
                 "type": "label",
                 "text": "$button_tts_header",
-                "size": [142, 28],
+                "size": [172, 24],
                 "font_scale_factor": 0.8,
                 "text_alignment": "center",
                 "color": [1, 1, 1],
@@ -300,7 +305,7 @@
       {
         "hint": {
           "type": "label",
-          "text": "Choose a numbered pin or a building name.",
+          "text": "Tap a numbered spot on the map or a name in the list.",
           "color": [0.7, 0.8, 0.87],
           "anchor_from": "top_left",
           "anchor_to": "top_left",
@@ -329,33 +334,13 @@
           "anchor_from": "top_left",
           "anchor_to": "top_left",
           "offset": [9, 39],
-          "size": ["69% - 16px", "100% - 78px"],
+          "size": ["62% - 16px", "100% - 78px"],
           "controls": [
             {
-              "central@hill_campus.central_map": {
-                "anchor_from": "top_left",
-                "anchor_to": "top_left",
-                "size": ["100%", "72% - 3px"]
-              }
-            },
-            {
-              "north@hill_campus.north_map": {
-                "anchor_from": "bottom_left",
-                "anchor_to": "bottom_left",
-                "size": ["43%", "28% - 3px"]
-              }
-            },
-            {
-              "legend": {
-                "type": "label",
-                "text": "ATHLETICS / NORTH\n19 Kipp Pavilion (draft)\n25 Lehrman Pavilion\n26 Madden / Puccio (approx.)",
-                "anchor_from": "bottom_right",
-                "anchor_to": "bottom_right",
-                "size": ["54%", "28% - 3px"],
-                "color": [0.78, 0.86, 0.90],
-                "font_scale_factor": 0.75,
-                "text_alignment": "left",
-                "layer": 2
+              "official@hill_campus.official_map": {
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "size": ["100%y", "100%"]
               }
             }
           ]
@@ -366,7 +351,7 @@
           "anchor_from": "top_right",
           "anchor_to": "top_right",
           "offset": [-8, 39],
-          "size": ["31%", "100% - 78px"],
+          "size": ["38%", "100% - 78px"],
           "$show_background": false,
           "$scrolling_content": "hill_campus.building_list",
           "$scroll_size": [5, "100% - 4px"],
@@ -376,7 +361,7 @@
         }
       },
       {
-        "back_slot": {
+        "close_slot": {
           "type": "panel",
           "collection_name": "form_buttons",
           "anchor_from": "bottom_left",
@@ -386,10 +371,9 @@
           "layer": 3,
           "controls": [
             {
-              "back@hill_campus.form_button": {
+              "close_button@hill_campus.form_button": {
                 "size": ["100%", "100%"],
-                "$focus_id": "hillBack",
-                "$focus_override_up": "hillList0"
+                "$focus_id": "hillCloseButton"
               }
             }
           ]
@@ -398,7 +382,7 @@
       {
         "footer": {
           "type": "label",
-          "text": "Choose a building, then start your project.",
+          "text": "Choose a number or a name to travel there.",
           "anchor_from": "bottom_right",
           "anchor_to": "bottom_right",
           "offset": [-9, -9],

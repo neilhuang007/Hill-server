@@ -34,6 +34,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.util.Vector;
 import org.thehill.hill175.auth.IdentityLinker;
 import org.thehill.hill175.auth.PasswordHasher;
+import org.thehill.hill175.auth.SignInPopupTimer;
 import org.thehill.hill175.auth.SsoPlayerSessions;
 import org.thehill.hill175.auth.sso.MicrosoftSsoService;
 import org.thehill.hill175.auth.sso.VerifiedSession;
@@ -63,7 +64,13 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
 public final class CompetitionModule {
@@ -89,8 +96,6 @@ public final class CompetitionModule {
     private java.util.function.Consumer<Player> hillMenu = player -> { };
     /** The one central menu; every compass and menu entry point opens it. */
     public void hillMenu(java.util.function.Consumer<Player> action) { hillMenu = Objects.requireNonNull(action); }
-    private java.util.function.Consumer<Player> signInPopupCloser = player -> { };
-    public void signInPopupCloser(java.util.function.Consumer<Player> closer) { signInPopupCloser = Objects.requireNonNull(closer); }
 
     public void openHillMenu(Player player) { hillMenu.accept(player); }
 
@@ -158,6 +163,12 @@ public final class CompetitionModule {
 
     public void admission(java.util.function.BiConsumer<Player, VerifiedSession> action) { admission = action; }
     public void accessAllowed(java.util.function.Predicate<Player> check) { accessAllowed = check; }
+    private java.util.function.Predicate<Player> bedrockCheck = player -> false;
+    private java.util.function.Consumer<Player> signInPopupCloser = player -> { };
+    /** Lets the development sign-in popup wait a little longer for Bedrock clients. */
+    public void bedrockCheck(java.util.function.Predicate<Player> check) { bedrockCheck = Objects.requireNonNull(check); }
+    /** Closes whatever sign-in dialog or form the player has open. Called when the player signs in or leaves. */
+    public void signInPopupCloser(java.util.function.Consumer<Player> closer) { signInPopupCloser = Objects.requireNonNull(closer); }
     private final SurvivalInventoryStore survivalInventories;
     private final ClientCameraBridge cameraBridge;
     private final NamespacedKey itemKey;
@@ -166,6 +177,10 @@ public final class CompetitionModule {
     private final Map<UUID, UUID> currentEntryByPlayer = new HashMap<>();
     private final Map<String, TeamInvite> invitesByTarget = new HashMap<>();
     private final Map<UUID, FailureWindow> loginFailures = new HashMap<>();
+    private final Map<UUID, SignInPopupTimer> developmentPopups = new HashMap<>();
+    /** Players whose development password is being hashed or checked right now (one attempt at a time). */
+    private final Set<UUID> passwordChecks = ConcurrentHashMap.newKeySet();
+    private final ExecutorService passwordWorker;
     private final Map<UUID, Integer> nextPreviewIndexByPlayer = new HashMap<>();
     private final Map<UUID, Integer> nextCameraWriteIndexByPlayer = new HashMap<>();
     private final Map<UUID, UUID> pendingPeopleEntryByPlayer = new HashMap<>();
@@ -199,6 +214,19 @@ public final class CompetitionModule {
             IdentityLinker identityLinker,
             MicrosoftSsoService schoolIdentity
     ) {
+        this(plugin, store, worlds, passwordHasher, identityLinker, schoolIdentity, newPasswordWorker());
+    }
+
+    CompetitionModule(
+            JavaPlugin plugin,
+            CompetitionStore store,
+            WorldModule worlds,
+            PasswordHasher passwordHasher,
+            IdentityLinker identityLinker,
+            MicrosoftSsoService schoolIdentity,
+            ExecutorService passwordWorker
+    ) {
+        this.passwordWorker = passwordWorker;
         this.plugin = plugin;
         this.store = store;
         this.worlds = worlds;
@@ -208,6 +236,12 @@ public final class CompetitionModule {
         this.survivalInventories = new SurvivalInventoryStore(plugin.getDataFolder(), plugin.getLogger());
         this.cameraBridge = ClientCameraBridge.create(plugin);
         this.itemKey = new NamespacedKey(plugin, "item-id");
+    }
+
+    /** One small dedicated thread for development password hashing, so PBKDF2 never stalls the server thread. */
+    private static ExecutorService newPasswordWorker() {
+        return new ThreadPoolExecutor(1, 1, 0L, TimeUnit.MILLISECONDS, new ArrayBlockingQueue<>(16),
+                Thread.ofPlatform().daemon().name("hill175-dev-password-", 0).factory());
     }
 
     public void officialMapRenderer(java.util.function.Supplier<MapRenderer> renderer) {
@@ -268,17 +302,39 @@ public final class CompetitionModule {
         showAuthenticationTitle(player);
         sendAuthenticationInstructions(player);
         if (schoolSessions == null) {
+            startDevelopmentPopup(player);
             if (parties == null) sendNavigationTip(player);
         } else {
+            // The popup itself opens once the client reports that it has loaded (see handleClientLoaded).
             schoolSessions.announce(player);
         }
     }
 
+    /** The client finished loading the world (or Paper timed it out): open the sign-in popup for this connection. */
     public void handleClientLoaded(Player player) {
-        if (schoolSessions != null) schoolSessions.clientLoaded(player);
+        if (schoolSessions != null) {
+            schoolSessions.clientLoaded(player);
+            return;
+        }
+        SignInPopupTimer timer = developmentPopups.get(player.getUniqueId());
+        if (timer != null) timer.clientLoaded();
+    }
+
+    void startDevelopmentPopup(Player player) {
+        cancelDevelopmentPopup(player);
+        SignInPopupTimer timer = new SignInPopupTimer(plugin, bedrockCheck.test(player),
+                () -> player.isOnline() && !isAuthenticated(player), () -> openHillMenu(player));
+        developmentPopups.put(player.getUniqueId(), timer);
+        timer.start();
+    }
+
+    void cancelDevelopmentPopup(Player player) {
+        SignInPopupTimer timer = developmentPopups.remove(player.getUniqueId());
+        if (timer != null) timer.cancel();
     }
 
     public void handleQuit(Player player) {
+        cancelDevelopmentPopup(player);
         if (worlds.isSurvivalWorld(player.getWorld())) {
             saveSurvivalState(player);
             survivalInventories.markActive(player.getUniqueId());
@@ -390,13 +446,74 @@ public final class CompetitionModule {
         }
 
         char[] passwordCharacters = password.toCharArray();
-        PasswordHasher.PasswordRecord passwordRecord;
+        runPasswordWork(player, passwordCharacters, () -> hashAndClear(passwordCharacters),
+                passwordRecord -> finishRegistration(player, nicknameKey, passwordRecord));
+    }
+
+    private PasswordHasher.PasswordRecord hashAndClear(char[] passwordCharacters) {
         try {
-            passwordRecord = passwordHasher.hash(passwordCharacters);
+            return passwordHasher.hash(passwordCharacters);
         } finally {
             Arrays.fill(passwordCharacters, '\0');
         }
+    }
 
+    /**
+     * Runs slow password work (PBKDF2) on a dedicated thread and applies the result on the server thread. A second
+     * attempt is refused while one is in flight, and nothing is applied if the player left or already signed in.
+     */
+    private <T> void runPasswordWork(Player player, char[] passwordCharacters, Supplier<T> work, java.util.function.Consumer<T> apply) {
+        UUID playerId = player.getUniqueId();
+        if (!passwordChecks.add(playerId)) {
+            Arrays.fill(passwordCharacters, '\0');
+            message(player, NamedTextColor.YELLOW, "Your password is still being checked. One moment.");
+            return;
+        }
+        try {
+            passwordWorker.execute(() -> completePasswordWork(player, work, apply));
+        } catch (RejectedExecutionException busy) {
+            Arrays.fill(passwordCharacters, '\0');
+            passwordChecks.remove(playerId);
+            message(player, NamedTextColor.YELLOW, "Sign in is busy. Try again shortly.");
+        }
+    }
+
+    private <T> void completePasswordWork(Player player, Supplier<T> work, java.util.function.Consumer<T> apply) {
+        T result = null;
+        boolean failed = false;
+        try {
+            result = work.get();
+        } catch (RuntimeException exception) {
+            failed = true;
+        }
+        T finished = result;
+        boolean unavailable = failed;
+        try {
+            Bukkit.getScheduler().runTask(plugin, () -> {
+                passwordChecks.remove(player.getUniqueId());
+                if (!player.isOnline() || isAuthenticated(player)) return;
+                if (unavailable) {
+                    message(player, NamedTextColor.RED, "Sign in is unavailable. Please try again.");
+                    return;
+                }
+                apply.accept(finished);
+            });
+        } catch (RuntimeException shuttingDown) {
+            // The plugin is stopping; nothing may be applied off the server thread.
+            passwordChecks.remove(player.getUniqueId());
+        }
+    }
+
+    /** Server thread, after the password was hashed. Rechecks what could have changed while it was being hashed. */
+    private void finishRegistration(Player player, String nicknameKey, PasswordHasher.PasswordRecord passwordRecord) {
+        if (pendingRegistrations.contains(player.getUniqueId())) {
+            message(player, NamedTextColor.YELLOW, "Your identity link is already being processed.");
+            return;
+        }
+        if (store.account(nicknameKey).isPresent()) {
+            message(player, NamedTextColor.YELLOW, "This nickname is already registered. Use /login <password>.");
+            return;
+        }
         IdentityLinker.LinkTicket ticket = identityLinker.begin(player.getName(), player.getUniqueId());
         pendingRegistrations.add(player.getUniqueId());
         player.sendMessage(Component.text("Open this temporary Hill account link: ", NamedTextColor.YELLOW)
@@ -459,10 +576,18 @@ public final class CompetitionModule {
             return;
         }
         Account account = existing.get();
+        if (password == null || password.isEmpty() || password.length() > 128) {
+            message(player, NamedTextColor.RED, "Incorrect password.");
+            return;
+        }
         char[] passwordCharacters = password.toCharArray();
-        boolean valid;
+        runPasswordWork(player, passwordCharacters, () -> verifyAndClear(passwordCharacters, account),
+                valid -> finishLogin(player, account, valid));
+    }
+
+    private boolean verifyAndClear(char[] passwordCharacters, Account account) {
         try {
-            valid = passwordHasher.verify(
+            return passwordHasher.verify(
                     passwordCharacters,
                     account.passwordSalt(),
                     account.passwordHash(),
@@ -471,8 +596,12 @@ public final class CompetitionModule {
         } finally {
             Arrays.fill(passwordCharacters, '\0');
         }
+    }
+
+    /** Server thread, after the password was checked. Failures count toward the lockout, and only a player still online is admitted. */
+    private void finishLogin(Player player, Account account, boolean valid) {
         if (!valid) {
-            failureWindow.recordFailure();
+            loginFailures.computeIfAbsent(player.getUniqueId(), ignored -> new FailureWindow()).recordFailure();
             message(player, NamedTextColor.RED, "Incorrect password.");
             return;
         }
@@ -576,15 +705,34 @@ public final class CompetitionModule {
         }
     }
 
+    /** The exact pose a camera preview holds the player in. Lobby players are held by position only (see lobbyCorrection). */
     public Optional<Location> lockedSessionLocation(Player player) {
         PreviewState preview = activePreviewsByPlayer.get(player.getUniqueId());
         if (preview != null) {
             return Optional.of(preview.bodyLocation().clone());
         }
-        if (!isAuthenticated(player)) {
-            return Optional.of(worlds.authenticationSpawn());
-        }
         return Optional.empty();
+    }
+
+    /** True while the player has not signed in and is held in the sign-in lobby. */
+    public boolean isLobbyLocked(Player player) {
+        return !isAuthenticated(player);
+    }
+
+    /**
+     * The corrected destination for a lobby player's move, or empty when the position is already the lobby spawn.
+     * Only the position is locked: players may look around freely, so the move's own yaw and pitch are kept.
+     */
+    public Optional<Location> lobbyCorrection(Location to) {
+        Location locked = worlds.authenticationSpawn();
+        if (to != null && samePosition(to, locked, 0.001)) {
+            return Optional.empty();
+        }
+        if (to != null) {
+            locked.setYaw(to.getYaw());
+            locked.setPitch(to.getPitch());
+        }
+        return Optional.of(locked);
     }
 
     private void enforceAuthenticationLock(Player player) {
@@ -592,15 +740,8 @@ public final class CompetitionModule {
         player.setAllowFlight(false);
         player.setFlying(false);
         player.setGravity(false);
-        // Hold only the position: correcting the view on every head turn makes the client answer each
-        // correction, which floods the connection and gets players kicked for sending too many packets.
-        Location locked = worlds.authenticationSpawn();
         Location current = player.getLocation();
-        if (current.getWorld() != locked.getWorld() || current.distanceSquared(locked) > 0.000001) {
-            locked.setYaw(current.getYaw());
-            locked.setPitch(current.getPitch());
-            player.teleport(locked);
-        }
+        lobbyCorrection(current).ifPresent(player::teleport);
     }
 
     private void enforceCameraPreviewLock(Player player, PreviewState preview) {
@@ -623,9 +764,11 @@ public final class CompetitionModule {
     private String authenticationHint(Player player) {
         if (schoolSessions != null) {
             return switch (schoolSignInStep(player)) {
-                case VERIFY_SCHOOL -> "Verify your Hill account with the link in chat";
-                case CREATE_PASSWORD -> "Choose a server password in /hillmenu";
-                case LOGIN -> "Enter your server password in the sign-in form";
+                case VERIFY_SCHOOL -> schoolSessions.isLinkOnlyPreview()
+                        ? "Open the preview in the window, or type /verify"
+                        : "Sign in with Microsoft, or type /verify for the link";
+                case CREATE_PASSWORD -> "Choose a server password, or type /hillmenu";
+                case LOGIN -> "Use /login for password, or /verify for Microsoft";
             };
         }
         if (store.account(participantKey(player)).isPresent()) {
@@ -770,11 +913,23 @@ public final class CompetitionModule {
     }
 
     public void teleportToEntry(Player player, Entry entry, boolean visiting) {
+        teleportToEntry(player, entry, visiting, arrived -> { });
+    }
+
+    /**
+     * Sends a player into an entry without loading chunks on the server thread: the arrival point is
+     * resolved once its chunks have loaded asynchronously, and the teleport itself is asynchronous.
+     * The completion runs once, on the server thread, with true when the player arrived and their
+     * mode and kit were applied, or false when they were not moved.
+     */
+    public void teleportToEntry(Player player, Entry entry, boolean visiting, java.util.function.Consumer<Boolean> completion) {
         if (!isAuthenticated(player)) {
+            completion.accept(false);
             return;
         }
         if (!mayVisitEntry(player, entry)) {
             message(player, NamedTextColor.RED, "You need an accepted invitation to enter this personal campus.");
+            completion.accept(false);
             return;
         }
         boolean fromSurvival = worlds.isSurvivalWorld(player.getWorld());
@@ -788,57 +943,116 @@ public final class CompetitionModule {
             }
         } catch (IllegalStateException exception) {
             message(player, NamedTextColor.RED, exception.getMessage());
+            completion.accept(false);
             return;
         }
         if (entry.category() == Category.PEOPLE && !worlds.isPeopleWorldReady(entry.worldName())) {
-            currentEntryByPlayer.put(player.getUniqueId(), entry.id());
-            pendingPeopleEntryByPlayer.put(player.getUniqueId(), entry.id());
-            if (!teleportEndingCameraPreview(player, worlds.hubSpawn())) {
-                currentEntryByPlayer.remove(player.getUniqueId());
-                pendingPeopleEntryByPlayer.remove(player.getUniqueId());
-                message(player, NamedTextColor.RED, "The lobby teleport was interrupted. Use /hub to try again.");
-                return;
-            }
-            if (fromSurvival) {
-                clearSurvivalState(player);
-                survivalInventories.markInactive(player.getUniqueId());
-            }
-            player.setGravity(true);
-            player.setGameMode(GameMode.ADVENTURE);
-            player.setAllowFlight(true);
-            player.setFlying(false);
-            giveHubItems(player);
-            worlds.whenPeopleWorldReady(entry.worldName(), () -> {
-                UUID playerId = player.getUniqueId();
-                if (shouldCompletePendingPeopleTeleport(
-                        entry.id(),
-                        currentEntryByPlayer.get(playerId),
-                        pendingPeopleEntryByPlayer.get(playerId),
-                        player.isOnline(),
-                        isAuthenticated(player)
-                )) {
-                    pendingPeopleEntryByPlayer.remove(playerId);
-                    teleportToEntry(player, entry, visiting);
-                }
-            });
-            message(player, NamedTextColor.AQUA, "The People world is still loading from the campus template. You'll be teleported in automatically when it is ready.");
-            sendHubTip(player);
+            waitForPeopleEntry(player, entry, visiting, fromSurvival, completion);
             return;
         }
-        CampusReturn resume = visiting ? null : personalCampusReturn(player, entry);
-        Optional<Location> destination = resume == null ? worlds.safeEntrySpawn(entry) : Optional.of(resume.position());
+        CampusReturn candidate = visiting ? null : personalCampusReturn(player, entry);
+        Object travel = beginTravel(player);
+        worlds.entryArrivalAsync(entry, candidate == null ? null : candidate.position()).whenComplete((arrival, failure) ->
+                onServerThread(() -> arriveInEntry(player, entry, visiting, fromSurvival, candidate, travel, arrival, failure, completion)));
+    }
+
+    /** The People world is still being copied: wait in the lobby and continue automatically when it is ready. */
+    private void waitForPeopleEntry(Player player, Entry entry, boolean visiting, boolean fromSurvival,
+                                    java.util.function.Consumer<Boolean> completion) {
+        currentEntryByPlayer.put(player.getUniqueId(), entry.id());
+        pendingPeopleEntryByPlayer.put(player.getUniqueId(), entry.id());
+        if (!teleportEndingCameraPreview(player, worlds.hubSpawn())) {
+            currentEntryByPlayer.remove(player.getUniqueId());
+            pendingPeopleEntryByPlayer.remove(player.getUniqueId());
+            message(player, NamedTextColor.RED, "The lobby teleport was interrupted. Use /hub to try again.");
+            completion.accept(false);
+            return;
+        }
+        if (fromSurvival) {
+            clearSurvivalState(player);
+            survivalInventories.markInactive(player.getUniqueId());
+        }
+        player.setGravity(true);
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(true);
+        player.setFlying(false);
+        giveHubItems(player);
+        worlds.whenPeopleWorldReady(entry.worldName(), () -> {
+            UUID playerId = player.getUniqueId();
+            if (shouldCompletePendingPeopleTeleport(
+                    entry.id(),
+                    currentEntryByPlayer.get(playerId),
+                    pendingPeopleEntryByPlayer.get(playerId),
+                    player.isOnline(),
+                    isAuthenticated(player)
+            )) {
+                pendingPeopleEntryByPlayer.remove(playerId);
+                teleportToEntry(player, entry, visiting, completion);
+                return;
+            }
+            completion.accept(false);
+        }, failure -> {
+            pendingPeopleEntryByPlayer.remove(player.getUniqueId(), entry.id());
+            if (player.isOnline()) {
+                message(player, NamedTextColor.RED, "The People world could not be prepared. Ask staff for help.");
+            }
+            completion.accept(false);
+        });
+        message(player, NamedTextColor.AQUA, "The People world is still loading from the campus template. You'll be teleported in automatically when it is ready.");
+        sendHubTip(player);
+    }
+
+    /** Runs on the server thread once the arrival point is known; rechecks that the player may still go. */
+    private void arriveInEntry(Player player, Entry entry, boolean visiting, boolean fromSurvival, CampusReturn candidate,
+                               Object travel, WorldModule.EntryArrival arrival, Throwable failure,
+                               java.util.function.Consumer<Boolean> completion) {
+        if (!isCurrentTravel(player, travel) || !player.isOnline() || !isAuthenticated(player) || !mayVisitEntry(player, entry)) {
+            endTravel(player, travel);
+            completion.accept(false);
+            return;
+        }
+        if (failure != null) {
+            endTravel(player, travel);
+            Throwable cause = failure instanceof java.util.concurrent.CompletionException && failure.getCause() != null
+                    ? failure.getCause() : failure;
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Could not find an arrival point for entry " + entry.id(), cause);
+            message(player, NamedTextColor.RED, cause instanceof IllegalStateException && cause.getMessage() != null
+                    ? cause.getMessage() : "That entry could not be opened. Try again from the Competition Compass.");
+            completion.accept(false);
+            return;
+        }
+        CampusReturn resume = arrival.resumed() ? candidate : null;
+        Optional<Location> destination = arrival.destination();
         if (destination.isEmpty()) {
+            endTravel(player, travel);
             currentEntryByPlayer.remove(player.getUniqueId());
             pendingPeopleEntryByPlayer.remove(player.getUniqueId());
             message(player, NamedTextColor.RED, "No safe two-block-tall spawn is available inside this entry.");
             message(player, NamedTextColor.YELLOW, "Open Entry Controls from the lobby to reset the build, or ask staff to clear its spawn area.");
+            completion.accept(false);
             return;
         }
-        if (!teleportEndingCameraPreview(player, destination.get())) {
-            pendingPeopleEntryByPlayer.remove(player.getUniqueId());
-            message(player, NamedTextColor.RED, "The entry teleport was interrupted. Try again from the Competition Compass.");
-            return;
-        }
+        teleportEndingCameraPreviewAsync(player, destination.get(), teleported -> {
+            if (!isCurrentTravel(player, travel)) {
+                completion.accept(false);
+                return;
+            }
+            endTravel(player, travel);
+            if (!teleported || !player.isOnline()) {
+                pendingPeopleEntryByPlayer.remove(player.getUniqueId());
+                if (!teleported) {
+                    message(player, NamedTextColor.RED, "The entry teleport was interrupted. Try again from the Competition Compass.");
+                }
+                completion.accept(false);
+                return;
+            }
+            completeEntryArrival(player, entry, visiting, fromSurvival, resume);
+            completion.accept(true);
+        });
+    }
+
+    /** Applies the entry's mode, kit and messages once the player has actually arrived. */
+    private void completeEntryArrival(Player player, Entry entry, boolean visiting, boolean fromSurvival, CampusReturn resume) {
         if (fromSurvival) {
             clearSurvivalState(player);
             survivalInventories.markInactive(player.getUniqueId());
@@ -890,7 +1104,7 @@ public final class CompetitionModule {
         if (world == null || !world.getUID().equals(saved.worldId()) || world.equals(player.getWorld())) return null;
         Location position = saved.position().clone();
         position.setWorld(world);
-        if (!worlds.isSafeCampusReturn(entry, position)) return null;
+        // Whether the saved spot is still safe is checked with the arrival lookup, after its chunks load.
         return new CampusReturn(saved.entryId(), saved.worldId(), position, saved.flying());
     }
 
@@ -960,16 +1174,25 @@ public final class CompetitionModule {
     }
 
     public boolean home(Player player) {
-        if (parties != null) return parties.home(player);
-        if (worlds.sharedCampusEntry().isPresent()) return enterSharedCampus(player);
+        return home(player, arrived -> { });
+    }
+
+    /**
+     * Starts the trip to the player's own campus. True means the trip began (or waits for a new
+     * campus to be copied); the arrival callback then learns, on the server thread, whether the
+     * player arrived. It is not called when this returns false.
+     */
+    public boolean home(Player player, java.util.function.Consumer<Boolean> arrival) {
+        if (parties != null) return parties.home(player, arrival);
+        if (worlds.sharedCampusEntry().isPresent()) return enterSharedCampus(player, arrival);
         List<Entry> ownedEntries = entriesFor(participantKey(player));
         Optional<Entry> currentOwned = currentEntry(player)
                 .filter(entry -> entry.isMember(participantKey(player)));
         if (currentOwned.isPresent()) {
-            teleportToEntry(player, currentOwned.get(), false);
+            teleportToEntry(player, currentOwned.get(), false, arrival);
             return true;
         } else if (ownedEntries.size() == 1) {
-            teleportToEntry(player, ownedEntries.getFirst(), false);
+            teleportToEntry(player, ownedEntries.getFirst(), false, arrival);
             return true;
         }
         return false;
@@ -987,14 +1210,26 @@ public final class CompetitionModule {
             return false;
         }
         Entry entry = current.get();
-        Optional<Location> destination = worlds.buildingDestination(entry, buildingId)
-                .filter(location -> worlds.cameraRegion(entry).contains(location));
-        if (destination.isEmpty() || !teleportEndingCameraPreview(player, destination.get())) {
-            message(player, NamedTextColor.YELLOW, "That building is not safely reachable from this project.");
-            return false;
-        }
-        currentEntryByPlayer.put(player.getUniqueId(), entry.id());
-        refreshMovementMode(player, destination.get());
+        Object travel = beginTravel(player);
+        worlds.buildingDestinationAsync(entry, buildingId).whenComplete((found, failure) -> onServerThread(() -> {
+            Optional<Location> destination = failure != null || found == null ? Optional.empty()
+                    : found.filter(location -> worlds.cameraRegion(entry).contains(location));
+            if (!mayContinueTravel(player, entry, travel) || destination.isEmpty()) {
+                if (isCurrentTravel(player, travel)) message(player, NamedTextColor.YELLOW, "That building is not safely reachable from this project.");
+                endTravel(player, travel);
+                return;
+            }
+            teleportEndingCameraPreviewAsync(player, destination.get(), teleported -> {
+                if (!isCurrentTravel(player, travel)) return;
+                endTravel(player, travel);
+                if (!teleported) {
+                    message(player, NamedTextColor.YELLOW, "That building is not safely reachable from this project.");
+                    return;
+                }
+                currentEntryByPlayer.put(player.getUniqueId(), entry.id());
+                refreshMovementMode(player, destination.get());
+            });
+        }));
         return true;
     }
 
@@ -1006,13 +1241,29 @@ public final class CompetitionModule {
 
     public void visitChangedBlock(Player player, org.thehill.hill175.blueprint.BlockPosition pos) {
         if (!isAuthenticated(player)) return;
-        currentEntry(player).filter(entry -> entry.worldName().equals(player.getWorld().getName()))
-                .flatMap(entry -> worlds.campusDestination(entry, pos.blockX(), pos.blockZ(), pos.blockY() + 1))
-                .ifPresentOrElse(destination -> {
-                    var center = new org.bukkit.util.Vector(pos.blockX() + 0.5, pos.blockY() + 0.5, pos.blockZ() + 0.5);
-                    destination.setDirection(center.subtract(destination.toVector().add(new org.bukkit.util.Vector(0, 1.62, 0))));
-                    if (teleportEndingCameraPreview(player, destination)) refreshMovementMode(player, destination);
-                }, () -> player.sendMessage("No safe standing place was found near that block."));
+        Optional<Entry> current = currentEntry(player).filter(entry -> entry.worldName().equals(player.getWorld().getName()));
+        if (current.isEmpty()) {
+            player.sendMessage("No safe standing place was found near that block.");
+            return;
+        }
+        Entry entry = current.get();
+        Object travel = beginTravel(player);
+        worlds.campusDestinationAsync(entry, pos.blockX(), pos.blockZ(), pos.blockY() + 1).whenComplete((found, failure) -> onServerThread(() -> {
+            Optional<Location> destination = failure != null || found == null ? Optional.empty() : found;
+            if (!mayContinueTravel(player, entry, travel) || destination.isEmpty()) {
+                if (isCurrentTravel(player, travel)) player.sendMessage("No safe standing place was found near that block.");
+                endTravel(player, travel);
+                return;
+            }
+            Location target = destination.get();
+            var center = new org.bukkit.util.Vector(pos.blockX() + 0.5, pos.blockY() + 0.5, pos.blockZ() + 0.5);
+            target.setDirection(center.subtract(target.toVector().add(new org.bukkit.util.Vector(0, 1.62, 0))));
+            teleportEndingCameraPreviewAsync(player, target, teleported -> {
+                if (!isCurrentTravel(player, travel)) return;
+                endTravel(player, travel);
+                if (teleported) refreshMovementMode(player, target);
+            });
+        }));
     }
 
     public boolean travelToCampusPoint(Player player, int x, int z) {
@@ -1022,12 +1273,25 @@ public final class CompetitionModule {
         }
         Optional<Entry> current = currentEntry(player);
         if (current.isEmpty()) return false;
-        Optional<Location> destination = worlds.campusDestination(current.get(), x, z);
-        if (destination.isEmpty() || !teleportEndingCameraPreview(player, destination.get())) {
-            message(player, NamedTextColor.YELLOW, "Choose a safe place inside your campus.");
-            return false;
-        }
-        refreshMovementMode(player, destination.get());
+        Entry entry = current.get();
+        Object travel = beginTravel(player);
+        worlds.campusDestinationAsync(entry, x, z, null).whenComplete((found, failure) -> onServerThread(() -> {
+            Optional<Location> destination = failure != null || found == null ? Optional.empty() : found;
+            if (!mayContinueTravel(player, entry, travel) || destination.isEmpty()) {
+                if (isCurrentTravel(player, travel)) message(player, NamedTextColor.YELLOW, "Choose a safe place inside your campus.");
+                endTravel(player, travel);
+                return;
+            }
+            teleportEndingCameraPreviewAsync(player, destination.get(), teleported -> {
+                if (!isCurrentTravel(player, travel)) return;
+                endTravel(player, travel);
+                if (!teleported) {
+                    message(player, NamedTextColor.YELLOW, "Choose a safe place inside your campus.");
+                    return;
+                }
+                refreshMovementMode(player, destination.get());
+            });
+        }));
         return true;
     }
 
@@ -1531,9 +1795,72 @@ public final class CompetitionModule {
         activePreviewsByPlayer.clear();
         previewBossBarsByPlayer.clear();
         lastCameraItemUseAtNanosByPlayer.clear();
+        developmentPopups.values().forEach(SignInPopupTimer::cancel);
+        developmentPopups.clear();
+        passwordWorker.shutdownNow();
         if (schoolSessions != null) {
             schoolSessions.close();
         }
+    }
+
+    /** Latest-wins marker for a player's asynchronous trip, so a stale lookup never moves them after a newer request. */
+    private final Map<UUID, Object> travelByPlayer = new HashMap<>();
+
+    private Object beginTravel(Player player) {
+        Object travel = new Object();
+        travelByPlayer.put(player.getUniqueId(), travel);
+        return travel;
+    }
+
+    private boolean isCurrentTravel(Player player, Object travel) {
+        return travelByPlayer.get(player.getUniqueId()) == travel;
+    }
+
+    private void endTravel(Player player, Object travel) {
+        travelByPlayer.remove(player.getUniqueId(), travel);
+    }
+
+    /** True while the trip is still the latest one and the player is still signed in and allowed into the entry. */
+    private boolean mayContinueTravel(Player player, Entry entry, Object travel) {
+        return isCurrentTravel(player, travel) && player.isOnline() && isAuthenticated(player) && mayVisitEntry(player, entry);
+    }
+
+    private void onServerThread(Runnable task) {
+        if (Bukkit.isPrimaryThread()) {
+            task.run();
+            return;
+        }
+        if (!plugin.isEnabled()) return;
+        try {
+            Bukkit.getScheduler().runTask(plugin, task);
+        } catch (org.bukkit.plugin.IllegalPluginAccessException exception) {
+            // The plugin is disabling; the trip is abandoned.
+        }
+    }
+
+    /**
+     * Asynchronous counterpart of {@link #teleportEndingCameraPreview}: Paper loads the target chunk
+     * off the server thread, and the completion runs on the server thread with whether the player moved.
+     */
+    private void teleportEndingCameraPreviewAsync(Player player, Location target, java.util.function.Consumer<Boolean> completion) {
+        PreviewState preview = clearCameraPreview(player);
+        java.util.concurrent.CompletableFuture<Boolean> teleport;
+        try {
+            teleport = player.teleportAsync(target);
+        } catch (RuntimeException exception) {
+            teleport = java.util.concurrent.CompletableFuture.failedFuture(exception);
+        }
+        teleport.whenComplete((success, failure) -> onServerThread(() -> {
+            if (failure == null && Boolean.TRUE.equals(success)) {
+                completion.accept(true);
+                return;
+            }
+            if (preview != null && player.isOnline()) {
+                activePreviewsByPlayer.put(player.getUniqueId(), preview);
+                restoreActiveCameraPreview(player, preview);
+            }
+            completion.accept(false);
+        }));
     }
 
     private boolean teleportEndingCameraPreview(Player player, Location target) {
@@ -1730,13 +2057,17 @@ public final class CompetitionModule {
         String participantKey = session.participantKey();
         String displayName = session.displayName();
         try {
-            admission.accept(player, session);
+            // Local grants follow the authenticated connection. Elevated Entra roles retain their own expiry.
+            admission.accept(player, session.renewablePlayer() ? session.withExpiry(Instant.MAX) : session);
         } catch (SecurityException denied) {
             authenticatedSessions.remove(player.getUniqueId());
             if (schoolSessions != null) schoolSessions.disconnect(player);
             player.kick(Component.text(denied.getMessage()));
             return;
         }
+        // Whichever way the player got in (Microsoft, password or /admin), nothing stale may stay open or reopen later.
+        cancelDevelopmentPopup(player);
+        signInPopupCloser.accept(player);
         lastAuthenticationReminderAtNanosByPlayer.remove(player.getUniqueId());
         store.recordConnection(participantKey, connectionAddress(player), "authenticated");
         survivalInventories.markInactive(player.getUniqueId());
@@ -1746,7 +2077,6 @@ public final class CompetitionModule {
             player.kick(Component.text("Your saved survival state could not be secured. Please contact staff."));
             return;
         }
-        if (schoolSessions != null) signInPopupCloser.accept(player);
         teleportHub(player);
         if (blueprint != null) blueprint.onAdmission(player);
         showWelcomeTitle(player, displayName);
@@ -1959,24 +2289,53 @@ public final class CompetitionModule {
     }
 
     public boolean enterSharedCampus(Player player) {
-        if (parties != null) return parties.home(player);
+        return enterSharedCampus(player, arrived -> { });
+    }
+
+    /** True when the trip started; the arrival callback runs on the server thread with whether the player arrived. */
+    public boolean enterSharedCampus(Player player, java.util.function.Consumer<Boolean> arrival) {
+        if (parties != null) return parties.home(player, arrival);
         if (!isAuthenticated(player)) { sendAuthenticationInstructions(player); return false; }
         Entry campus = worlds.sharedCampusEntry().orElse(null);
         if (campus == null) { message(player, NamedTextColor.YELLOW, "The shared campus is not enabled."); return false; }
         boolean fromSurvival = worlds.isSurvivalWorld(player.getWorld());
         if (fromSurvival) saveSurvivalState(player);
-        Optional<Location> destination = worlds.safeEntrySpawn(campus);
-        if (destination.isEmpty() || !teleportEndingCameraPreview(player, destination.get())) {
-            message(player, NamedTextColor.RED, "The campus arrival point is unavailable. Please ask staff for help.");
-            return false;
-        }
+        Object travel = beginTravel(player);
+        worlds.entryArrivalAsync(campus, null).whenComplete((found, failure) -> onServerThread(() -> {
+            Optional<Location> destination = failure != null || found == null ? Optional.empty() : found.destination();
+            if (!isCurrentTravel(player, travel) || !player.isOnline() || !isAuthenticated(player)) {
+                endTravel(player, travel);
+                arrival.accept(false);
+                return;
+            }
+            if (destination.isEmpty()) {
+                endTravel(player, travel);
+                message(player, NamedTextColor.RED, "The campus arrival point is unavailable. Please ask staff for help.");
+                arrival.accept(false);
+                return;
+            }
+            teleportEndingCameraPreviewAsync(player, destination.get(), teleported -> {
+                if (!isCurrentTravel(player, travel)) { arrival.accept(false); return; }
+                endTravel(player, travel);
+                if (!teleported || !player.isOnline()) {
+                    message(player, NamedTextColor.RED, "The campus arrival point is unavailable. Please ask staff for help.");
+                    arrival.accept(false);
+                    return;
+                }
+                completeSharedCampusArrival(player, fromSurvival);
+                arrival.accept(true);
+            });
+        }));
+        return true;
+    }
+
+    private void completeSharedCampusArrival(Player player, boolean fromSurvival) {
         if (fromSurvival) { clearSurvivalState(player); survivalInventories.markInactive(player.getUniqueId()); }
         currentEntryByPlayer.remove(player.getUniqueId());
         pendingPeopleEntryByPlayer.remove(player.getUniqueId());
         setOwnerMode(player);
         if (!"shared-campus".equals(activeKitByPlayer.get(player.getUniqueId()))) giveSharedCampusItems(player);
         message(player, NamedTextColor.GREEN, "Shared Hill Campus: everyone signed in can build here. Backups run every five minutes.");
-        return true;
     }
 
     private void giveSharedCampusItems(Player player) {
@@ -2823,6 +3182,14 @@ public final class CompetitionModule {
 
     private static String cameraMarkerEntryTag(UUID entryId) {
         return CAMERA_MARKER_ENTRY_PREFIX + entryId;
+    }
+
+    private static boolean samePosition(Location current, Location expected, double distanceTolerance) {
+        if (current == null || expected == null || current.getWorld() == null || expected.getWorld() == null
+                || !current.getWorld().getName().equals(expected.getWorld().getName())) {
+            return false;
+        }
+        return current.distanceSquared(expected) <= distanceTolerance * distanceTolerance;
     }
 
     private static boolean samePose(Location current, Location expected, double distanceTolerance, float angleTolerance) {

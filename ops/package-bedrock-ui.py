@@ -3,9 +3,13 @@
 # requires-python = ">=3.11"
 # dependencies = ["Pillow>=11,<12", "PyYAML>=6,<7"]
 # ///
-"""Build the optional Bedrock campus map pack from the same measured catalog as Java.
+"""Build the optional Bedrock campus map pack from the same official map and destinations Java uses.
 
-Run: uv run --script ops/package-bedrock-ui.py
+Run: uv run --script ops/package-bedrock-ui.py --map-assets plugins/Hill175/gallery-assets
+The map assets folder holds campus-map.png, campus-map-labels.json and campus-map-source.json, the files the
+Java server serves from plugins/Hill175/gallery-assets. Destination order, numbers, names and availability come
+from src/main/resources/campus-map-destinations.json, so button i of the Bedrock form is pin i on the map and
+destination i in the Java building list. The Close button follows the last destination.
 Install the resulting .mcpack in plugins/Geyser-Spigot/packs/, then restart Geyser.
 Generated PNGs and archives remain in build/; only source assets belong in Git.
 """
@@ -15,6 +19,7 @@ import argparse
 from dataclasses import dataclass
 import hashlib
 import io
+from itertools import combinations
 import json
 import math
 from pathlib import Path
@@ -26,110 +31,337 @@ import yaml
 projectRoot = Path(__file__).resolve().parents[1]
 sourceRoot = projectRoot / "server-assets/hill-bedrock-ui"
 defaultCatalog = projectRoot / "src/main/resources/hill-buildings.yml"
+defaultDestinations = projectRoot / "src/main/resources/campus-map-destinations.json"
+defaultMapAssets = projectRoot / "runtime/hill175-bedrock-sim/plugins/Hill175/gallery-assets"
 mapTitle = "Hill Campus Map"
+closeLabel = "Close"
+instructions = "Choose a number or a name to travel there."
+# The label manifest describes the full map in a 360 by 360 grid of 9 pixel rows (see CampusMapLabels.java).
+labelSpace = 360
+rowHeight = 9
+mapTextureSize = 1024
+maxPinPadding = 3.0
+tooltipWidth = 180
+# Two school map numbers that share one measured catalog building (see CampusMapLabels.destinationBuilding).
+sharedComplexes = {(4, "athey-dining"), (13, "mercer-sweeney")}
 
 
 @dataclass(frozen=True)
-class Building:
-    id: str
+class Destination:
+    number: int
     name: str
-    mapNumber: int
-    bounds: tuple[int, int, int, int]
+    buildingId: str | None
+    unavailableReason: str | None
 
     @property
-    def center(self) -> tuple[float, float]:
-        minX, minZ, maxX, maxZ = self.bounds
-        return (minX + (maxX - minX) // 2, minZ + (maxZ - minZ) // 2)
+    def available(self) -> bool:
+        return self.unavailableReason is None
+
+    @property
+    def label(self) -> str:
+        """The button text: identical to CampusMapLabels.Destination.menuLabel() on the Java side."""
+        return f"{self.number}. {self.name}" + ("" if self.available else " (outside campus)")
 
 
-def readCatalog(catalogPath: Path) -> list[Building]:
+@dataclass(frozen=True)
+class MapLabel:
+    number: int
+    bounds: tuple[int, int, int, int]
+    center: tuple[float, float]
+
+
+def isInteger(value) -> bool:
+    return type(value) is int
+
+
+def requireText(value, name: str, limit: int) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
+        raise ValueError(f"Invalid {name}.")
+    return value
+
+
+def readJson(path: Path) -> dict:
+    if not path.is_file():
+        raise ValueError(f"Required input is missing: {path}")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise ValueError(f"{path.name} is not valid JSON.") from error
+    if not isinstance(value, dict):
+        raise ValueError(f"{path.name} must hold a JSON object.")
+    return value
+
+
+def sha256(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def readCatalog(catalogPath: Path) -> dict[str, int]:
+    """Measured building IDs and their school map numbers, used only to check the destination list."""
     catalog = yaml.safe_load(catalogPath.read_text(encoding="utf-8"))
     if catalog.get("coordinate-frame") != "hill-local-east-south-2x":
         raise ValueError("The map requires the measured Hill east/south coordinate frame.")
-    buildings = [readBuilding(buildingId, value) for buildingId, value in catalog["buildings"].items()]
-    if not buildings or len({building.mapNumber for building in buildings}) != len(buildings):
+    numbers = {buildingId: int(value["map-number"]) for buildingId, value in catalog["buildings"].items()}
+    if not numbers or len(set(numbers.values())) != len(numbers):
         raise ValueError("The map requires a nonempty catalog with unique map numbers.")
-    return sorted(buildings, key=lambda building: (building.mapNumber, building.name))
+    return numbers
 
 
-def readBuilding(buildingId: str, value: dict) -> Building:
-    bounds = tuple(value["bounds-xz"])
-    if len(bounds) != 4 or any(type(coordinate) is not int for coordinate in bounds):
-        raise ValueError(f"Invalid measured bounds for {buildingId}.")
-    if bounds[0] > bounds[2] or bounds[1] > bounds[3]:
-        raise ValueError(f"Reversed measured bounds for {buildingId}.")
-    return Building(buildingId, value["name"], int(value["map-number"]), bounds)
+def readDestinations(destinationsPath: Path, catalog: dict[str, int]) -> list[Destination]:
+    """The official destinations in Java order (ascending number), validated like CampusMapLabels.readDestinations."""
+    data = readJson(destinationsPath)
+    if data.get("schema") != 1:
+        raise ValueError("Unsupported campus destination schema.")
+    values = data.get("destinations")
+    if not isinstance(values, list) or not values:
+        raise ValueError("Campus destinations cannot be empty.")
+    destinations = [readDestination(value, catalog) for value in values]
+    if len({destination.number for destination in destinations}) != len(destinations):
+        raise ValueError("Duplicate campus destination number.")
+    return sorted(destinations, key=lambda destination: destination.number)
 
 
-def mapView(buildings: list[Building], north: bool) -> dict:
-    selected = [building for building in buildings if (building.bounds[3] < -500) == north]
-    if not selected:
-        raise ValueError("The catalog must include both central campus and northern athletics.")
-    padding = 65
-    bounds = [min(building.bounds[0] for building in selected) - padding,
-              min(building.bounds[1] for building in selected) - padding,
-              max(building.bounds[2] for building in selected) + padding,
-              max(building.bounds[3] for building in selected) + padding]
-    return {"name": "north" if north else "central", "bounds": bounds,
-            "layoutSize": [145, 60] if north else [340, 150], "buildings": selected}
+def readDestination(value, catalog: dict[str, int]) -> Destination:
+    if not isinstance(value, dict):
+        raise ValueError("Expected an object for a destination.")
+    number = value.get("number")
+    if not isInteger(number) or not 1 <= number <= 99:
+        raise ValueError("Invalid campus destination number.")
+    name = requireText(value.get("name"), "destination name", 160)
+    available = value.get("available", True)
+    if not isinstance(available, bool):
+        raise ValueError(f"Destination {number} availability must be true or false.")
+    if not available:
+        return unavailableDestination(value, number, name)
+    if "unavailableReason" in value:
+        raise ValueError(f"Available destination {number} cannot have an unavailable reason.")
+    if not isInteger(value.get("x")) or not isInteger(value.get("z")):
+        raise ValueError(f"Destination {number} needs whole number coordinates.")
+    return Destination(number, name, destinationBuilding(value, number, catalog), None)
 
 
-def project(view: dict, point: tuple[float, float]) -> tuple[float, float]:
-    minX, minZ, maxX, maxZ = view["bounds"]
-    return ((point[0] - minX) / (maxX - minX), (point[1] - minZ) / (maxZ - minZ))
+def unavailableDestination(value: dict, number: int, name: str) -> Destination:
+    if any(key in value for key in ("x", "z", "buildingId")):
+        raise ValueError(f"Unavailable destination {number} cannot contain a teleport target.")
+    return Destination(number, name, None, requireText(value.get("unavailableReason"), "unavailable reason", 300))
 
 
-def pinPositions(view: dict) -> dict[str, tuple[float, float]]:
-    """Separate crowded targets, preserving the measured footprint with a leader line."""
-    width, height = view["layoutSize"]
-    positions = {}
-    for building in view["buildings"]:
-        desired = project(view, building.center)
-        candidates = pinCandidates(desired, width, height)
-        chosen = next((point for point in candidates if isClear(point, positions.values(), width, height)), None)
-        if chosen is None:
-            raise ValueError(f"Cannot place a readable map target for {building.id}.")
-        positions[building.id] = chosen
-    return positions
+def destinationBuilding(value: dict, number: int, catalog: dict[str, int]) -> str | None:
+    if "buildingId" not in value:
+        return None
+    buildingId = requireText(value["buildingId"], "building ID", 120)
+    if buildingId not in catalog:
+        raise ValueError(f"Unknown campus building ID: {buildingId}")
+    if catalog[buildingId] != number and (number, buildingId) not in sharedComplexes:
+        raise ValueError(f"Building ID {buildingId} does not match school map number {number}.")
+    return buildingId
 
 
-def pinCandidates(desired: tuple[float, float], width: int, height: int) -> list[tuple[float, float]]:
-    candidates = [desired]
-    for radius in range(8, 129, 4):
-        count = max(8, int(2 * math.pi * radius / 4))
-        candidates.extend((desired[0] + math.cos(step * 2 * math.pi / count) * radius / width,
-                           desired[1] + math.sin(step * 2 * math.pi / count) * radius / height)
-                          for step in range(count))
-    return [point for point in candidates if 10 / width <= point[0] <= 1 - 10 / width
-            and 10 / height <= point[1] <= 1 - 10 / height]
+def readLabels(labelsPath: Path) -> tuple[dict[int, MapLabel], dict]:
+    """Click regions of the full map, validated like CampusMapLabels.readView. Returns the labels and the manifest."""
+    manifest = readJson(labelsPath)
+    if manifest.get("schema") != 1:
+        raise ValueError("Unsupported campus label schema.")
+    if manifest.get("width") != labelSpace or manifest.get("rowHeight") != rowHeight:
+        raise ValueError("Unexpected campus image label grid.")
+    full = (manifest.get("views") or {}).get("full")
+    if not isinstance(full, dict) or full.get("height") != labelSpace or not isinstance(full.get("labels"), list):
+        raise ValueError("The labels must describe the full school map.")
+    labels: dict[int, MapLabel] = {}
+    for value in full["labels"]:
+        label = readLabel(value)
+        if label.number in labels:
+            raise ValueError("Duplicate school map label number.")
+        labels[label.number] = label
+    for first, second in combinations(labels.values(), 2):
+        if overlaps(first.bounds, second.bounds):
+            raise ValueError("School map click regions overlap.")
+    return labels, manifest
 
 
-def isClear(point: tuple[float, float], occupied, width: int, height: int) -> bool:
-    return all(abs(point[0] - other[0]) * width >= 20 or abs(point[1] - other[1]) * height >= 20
-               for other in occupied)
+def readLabel(value) -> MapLabel:
+    if not isinstance(value, dict) or not isInteger(value.get("number")):
+        raise ValueError("Invalid school map label.")
+    bounds = value.get("bounds")
+    if not isinstance(bounds, list) or len(bounds) != 4 or not all(isInteger(edge) for edge in bounds):
+        raise ValueError("A label needs four pixel bounds.")
+    left, top, right, bottom = bounds
+    isInside = 0 <= left < right <= labelSpace and 0 <= top < bottom <= labelSpace
+    if not isInside or top % rowHeight or bottom % rowHeight:
+        raise ValueError("Invalid school map label bounds.")
+    center = (value.get("centerX"), value.get("centerY"))
+    if not all(isinstance(axis, (int, float)) and math.isfinite(axis) for axis in center):
+        raise ValueError("Invalid school map label center.")
+    if not (left <= center[0] < right and top <= center[1] < bottom):
+        raise ValueError("School map label center is outside its click region.")
+    return MapLabel(value["number"], (left, top, right, bottom), (float(center[0]), float(center[1])))
 
 
-def drawMap(view: dict, positions: dict) -> Image.Image:
-    width, height = [value * 4 for value in view["layoutSize"]]
-    image = Image.new("RGB", (width, height), (198, 219, 205))
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((2, 2, width - 3, height - 3), outline=(74, 83, 62), width=3)
-    for building in view["buildings"]:
-        minX, minZ, maxX, maxZ = building.bounds
-        topLeft, bottomRight = project(view, (minX, minZ)), project(view, (maxX, maxZ))
-        rectangle = (topLeft[0] * width, topLeft[1] * height, bottomRight[0] * width, bottomRight[1] * height)
-        draw.rectangle(rectangle, fill=(224, 214, 177), outline=(74, 83, 62), width=3)
-        drawLeader(draw, view, building, positions[building.id], width, height)
-    draw.polygon([(width - 29, 13), (width - 38, 38), (width - 20, 38)], fill=(25, 52, 77))
-    draw.text((width - 36, 41), "N", font=font(21), fill=(25, 52, 77))
-    return image
+def overlaps(first, second) -> bool:
+    return not (first[2] <= second[0] or second[2] <= first[0] or first[3] <= second[1] or second[3] <= first[1])
 
 
-def drawLeader(draw: ImageDraw.ImageDraw, view: dict, building: Building, point: tuple, width: int, height: int):
-    center = project(view, building.center)
-    start, end = (center[0] * width, center[1] * height), (point[0] * width, point[1] * height)
-    draw.line((start, end), fill=(48, 87, 106), width=3)
-    draw.ellipse((start[0] - 4, start[1] - 4, start[0] + 4, start[1] + 4), fill=(25, 52, 77))
+def checkLabelsMatchDestinations(destinations: list[Destination], labels: dict[int, MapLabel]):
+    wanted, drawn = {destination.number for destination in destinations}, set(labels)
+    if wanted != drawn:
+        raise ValueError("School map labels do not match the destinations: no label for "
+                         f"{sorted(wanted - drawn)}, no destination for {sorted(drawn - wanted)}.")
+
+
+def readMapImage(assets: Path, labelManifest: dict) -> tuple[Image.Image, str]:
+    """The official full map, checked against its source record so the label positions still apply to it."""
+    path = assets / "campus-map.png"
+    if not path.is_file():
+        raise ValueError(f"Required input is missing: {path}")
+    data = path.read_bytes()
+    record = (readJson(assets / "campus-map-source.json").get("images") or {}).get("campus-map.png")
+    if not isinstance(record, dict) or record.get("sha256") != sha256(data):
+        raise ValueError("campus-map.png does not match campus-map-source.json.")
+    image = Image.open(io.BytesIO(data))
+    image.load()
+    if list(image.size) != record.get("pixels"):
+        raise ValueError("campus-map.png has unexpected dimensions.")
+    if image.width != image.height:
+        raise ValueError("The label grid is square, so campus-map.png must be square to keep pins aligned.")
+    checkPack(assets, labelManifest)
+    return image.convert("RGB"), sha256(data)
+
+
+def checkPack(assets: Path, labelManifest: dict):
+    """When the Java resource pack sits beside the map, its SHA1 must be the one the labels were made for."""
+    pack = assets / "campus-pack.zip"
+    if pack.is_file() and hashlib.sha1(pack.read_bytes()).hexdigest() != labelManifest.get("packSha1"):
+        raise ValueError("Campus image labels and resource pack do not match.")
+
+
+def mapTexture(image: Image.Image) -> Image.Image:
+    return image.resize((mapTextureSize, mapTextureSize), Image.Resampling.LANCZOS)
+
+
+def pinRectangles(labels: dict[int, MapLabel]) -> dict[int, tuple[float, float, float, float]]:
+    """Pin areas in label pixels: each click region grown for touch, never overlapping another pin."""
+    padding = {number: maxPinPadding for number in labels}
+
+    def rectangle(number: int) -> tuple[float, float, float, float]:
+        left, top, right, bottom = labels[number].bounds
+        pad = padding[number]
+        return (max(0.0, left - pad), max(0.0, top - pad), min(float(labelSpace), right + pad), min(float(labelSpace), bottom + pad))
+
+    while True:
+        crowded = [(first, second) for first, second in combinations(sorted(labels), 2)
+                   if overlaps(rectangle(first), rectangle(second))]
+        if not crowded:
+            return {number: rectangle(number) for number in labels}
+        for first, second in crowded:
+            if padding[first] == 0 and padding[second] == 0:
+                raise ValueError("Cannot place non overlapping map pins.")
+            padding[first], padding[second] = max(0.0, padding[first] - 0.5), max(0.0, padding[second] - 0.5)
+
+
+def percent(value: float) -> str:
+    return f"{value * 100:.5f}%"
+
+
+def mapControls(destinations: list[Destination], rectangles: dict) -> dict:
+    # keep_ratio false inside a square panel: the image fills it, so percent placed pins stay on their numbers.
+    controls = [{"chart": {"type": "image", "size": ["100%", "100%"], "keep_ratio": False,
+                            "texture": "textures/hill175/official_map", "layer": 1}}]
+    for index, destination in enumerate(destinations):
+        left, top, right, bottom = [edge / labelSpace for edge in rectangles[destination.number]]
+        pinType = "map_pin" if destination.available else "map_pin_unavailable"
+        controls.append({f"pin{index}@hill_campus.{pinType}": {
+            "collection_index": index, "$button_text": "", "$button_tts_header": destination.label,
+            "$focus_id": f"hillPin{index}",
+            "$tooltip_offset": [0 if (left + right) / 2 < 0.5 else 16 - tooltipWidth, 14 if (top + bottom) / 2 < 0.6 else -34],
+            "$focus_override_right": f"hillList{index}",
+            "size": [percent(right - left), percent(bottom - top)],
+            "offset": [percent(left), percent(top)]}})
+    return {"type": "panel", "collection_name": "form_buttons", "controls": controls}
+
+
+def listControls(destinations: list[Destination]) -> dict:
+    controls = []
+    for index, destination in enumerate(destinations):
+        controls.append({f"building{index}@hill_campus.list_button": {
+            "collection_index": index, "$button_tts_header": destination.label,
+            "$focus_id": f"hillList{index}", "$focus_override_left": f"hillPin{index}",
+            "$focus_override_up": f"hillList{index - 1}" if index else "hillCloseButton",
+            "$focus_override_down": f"hillList{index + 1}" if index + 1 < len(destinations) else "hillCloseButton",
+            "$button_focus_precedence": 10 if index == 0 else 0}})
+    return {"type": "stack_panel", "size": ["100%", "100%c"], "orientation": "vertical",
+            "anchor_from": "top_left", "anchor_to": "top_left", "collection_name": "form_buttons",
+            "controls": controls}
+
+
+def findControl(controls: list, name: str) -> dict:
+    """The properties of the child whose name, ignoring any @base, is the given name."""
+    for control in controls:
+        for key, value in control.items():
+            if key.split("@")[0] == name:
+                return value
+    raise ValueError(f"The pack screen has no {name} control.")
+
+
+def placeCloseButton(screen: dict, closeIndex: int):
+    # The Close button must sit in a form_buttons collection panel, or Bedrock ignores its index and shows button 0.
+    slot = findControl(screen["map_screen"]["controls"], "close_slot")
+    button = findControl(slot["controls"], "close_button")
+    button["collection_index"] = closeIndex
+    button["$focus_override_up"] = f"hillList{closeIndex - 1}"
+
+
+def packVersion(manifest: dict) -> str:
+    header, modules = manifest["header"]["version"], [module["version"] for module in manifest["modules"]]
+    if any(version != header for version in modules):
+        raise ValueError("The pack header and module versions must match so clients re-download the pack.")
+    return ".".join(str(part) for part in header)
+
+
+def sourceFiles() -> dict[str, bytes]:
+    return {path.relative_to(sourceRoot).as_posix(): path.read_bytes()
+            for path in sourceRoot.rglob("*.json")}
+
+
+def buildFiles(destinationsPath: Path, mapAssets: Path, catalogPath: Path) -> tuple[dict[str, bytes], dict, Image.Image]:
+    destinations = readDestinations(destinationsPath, readCatalog(catalogPath))
+    labels, labelManifest = readLabels(mapAssets / "campus-map-labels.json")
+    checkLabelsMatchDestinations(destinations, labels)
+    image, imageHash = readMapImage(mapAssets, labelManifest)
+    rectangles = pinRectangles(labels)
+    files = sourceFiles()
+    version = packVersion(json.loads(files["manifest.json"]))
+    screen = json.loads(files["ui/hill_campus.json"])
+    texture = mapTexture(image)
+    files["textures/hill175/official_map.png"] = pngBytes(texture)
+    screen["official_map"] = mapControls(destinations, rectangles)
+    screen["building_list"] = listControls(destinations)
+    placeCloseButton(screen, len(destinations))
+    files["ui/hill_campus.json"] = jsonBytes(screen)
+    files.update(pinTextures())
+    files["textures/hill175/screen_background.png"] = pngBytes(Image.new("RGB", (4, 4), (17, 33, 48)))
+    metadata = {"title": mapTitle, "packVersion": version, "instructions": instructions, "closeLabel": closeLabel,
+                "closeIndex": len(destinations), "textureSize": mapTextureSize, "labelSpace": labelSpace,
+                "destinationsSha256": sha256(destinationsPath.read_bytes()),
+                "labelsSha256": sha256((mapAssets / "campus-map-labels.json").read_bytes()),
+                "mapImageSha256": imageHash, "catalogSha256": sha256(catalogPath.read_bytes()),
+                "buttons": buttonRows(destinations, labels, rectangles)}
+    files["hill-campus-map.json"] = jsonBytes(metadata)
+    return files, metadata, texture
+
+
+def buttonRows(destinations: list[Destination], labels: dict, rectangles: dict) -> list[dict]:
+    return [{"index": index, "number": destination.number, "name": destination.name, "label": destination.label,
+             "available": destination.available, "buildingId": destination.buildingId,
+             "labelBoundsPx": list(labels[destination.number].bounds),
+             "labelCenterPx": list(labels[destination.number].center),
+             "pinRectPx": list(rectangles[destination.number]),
+             "pin": pinFractions(rectangles[destination.number])}
+            for index, destination in enumerate(destinations)]
+
+
+def pinFractions(rectangle: tuple[float, float, float, float]) -> dict:
+    left, top, right, bottom = [edge / labelSpace for edge in rectangle]
+    return {"left": left, "top": top, "width": right - left, "height": bottom - top}
 
 
 def font(size: int):
@@ -145,132 +377,63 @@ def pngBytes(image: Image.Image) -> bytes:
     return buffer.getvalue()
 
 
-def pinTexture(isHover: bool) -> bytes:
-    image = Image.new("RGBA", (64, 64))
-    draw = ImageDraw.Draw(image)
-    fill = (247, 200, 87, 255) if isHover else (25, 52, 77, 255)
-    draw.rounded_rectangle((2, 2, 61, 61), radius=17, fill=fill, outline=(246, 242, 225, 255), width=4)
+def pinTexture(fill: tuple, outline: tuple | None) -> bytes:
+    image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    if outline is not None:
+        ImageDraw.Draw(image).rounded_rectangle((2, 2, 61, 61), radius=20, fill=fill, outline=outline, width=5)
     return pngBytes(image)
 
 
-def mapControls(view: dict, positions: dict, indexes: dict[str, int]) -> dict:
-    # keep_ratio false: the chart fills its panel on every screen shape, so percent-placed pins stay on their buildings.
-    controls = [{"chart": {"type": "image", "size": ["100%", "100%"], "keep_ratio": False,
-                            "texture": f"textures/hill175/{view['name']}_map", "layer": 1}}]
-    for building in view["buildings"]:
-        index, point = indexes[building.id], positions[building.id]
-        controls.append({f"pin{index}@hill_campus.map_pin": {
-            "collection_index": index, "$button_text": str(building.mapNumber),
-            "$button_tts_header": building.name, "$focus_id": f"hillPin{index}",
-            "$tooltip_offset": [0 if point[0] < 0.5 else -134, 18 if point[1] < 0.65 else -36],
-            "$focus_override_right": f"hillList{index}",
-            "offset": [f"{point[0] * 100:.5f}% - 8px", f"{point[1] * 100:.5f}% - 8px"]}})
-    return {"type": "panel", "collection_name": "form_buttons", "controls": controls}
-
-
-def listControls(buildings: list[Building]) -> dict:
-    controls = []
-    for index, building in enumerate(buildings):
-        controls.append({f"building{index}@hill_campus.list_button": {
-            "collection_index": index, "$button_tts_header": building.name,
-            "$focus_id": f"hillList{index}", "$focus_override_left": f"hillPin{index}",
-            "$focus_override_up": f"hillList{index - 1}" if index else "hillBack",
-            "$focus_override_down": f"hillList{index + 1}" if index + 1 < len(buildings) else "hillBack",
-            "$button_focus_precedence": 10 if index == 0 else 0}})
-    return {"type": "stack_panel", "size": ["100%", "100%c"], "orientation": "vertical",
-            "anchor_from": "top_left", "anchor_to": "top_left", "collection_name": "form_buttons",
-            "controls": controls}
-
-
-def sourceFiles() -> dict[str, bytes]:
-    return {path.relative_to(sourceRoot).as_posix(): path.read_bytes()
-            for path in sourceRoot.rglob("*.json")}
-
-
-def buildFiles(catalogPath: Path) -> tuple[dict[str, bytes], dict, dict]:
-    buildings = readCatalog(catalogPath)
-    indexes = {building.id: index for index, building in enumerate(buildings)}
-    files, images, locations = sourceFiles(), {}, []
-    screen = json.loads(files["ui/hill_campus.json"])
-    for north in (False, True):
-        view = mapView(buildings, north)
-        positions = pinPositions(view)
-        images[view["name"]] = drawMap(view, positions)
-        files[f"textures/hill175/{view['name']}_map.png"] = pngBytes(images[view["name"]])
-        screen[f"{view['name']}_map"] = mapControls(view, positions, indexes)
-        locations.extend(locationRows(view, positions, indexes))
-    screen["building_list"] = listControls(buildings)
-    # The Back button must sit in a form_buttons collection panel, or Bedrock ignores its index and shows button 0.
-    backSlot = screen["map_screen"]["controls"][-2]["back_slot"]
-    backSlot["controls"][0]["back@hill_campus.form_button"]["collection_index"] = len(buildings)
-    files["ui/hill_campus.json"] = jsonBytes(screen)
-    files["textures/hill175/map_pin.png"] = pinTexture(False)
-    files["textures/hill175/map_pin_hover.png"] = pinTexture(True)
-    files["textures/hill175/screen_background.png"] = pngBytes(Image.new("RGB", (4, 4), (17, 33, 48)))
-    metadata = {"title": mapTitle, "catalogSha256": hashlib.sha256(catalogPath.read_bytes()).hexdigest(),
-                "coordinateFrame": "hill-local-east-south-2x", "backIndex": len(buildings),
-                "buttons": sorted(locations, key=lambda location: location["index"])}
-    files["hill-campus-map.json"] = jsonBytes(metadata)
-    return files, metadata, images
-
-
-def locationRows(view: dict, positions: dict, indexes: dict) -> list[dict]:
-    return [{"index": indexes[building.id], "id": building.id, "name": building.name,
-             "mapNumber": building.mapNumber, "boundsXz": list(building.bounds),
-             "view": view["name"], "viewBoundsXz": view["bounds"],
-             "footprintCenter": list(project(view, building.center)), "pinPosition": list(positions[building.id])}
-            for building in view["buildings"]]
+def pinTextures() -> dict[str, bytes]:
+    """Pins stay invisible until touched, so the printed numbers of the official map remain readable."""
+    return {"textures/hill175/map_pin.png": pinTexture((0, 0, 0, 0), None),
+            "textures/hill175/map_pin_hover.png": pinTexture((255, 205, 60, 130), (255, 255, 255, 235)),
+            "textures/hill175/map_pin_unavailable.png": pinTexture((40, 48, 56, 120), (150, 160, 168, 150)),
+            "textures/hill175/map_pin_unavailable_hover.png": pinTexture((70, 78, 86, 150), (200, 208, 214, 220))}
 
 
 def jsonBytes(value: dict) -> bytes:
     return (json.dumps(value, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def preview(metadata: dict, images: dict) -> Image.Image:
+def preview(metadata: dict, texture: Image.Image) -> Image.Image:
     """An authoring preview only; native Bedrock rendering still requires manual review."""
     image = Image.new("RGB", (1440, 900), (17, 33, 48))
     draw = ImageDraw.Draw(image)
     draw.text((30, 22), mapTitle, font=font(32), fill="white")
-    draw.text((30, 67), "Choose a numbered pin or a building name.", font=font(20), fill=(185, 207, 221))
-    rectangles = {"central": (30, 123, 925, 650), "north": (30, 675, 410, 825)}
-    for name, rectangle in rectangles.items():
-        image.paste(images[name].resize((rectangle[2] - rectangle[0], rectangle[3] - rectangle[1])), rectangle[:2])
-    drawPreviewPins(draw, metadata, rectangles)
-    draw.text((440, 684), "ATHLETICS / NORTH\n19 Kipp Pavilion (draft)\n25 Lehrman Pavilion\n26 Madden / Puccio (approx.)",
-              font=font(21), fill=(185, 207, 221), spacing=10)
+    draw.text((30, 67), "Tap a numbered spot on the map or a name in the list.", font=font(20), fill=(185, 207, 221))
+    side, origin = 760, (40, 100)
+    image.paste(texture.resize((side, side)), origin)
+    drawPreviewPins(draw, metadata, origin, side)
     drawPreviewList(draw, metadata)
-    draw.rounded_rectangle((30, 851, 180, 889), radius=5, fill=(231, 232, 224))
-    draw.text((78, 859), "Back", font=font(22), fill=(17, 33, 48))
-    draw.text((650, 862), "Choose a building, then start your project.", font=font(20), fill=(185, 207, 221))
+    draw.rounded_rectangle((30, 866, 180, 896), radius=5, fill=(231, 232, 224))
+    draw.text((105, 881), closeLabel, anchor="mm", font=font(20), fill=(17, 33, 48))
+    draw.text((1400, 881), instructions, anchor="rm", font=font(20), fill=(185, 207, 221))
     return image
 
 
-def drawPreviewPins(draw: ImageDraw.ImageDraw, metadata: dict, rectangles: dict):
-    for building in metadata["buttons"]:
-        x1, y1, x2, y2 = rectangles[building["view"]]
-        pinX, pinY = building["pinPosition"]
-        x, y = x1 + pinX * (x2 - x1), y1 + pinY * (y2 - y1)
-        draw.rounded_rectangle((x - 20, y - 20, x + 20, y + 20), radius=9,
-                               fill=(25, 52, 77), outline=(246, 242, 225), width=2)
-        label = str(building["mapNumber"])
-        draw.text((x, y), label, anchor="mm", font=font(21), fill="white")
+def drawPreviewPins(draw: ImageDraw.ImageDraw, metadata: dict, origin: tuple, side: int):
+    for button in metadata["buttons"]:
+        pin = button["pin"]
+        x, y = origin[0] + pin["left"] * side, origin[1] + pin["top"] * side
+        color = (255, 205, 60) if button["available"] else (150, 160, 168)
+        draw.rectangle((x, y, x + pin["width"] * side, y + pin["height"] * side), outline=color, width=2)
 
 
 def drawPreviewList(draw: ImageDraw.ImageDraw, metadata: dict):
-    for index, building in enumerate(metadata["buttons"][:10]):
-        top = 123 + index * 68
-        draw.rounded_rectangle((950, top, 1407, top + 62), radius=4, fill=(224, 229, 224))
-        label = f"{building['mapNumber']}  {building['name']}"
-        words, lines = label.split(), [""]
+    for index, button in enumerate(metadata["buttons"][:12]):
+        top = 100 + index * 60
+        draw.rounded_rectangle((850, top, 1407, top + 54), radius=4, fill=(224, 229, 224))
+        words, lines = button["label"].split(), [""]
         for word in words:
-            if len(lines[-1] + word) > 37: lines.append("")
+            if len(lines[-1] + word) > 48: lines.append("")
             lines[-1] += word + " "
-        draw.multiline_text((966, top + 9), "\n".join(lines), font=font(19), fill=(17, 33, 48), spacing=3)
-    draw.text((1068, 814), f"Scroll for all {len(metadata['buttons'])} buildings", font=font(20), fill=(185, 207, 221))
+        draw.multiline_text((866, top + 8), "\n".join(lines), font=font(19), fill=(17, 33, 48), spacing=3)
+    draw.text((1000, 830), f"Scroll for all {len(metadata['buttons'])} destinations", font=font(20), fill=(185, 207, 221))
 
 
-def package(catalogPath: Path, outputPath: Path) -> dict:
-    files, metadata, images = buildFiles(catalogPath)
+def package(destinationsPath: Path, mapAssets: Path, catalogPath: Path, outputPath: Path) -> dict:
+    files, metadata, texture = buildFiles(destinationsPath, mapAssets, catalogPath)
     outputPath.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(outputPath, "w", compression=zipfile.ZIP_DEFLATED) as archive:
         for name, data in sorted(files.items()):
@@ -278,16 +441,22 @@ def package(catalogPath: Path, outputPath: Path) -> dict:
             member.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(member, data)
     previewPath = outputPath.with_suffix(".preview.png")
-    preview(metadata, images).save(previewPath)
+    preview(metadata, texture).save(previewPath)
     outputPath.with_suffix(".mapping.json").write_bytes(jsonBytes(metadata))
     return {"archive": str(outputPath), "sha256": hashlib.sha256(outputPath.read_bytes()).hexdigest(),
-            "preview": str(previewPath), "buildings": len(metadata["buttons"]),
-            "catalogSha256": metadata["catalogSha256"], "backIndex": metadata["backIndex"]}
+            "bytes": outputPath.stat().st_size, "version": metadata["packVersion"],
+            "preview": str(previewPath), "buttons": len(metadata["buttons"]), "pins": len(metadata["buttons"]),
+            "closeIndex": metadata["closeIndex"], "mapImageSha256": metadata["mapImageSha256"],
+            "destinationsSha256": metadata["destinationsSha256"]}
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--map-assets", type=Path, default=defaultMapAssets,
+                        help="folder with campus-map.png, campus-map-labels.json and campus-map-source.json "
+                             "(on the server: plugins/Hill175/gallery-assets)")
+    parser.add_argument("--destinations", type=Path, default=defaultDestinations)
     parser.add_argument("--catalog", type=Path, default=defaultCatalog)
     parser.add_argument("--output", type=Path, default=projectRoot / "build/bedrock-ui/hill-campus-ui.mcpack")
     options = parser.parse_args()
-    print(json.dumps(package(options.catalog, options.output), indent=2))
+    print(json.dumps(package(options.destinations, options.map_assets, options.catalog, options.output), indent=2))

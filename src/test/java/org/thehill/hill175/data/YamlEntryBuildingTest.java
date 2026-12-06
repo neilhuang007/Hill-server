@@ -23,6 +23,7 @@ class YamlEntryBuildingTest {
                 new BuildRegion("private-place", 0, 0, 0, 20, 30, 20), 0);
         entry.selectedBuildingId("chapel");
         store.saveEntry(entry);
+        assertTrue(store.flushNow());
 
         Entry restored = new YamlCompetitionStore(directory.toFile(), Logger.getAnonymousLogger()).entry(entry.id()).orElseThrow();
         assertEquals("chapel", restored.selectedBuildingId());

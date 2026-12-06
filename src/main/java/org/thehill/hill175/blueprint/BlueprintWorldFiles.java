@@ -38,13 +38,24 @@ final class BlueprintWorldFiles {
         Path folder = plugin.getDataFolder().toPath().resolve("blueprint");
         Path pointer = folder.resolve("current.properties");
         if (!Files.exists(pointer)) seed(plugin, folder, pointer);
-        Properties current = BlueprintFiles.readProperties(pointer);
-        if (Long.parseLong(current.getProperty("revision")) < 0) throw new IOException("Invalid accepted revision.");
-        Path export = BlueprintFiles.child(folder.resolve("exports"), current.getProperty("export"));
-        validateWorld(export);
-        validateWorld(worldFolder(plugin, "hill_blueprint"));
-        plugin.getConfig().set("people.template-folder", export.toAbsolutePath().toString());
+        Path export = validatedTemplate(folder, worldFolder(plugin, "hill_blueprint"));
+        selectTemplate(plugin, export);
         return export;
+    }
+
+    /** Checks the current export and the blueprint world on disk. Pure file work, so it may run on a worker thread. */
+    static Path validatedTemplate(Path blueprintState, Path blueprintWorld) throws IOException {
+        Properties current = BlueprintFiles.readProperties(blueprintState.resolve("current.properties"));
+        if (Long.parseLong(current.getProperty("revision")) < 0) throw new IOException("Invalid accepted revision.");
+        Path export = BlueprintFiles.child(blueprintState.resolve("exports"), current.getProperty("export"));
+        validateWorld(export);
+        validateWorld(blueprintWorld);
+        return export;
+    }
+
+    /** New campuses are copied from this export. Server thread only: it changes the plugin configuration. */
+    static void selectTemplate(JavaPlugin plugin, Path export) {
+        plugin.getConfig().set("people.template-folder", export.toAbsolutePath().toString());
     }
 
     private static void seed(JavaPlugin plugin, Path folder, Path pointer) throws IOException {
@@ -83,13 +94,30 @@ final class BlueprintWorldFiles {
         }
     }
 
+    /**
+     * Copies a saved world. It may run on a worker thread while the world is held still; every copied file is
+     * checked again afterwards, and a file that changed during the copy discards the whole copy.
+     */
     static void copyWorld(Path source, Path target) throws IOException {
         validateWorld(source);
         if (Files.exists(target)) throw new IOException("Snapshot destination already exists: " + target);
         Path staged = target.resolveSibling(target.getFileName() + ".partial-" + UUID.randomUUID());
         Files.createDirectories(staged);
+        try {
+            BlueprintFiles.Stamps stamps = new BlueprintFiles.Stamps();
+            copyContents(source, staged, stamps);
+            stamps.verifyUnchanged();
+        } catch (IOException | RuntimeException exception) {
+            try { deleteTree(staged); }
+            catch (IOException cleanup) { exception.addSuppressed(cleanup); }
+            throw exception;
+        }
+        BlueprintFiles.move(staged, target);
+    }
+
+    private static void copyContents(Path source, Path staged, BlueprintFiles.Stamps stamps) throws IOException {
         for (String name : List.of("region", "poi")) {
-            if (Files.isDirectory(source.resolve(name))) BlueprintFiles.copyTree(source.resolve(name), staged.resolve(name));
+            if (Files.isDirectory(source.resolve(name))) BlueprintFiles.copyTree(source.resolve(name), staged.resolve(name), stamps);
         }
         Path data = source.resolve("data");
         if (Files.isDirectory(data)) {
@@ -100,17 +128,26 @@ final class BlueprintWorldFiles {
                     Path relative = data.relativize(file);
                     if (relative.equals(Path.of("paper", "metadata.dat"))) continue;
                     Path destination = staged.resolve("data").resolve(relative);
-                    if (Files.isDirectory(file)) Files.createDirectories(destination);
-                    else Files.copy(file, destination, StandardCopyOption.COPY_ATTRIBUTES);
+                    if (Files.isDirectory(file)) { Files.createDirectories(destination); continue; }
+                    stamps.record(file);
+                    Files.copy(file, destination, StandardCopyOption.COPY_ATTRIBUTES);
                 }
             }
         }
         for (String name : List.of("level.dat", "hill-campus-template.yml", "hill-buildings.yml", "hill-areas.yml", ".hill175-people-ready")) {
             Path file = source.resolve(name);
             if (Files.isSymbolicLink(file)) throw new IOException("Symbolic link world metadata is not accepted.");
-            if (Files.isRegularFile(file)) Files.copy(file, staged.resolve(name), StandardCopyOption.COPY_ATTRIBUTES);
+            if (!Files.isRegularFile(file)) continue;
+            stamps.record(file);
+            Files.copy(file, staged.resolve(name), StandardCopyOption.COPY_ATTRIBUTES);
         }
-        BlueprintFiles.move(staged, target);
+    }
+
+    private static void deleteTree(Path folder) throws IOException {
+        if (!Files.exists(folder)) return;
+        try (var paths = Files.walk(folder)) {
+            for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
+        }
     }
 
     static World load(JavaPlugin plugin, String name, boolean readOnly) throws IOException {

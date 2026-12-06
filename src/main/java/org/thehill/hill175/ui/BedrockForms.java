@@ -15,10 +15,13 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.logging.Level;
+import java.util.regex.Pattern;
 
 /** Optional public Floodgate/Cumulus bridge. No transport identity is inferred from a name. */
 public final class BedrockForms implements AutoCloseable {
     public static final String mapTitle = "Hill Campus Map";
+    private static final String submitHint = "Choose Submit to save your changes.";
+    private static final Pattern submitWord = Pattern.compile("\\bsubmit\\b", Pattern.CASE_INSENSITIVE);
     private final JavaPlugin plugin;
     private final FormTransport transport;
     private final Map<UUID, PendingForm> activeForms = new ConcurrentHashMap<>();
@@ -37,17 +40,17 @@ public final class BedrockForms implements AutoCloseable {
         return player != null && transport != null && transport.isBedrock(player.getUniqueId());
     }
 
+    /** A SimpleForm of text only buttons; the response is the tapped button's index. */
     public boolean show(Player player, String title, String content, List<String> labels,
                         IntConsumer response, Runnable close) {
-        List<Button> buttons = List.copyOf(labels).stream().map(label -> new Button(label, null)).toList();
-        return showButtons(player, title, content, buttons, response, close);
+        return showButtons(player, title, content, labels.stream().map(Button::new).toList(), response, close);
     }
 
-    /** Like {@link #show}, with an optional image on each button. A Bedrock client loads URL images itself. */
-    public boolean showButtons(Player player, String title, String content, List<Button> buttonList,
+    /** A SimpleForm whose buttons can use a resource pack texture or a web image. */
+    public boolean showButtons(Player player, String title, String content, List<Button> choices,
                                IntConsumer response, Runnable close) {
         requireTitle(title);
-        List<Button> buttons = List.copyOf(buttonList);
+        List<Button> buttons = List.copyOf(choices);
         Objects.requireNonNull(response, "response");
         Objects.requireNonNull(close, "close");
         if (buttons.isEmpty()) throw new IllegalArgumentException("A button form needs at least one button.");
@@ -61,11 +64,34 @@ public final class BedrockForms implements AutoCloseable {
                 }), () -> dispatch(pending, close)));
     }
 
-    /** Native CustomForm inputs use Bedrock's Submit action; supplied limits are enforced on the server. */
+    /** A native ModalForm with two buttons: true for the first button, false for the second, close when dismissed. */
+    public boolean showModal(Player player, String title, String content, String firstLabel, String secondLabel,
+                             Consumer<Boolean> response, Runnable close) {
+        requireTitle(title);
+        Objects.requireNonNull(firstLabel, "firstLabel");
+        Objects.requireNonNull(secondLabel, "secondLabel");
+        Objects.requireNonNull(response, "response");
+        Objects.requireNonNull(close, "close");
+        PendingForm pending = begin(player);
+        if (pending == null) return false;
+        return send(pending, () -> transport.showModal(player.getUniqueId(), title,
+                Objects.requireNonNullElse(content, ""), firstLabel, secondLabel,
+                first -> dispatch(pending, () -> response.accept(first)), () -> dispatch(pending, close)));
+    }
+
+    /**
+     * Native CustomForm inputs use Bedrock's Submit action; supplied limits are enforced on the server.
+     * The save hint is added only when the content does not already mention Submit.
+     */
     public boolean showFields(Player player, String title, String content, List<Field> fields,
                               Consumer<List<String>> response, Runnable close) {
-        return fields(player, title, Objects.requireNonNullElse(content, "") + "\nChoose Submit to save your changes.",
-                fields, response, close);
+        return fields(player, title, withSubmitHint(content), fields, response, close);
+    }
+
+    static String withSubmitHint(String content) {
+        String text = Objects.requireNonNullElse(content, "");
+        if (submitWord.matcher(text).find()) return text;
+        return text.isBlank() ? submitHint : text + "\n" + submitHint;
     }
 
     /** Like {@link #showFields} without the save hint, for copyable text such as a sign-in link. */
@@ -166,7 +192,7 @@ public final class BedrockForms implements AutoCloseable {
         Plugin floodgate = plugin.getServer().getPluginManager().getPlugin("floodgate");
         if (floodgate == null) return null;
         if (!floodgate.isEnabled()) {
-            throw new IllegalStateException("Installed Floodgate must be enabled before Hill: Minecraft Edition forms start.");
+            throw new IllegalStateException("Installed Floodgate must be enabled before Hill175 forms start.");
         }
         try {
             return new FloodgateTransport(floodgate.getClass().getClassLoader());
@@ -189,12 +215,14 @@ public final class BedrockForms implements AutoCloseable {
         }
     }
 
-    /** One form button. The image is an http(s) URL the client downloads or a path inside a resource pack, or null. */
+    /** A form button with an optional texture path or web image URL. */
     public record Button(String label, String image) {
         public Button {
-            Objects.requireNonNull(label, "label");
+            label = Objects.requireNonNullElse(label, "");
             if (image != null && image.isBlank()) image = null;
         }
+
+        public Button(String label) { this(label, null); }
     }
 
     // Identity equality is intentional: opening an identical form invalidates every earlier response.
@@ -206,13 +234,10 @@ public final class BedrockForms implements AutoCloseable {
 
     interface FormTransport {
         boolean isBedrock(UUID playerId);
-        boolean show(UUID playerId, String title, String content, List<String> buttons,
-                     IntConsumer response, Runnable close);
-        /** Transports that cannot draw button images fall back to text-only buttons. */
-        default boolean showButtons(UUID playerId, String title, String content, List<Button> buttons,
-                                    IntConsumer response, Runnable close) {
-            return show(playerId, title, content, buttons.stream().map(Button::label).toList(), response, close);
-        }
+        boolean showButtons(UUID playerId, String title, String content, List<Button> buttons,
+                            IntConsumer response, Runnable close);
+        boolean showModal(UUID playerId, String title, String content, String firstLabel, String secondLabel,
+                          Consumer<Boolean> response, Runnable close);
         boolean showFields(UUID playerId, String title, String content, List<Field> fields,
                            Consumer<List<String>> response, Runnable close);
         void close(UUID playerId);
@@ -225,18 +250,23 @@ public final class BedrockForms implements AutoCloseable {
         private final Method closeForm;
         private final Method simpleBuilder;
         private final Method customBuilder;
+        private final Method modalBuilder;
         private final Method title;
         private final Method content;
         private final Method button;
         private final Method imageButton;
-        private final Object urlImage;
         private final Object pathImage;
+        private final Object urlImage;
+        private final Method modalContent;
+        private final Method firstButton;
+        private final Method secondButton;
         private final Method label;
         private final Method input;
         private final Method build;
         private final Method validHandler;
         private final Method closeHandler;
         private final Method clickedButtonId;
+        private final Method clickedFirst;
         private final Method inputAt;
 
         private FloodgateTransport(ClassLoader loader) throws ReflectiveOperationException {
@@ -245,26 +275,32 @@ public final class BedrockForms implements AutoCloseable {
             Class<?> builderType = load(loader, "org.geysermc.cumulus.form.util.FormBuilder");
             Class<?> simpleType = load(loader, "org.geysermc.cumulus.form.SimpleForm");
             Class<?> customType = load(loader, "org.geysermc.cumulus.form.CustomForm");
-            Class<?> imageKind = load(loader, "org.geysermc.cumulus.util.FormImage$Type");
-            api =apiType.getMethod("getInstance").invoke(null);
+            Class<?> modalType = load(loader, "org.geysermc.cumulus.form.ModalForm");
+            Class<?> imageType = load(loader, "org.geysermc.cumulus.util.FormImage$Type");
+            api = apiType.getMethod("getInstance").invoke(null);
             if (api == null) throw new IllegalStateException("Floodgate's forms API is unavailable.");
             isBedrock = apiType.getMethod("isFloodgatePlayer", UUID.class);
             sendForm = apiType.getMethod("sendForm", UUID.class, formType);
             closeForm = apiType.getMethod("closeForm", UUID.class);
             simpleBuilder = simpleType.getMethod("builder");
             customBuilder = customType.getMethod("builder");
+            modalBuilder = modalType.getMethod("builder");
+            pathImage = imageType.getField("PATH").get(null);
+            urlImage = imageType.getField("URL").get(null);
             title = builderType.getMethod("title", String.class);
             build = builderType.getMethod("build");
             validHandler = builderType.getMethod("validResultHandler", Consumer.class);
             closeHandler = builderType.getMethod("closedOrInvalidResultHandler", Runnable.class);
             content = simpleBuilder.getReturnType().getMethod("content", String.class);
             button = simpleBuilder.getReturnType().getMethod("button", String.class);
-            imageButton = simpleBuilder.getReturnType().getMethod("button", String.class, imageKind, String.class);
-            urlImage = imageKind.getField("URL").get(null);
-            pathImage = imageKind.getField("PATH").get(null);
-            label =customBuilder.getReturnType().getMethod("label", String.class);
+            imageButton = simpleBuilder.getReturnType().getMethod("button", String.class, imageType, String.class);
+            modalContent = modalBuilder.getReturnType().getMethod("content", String.class);
+            firstButton = modalBuilder.getReturnType().getMethod("button1", String.class);
+            secondButton = modalBuilder.getReturnType().getMethod("button2", String.class);
+            label = customBuilder.getReturnType().getMethod("label", String.class);
             input = customBuilder.getReturnType().getMethod("input", String.class, String.class, String.class);
             clickedButtonId = load(loader, "org.geysermc.cumulus.response.SimpleFormResponse").getMethod("clickedButtonId");
+            clickedFirst = load(loader, "org.geysermc.cumulus.response.ModalFormResponse").getMethod("clickedFirst");
             inputAt = load(loader, "org.geysermc.cumulus.response.CustomFormResponse").getMethod("asInput", int.class);
         }
 
@@ -272,32 +308,32 @@ public final class BedrockForms implements AutoCloseable {
         public boolean isBedrock(UUID playerId) { return (boolean) invoke(isBedrock, api, playerId); }
 
         @Override
-        public boolean show(UUID playerId, String formTitle, String formContent, List<String> buttons,
-                            IntConsumer response, Runnable close) {
-            return showButtons(playerId, formTitle, formContent,
-                    buttons.stream().map(text -> new Button(text, null)).toList(), response, close);
-        }
-
-        @Override
         public boolean showButtons(UUID playerId, String formTitle, String formContent, List<Button> buttons,
                                    IntConsumer response, Runnable close) {
             Object builder = invoke(simpleBuilder, null);
             invoke(title, builder, formTitle);
             invoke(content, builder, formContent);
-            buttons.forEach(entry -> addButton(builder, entry));
+            buttons.forEach(choice -> addButton(builder, choice));
             return send(playerId, builder, value -> response.accept((int) invoke(clickedButtonId, value)), close);
         }
 
-        private void addButton(Object builder, Button entry) {
-            if (entry.image() == null) {
-                invoke(button, builder, entry.label());
-                return;
+        private void addButton(Object builder, Button choice) {
+            if (choice.image() == null) invoke(button, builder, choice.label());
+            else {
+                boolean webImage = choice.image().startsWith("https://") || choice.image().startsWith("http://");
+                invoke(imageButton, builder, choice.label(), webImage ? urlImage : pathImage, choice.image());
             }
-            invoke(imageButton, builder, entry.label(), isWebImage(entry.image()) ? urlImage : pathImage, entry.image());
         }
 
-        private static boolean isWebImage(String image) {
-            return image.startsWith("https://") || image.startsWith("http://");
+        @Override
+        public boolean showModal(UUID playerId, String formTitle, String formContent, String firstLabel,
+                                 String secondLabel, Consumer<Boolean> response, Runnable close) {
+            Object builder = invoke(modalBuilder, null);
+            invoke(title, builder, formTitle);
+            invoke(modalContent, builder, formContent);
+            invoke(firstButton, builder, firstLabel);
+            invoke(secondButton, builder, secondLabel);
+            return send(playerId, builder, value -> response.accept((boolean) invoke(clickedFirst, value)), close);
         }
 
         @Override

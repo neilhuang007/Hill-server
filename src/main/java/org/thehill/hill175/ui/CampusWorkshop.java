@@ -39,11 +39,21 @@ public final class CampusWorkshop implements CommandExecutor, TabCompleter {
 
     public void select(Player player, CampusMapMenu.Selection selection) {
         if (!competition.isAuthenticated(player)) return;
-        if (competition.personalCampusesEnabled()) {
-            if (competition.currentEntry(player).filter(competition::isPersonalCampus).isEmpty()
-                    && !competition.home(player)) return;
-        } else if (!competition.enterSharedCampus(player)) return;
+        boolean personal = competition.personalCampusesEnabled();
+        boolean alreadyInCampus = personal && competition.currentEntry(player).filter(competition::isPersonalCampus).isPresent();
+        if (!alreadyInCampus) {
+            // Entering a campus is asynchronous: continue to the chosen place once the player has arrived.
+            java.util.function.Consumer<Boolean> arrival = arrived -> { if (arrived) travelWithinCampus(player, selection); };
+            boolean started = personal ? competition.home(player, arrival) : competition.enterSharedCampus(player, arrival);
+            if (started) player.closeInventory();
+            return;
+        }
         player.closeInventory();
+        travelWithinCampus(player, selection);
+    }
+
+    private void travelWithinCampus(Player player, CampusMapMenu.Selection selection) {
+        if (!player.isOnline()) return;
         if (selection.building() != null) competition.travelToBuilding(player, selection.building().id());
         else if (!selection.entireCampus()) competition.travelToCampusPoint(player, selection.x(), selection.z());
         player.sendMessage(Component.text(competition.personalCampusesEnabled()

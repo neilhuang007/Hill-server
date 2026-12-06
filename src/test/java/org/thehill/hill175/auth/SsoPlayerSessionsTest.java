@@ -212,12 +212,68 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
-    void expiryRevokesAuthorizationImmediatelyAndThenClosesTheConnection() {
+    void aConnectedPlayerKeepsTheSessionPastTheFirstLease() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
         f.sessions.connect(player);
         f.finishBrowser(player);
-        f.clock.now = f.clock.now.plusSeconds(1800);
+        Instant firstExpiry = f.sessions.session(player).orElseThrow().expiresAt();
+        f.sessions.expireSessions(ignored -> fail("A healthy session must not be closed."));
+        verify(f.backend, never()).requireParticipantAdmission(anyString());
+        assertEquals(firstExpiry, f.sessions.session(player).orElseThrow().expiresAt());
+        f.clock.now = firstExpiry.minusSeconds(120);
+        f.sessions.expireSessions(ignored -> fail("A renewable session must not be closed."));
+        verify(f.backend).requireParticipantAdmission(PARTICIPANT);
+        f.clock.now = firstExpiry.plusSeconds(600);
+        assertTrue(f.sessions.session(player).orElseThrow().expiresAt().isAfter(f.clock.now));
+        f.sessions.expireSessions(ignored -> fail("A renewed session must not be closed."));
+        verify(player, never()).kick(any(Component.class));
+    }
+
+    @Test
+    void renewalStillRemovesAPlayerWhoseIdentityIsNoLongerAdmitted() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        f.finishBrowser(player);
+        doThrow(new SsoException("This Hill account is banned from this server.")).when(f.backend).requireParticipantAdmission(PARTICIPANT);
+        f.clock.now = f.clock.now.plusSeconds(1700);
+        List<Player> savedBeforeClosing = new ArrayList<>();
+        doAnswer(ignored -> {
+            assertEquals(List.of(player), savedBeforeClosing);
+            return null;
+        }).when(player).kick(any(Component.class));
+        f.sessions.expireSessions(savedBeforeClosing::add);
+        verify(player).kick(any(Component.class));
+        assertTrue(f.sessions.session(player).isEmpty());
+    }
+
+    @Test
+    void administratorSessionsAreNeverRenewedOrChecked() {
+        Fixture f = new Fixture();
+        Player player = f.player("Visitor");
+        f.sessions.connect(player);
+        var administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
+        when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
+                .thenReturn(administrator);
+        f.sessions.admitAdministrator(player);
+        f.clock.now = f.clock.now.plusSeconds(86_400);
+        f.sessions.expireSessions(ignored -> fail("An administrator must stay connected."));
+        verify(f.backend, never()).requireParticipantAdmission(anyString());
+        assertTrue(f.sessions.session(player).isPresent());
+    }
+
+    @Test
+    void expiryRevokesAuthorizationImmediatelyAndThenClosesTheConnection() {
+        Fixture f = new Fixture();
+        Player player = f.player("Builder");
+        f.sessions.connect(player);
+        doReturn(new VerifiedSession(PARTICIPANT, "Staff Member",
+                f.clock.now.plusSeconds(1800), org.thehill.hill175.access.ServerRole.STAFF)).when(f.backend).finishBrowserSignIn(any());
+        f.finishBrowser(player);
+        f.clock.now = f.clock.now.plusSeconds(1600);
+        f.sessions.expireSessions(ignored -> fail("The verified role is still current."));
+        f.clock.now = f.clock.now.plusSeconds(200);
         assertTrue(f.sessions.session(player).isEmpty());
         List<Player> savedBeforeClosing = new ArrayList<>();
         doAnswer(ignored -> {

@@ -48,6 +48,7 @@ import java.util.Set;
 
 public final class MenuModule implements Listener {
     private static final int VISIT_PAGE_SIZE = 45;
+    private static final String bedrockSubtitleColor = "§8";
     private static final Key SAVE_SUBMISSION_ACTION = Key.key("hill175", "save_submission");
     private static final Key CANCEL_SUBMISSION_ACTION = Key.key("hill175", "cancel_submission");
 
@@ -443,11 +444,12 @@ public final class MenuModule implements Listener {
     private boolean showNativeCampusMap(Player player, boolean selecting) {
         if (!bedrockForms.isBedrock(player)) return false;
         List<BuildingCatalog.Building> buildings = worlds.buildings();
-        List<String> buttons = new ArrayList<>(buildings.stream().map(BuildingCatalog.Building::name).toList());
+        List<String> buttons = new ArrayList<>(buildings.stream().map(MenuModule::buildingLabel).toList());
         buttons.add("Back to projects");
         UUID switchId = buildingSwitches.get(player.getUniqueId());
         sessions.remove(player.getUniqueId());
-        return bedrockForms.show(player, "Hill Campus Map",
+        // Not the campus map title: that title selects the Bedrock pack's map layout, whose buttons are the school map destinations.
+        return bedrockForms.show(player, buildingListTitle(selecting),
                 selecting ? "Choose a building to make your own. Tap a building on the map to see more."
                         : "Tap a building to explore it. Editing remains limited to your project's saved boundary.",
                 buttons, index -> {
@@ -463,6 +465,16 @@ public final class MenuModule implements Listener {
                         else showBuildingDirections(player, building.id());
                     }
                 }, () -> {});
+    }
+
+    /** The building label shared by the Bedrock list and the Java chest list: "#6 Alumni Chapel", as on the held chart. */
+    static String buildingLabel(BuildingCatalog.Building building) {
+        return "#" + building.mapNumber() + " " + building.name();
+    }
+
+    /** Title of the Bedrock list and the Java chest list of buildings; never the pack-routed campus map title. */
+    static String buildingListTitle(boolean selecting) {
+        return selecting ? "Choose a Hill Building" : "Campus Navigation";
     }
 
     public void requestCameraSave(Player player, int slot) {
@@ -500,7 +512,7 @@ public final class MenuModule implements Listener {
         page = Math.max(0, Math.min(page, lastPage));
         HillMenuHolder holder = new HillMenuHolder();
         Inventory inventory = createInventory(holder, 54,
-                Component.text(selecting ? "Choose a Hill Building" : "Campus Navigation", NamedTextColor.GOLD));
+                Component.text(buildingListTitle(selecting), NamedTextColor.GOLD));
         holder.inventory = inventory;
         MenuSession session = new MenuSession(inventory);
         fill(inventory, Material.GRAY_STAINED_GLASS_PANE);
@@ -511,7 +523,7 @@ public final class MenuModule implements Listener {
         for (int offset = 0; offset < pageSize && page * pageSize + offset < buildings.size(); offset++) {
             BuildingCatalog.Building building = buildings.get(page * pageSize + offset);
             int slot = 10 + (offset / 7) * 9 + offset % 7;
-            inventory.setItem(slot, item(Material.BRICKS, "#" + building.mapNumber() + " " + building.name(),
+            inventory.setItem(slot, item(Material.BRICKS, buildingLabel(building),
                     List.of(building.width() + " x " + building.depth() + " blocks, plus outdoor space",
                             selecting ? "Click to preview your choice." : "Click to show location and direction."), NamedTextColor.WHITE));
             session.actions.put(slot, new MenuAction(selecting ? ActionType.PREVIEW_BUILDING : ActionType.BUILDING_DIRECTIONS,
@@ -539,7 +551,7 @@ public final class MenuModule implements Listener {
             holder.inventory = inventory;
             MenuSession session = new MenuSession(inventory);
             fill(inventory, Material.GRAY_STAINED_GLASS_PANE);
-            inventory.setItem(4, item(Material.BRICKS, "#" + building.mapNumber() + " " + building.name(),
+            inventory.setItem(4, item(Material.BRICKS, buildingLabel(building),
                     List.of("Original building: " + building.width() + " x " + building.depth() + " blocks",
                             "Private campus copy with outdoor space.", "Change walls, roof, rooms and furnishings."), NamedTextColor.GOLD));
             inventory.setItem(11, item(Material.LIME_CONCRETE, action.entryId == null ? "Build Here" : "Replace Entry with This Building",
@@ -918,6 +930,32 @@ public final class MenuModule implements Listener {
         openSubmissionDialog(player, entry, newlyCreated, entry.title(), entry.description());
     }
 
+    /** The native form for Bedrock. Closing it behaves like Back Without Saving in the Java dialog. */
+    private boolean showBedrockSubmissionDetails(Player player, Entry entry, boolean newlyCreated,
+                                                 String initialTitle, String initialDescription) {
+        return bedrockForms.showFields(player, "About your build", "Add a title and a short description.",
+                List.of(new BedrockForms.Field("title", "Build title", initialTitle, Entry.MAX_TITLE_LENGTH),
+                        new BedrockForms.Field("description", "Description", initialDescription, Entry.MAX_DESCRIPTION_LENGTH)),
+                values -> saveBedrockSubmissionDetails(player, entry, newlyCreated, values),
+                () -> cancelSubmissionDetails(player, entry, newlyCreated));
+    }
+
+    private void saveBedrockSubmissionDetails(Player player, Entry entry, boolean newlyCreated, List<String> values) {
+        CompetitionModule.DetailsUpdateResult result = competition.saveSubmissionDetails(
+                player, entry, values.get(0).trim(), values.get(1).trim());
+        if (result == CompetitionModule.DetailsUpdateResult.SAVED) openEntryDetails(player, entry);
+        else if (result == CompetitionModule.DetailsUpdateResult.INVALID_DETAILS)
+            openSubmissionDialog(player, entry, newlyCreated, values.get(0), values.get(1));
+    }
+
+    private void cancelSubmissionDetails(Player player, Entry entry, boolean newlyCreated) {
+        if (newlyCreated) {
+            player.sendMessage(Component.text("Your building is ready. Add a title later in Entry Controls.", NamedTextColor.GREEN));
+            return;
+        }
+        Bukkit.getScheduler().runTaskLater(plugin, () -> openEntryDetails(player, entry), 1L);
+    }
+
     private void openSubmissionDialog(
             Player player,
             Entry entry,
@@ -925,19 +963,10 @@ public final class MenuModule implements Listener {
             String initialTitle,
             String initialDescription
     ) {
-        if (bedrockForms.showFields(player, "About your build", "Add a title and a short description. Choose Submit to save.",
-                List.of(new BedrockForms.Field("title", "Build title", initialTitle, Entry.MAX_TITLE_LENGTH),
-                        new BedrockForms.Field("description", "Description", initialDescription, Entry.MAX_DESCRIPTION_LENGTH)),
-                values -> {
-                    CompetitionModule.DetailsUpdateResult result = competition.saveSubmissionDetails(
-                            player, entry, values.get(0).trim(), values.get(1).trim());
-                    if (result == CompetitionModule.DetailsUpdateResult.SAVED) openEntryDetails(player, entry);
-                    else if (result == CompetitionModule.DetailsUpdateResult.INVALID_DETAILS)
-                        openSubmissionDialog(player, entry, false, values.get(0), values.get(1));
-                }, () -> {})) return;
         player.sendMessage(Component.text("[Hill: Minecraft Edition] ", NamedTextColor.GOLD, TextDecoration.BOLD)
                 .append(Component.text("Add a title and description whenever you're ready.", NamedTextColor.YELLOW)
                         .decoration(TextDecoration.BOLD, false)));
+        if (showBedrockSubmissionDetails(player, entry, newlyCreated, initialTitle, initialDescription)) return;
         DialogBase base = DialogBase.builder(Component.text("Submission Details", NamedTextColor.GOLD))
                 .externalTitle(Component.text("Edit Hill: Minecraft Edition Submission"))
                 .canCloseWithEscape(true)
@@ -1200,11 +1229,7 @@ public final class MenuModule implements Listener {
         }
         competition.entry(prompt.entryId()).ifPresent(entry -> {
             if (event.getIdentifier().equals(CANCEL_SUBMISSION_ACTION)) {
-                if (prompt.newlyCreated()) {
-                    player.sendMessage(Component.text("Your building is ready. Add a title later in Entry Controls.", NamedTextColor.GREEN));
-                } else {
-                    Bukkit.getScheduler().runTaskLater(plugin, () -> openEntryDetails(player, entry), 1L);
-                }
+                cancelSubmissionDetails(player, entry, prompt.newlyCreated());
                 return;
             }
 
@@ -1310,35 +1335,49 @@ public final class MenuModule implements Listener {
     /** Use touch-friendly native actions on Bedrock and inventory controls on Java. */
     private void presentMenu(Player player, MenuSession session) {
         sessions.put(player.getUniqueId(), session);
-        if (bedrockForms.isBedrock(player)) {
-            player.closeInventory();
-            List<Integer> slots = session.actions.keySet().stream().sorted().toList();
-            List<String> labels = slots.stream().map(slot -> {
-                ItemMeta meta = session.inventory.getItem(slot).getItemMeta();
-                String label = plain(meta.displayName());
-                List<Component> lore = meta.lore();
-                if (lore != null && !lore.isEmpty()) label += "\n" + plain(lore.getFirst());
-                return label;
-            }).toList();
-            List<String> descriptions = new ArrayList<>();
-            for (int slot = 0; slot < session.inventory.getSize(); slot++) {
-                if (session.actions.containsKey(slot)) continue;
-                ItemStack card = session.inventory.getItem(slot);
-                if (card == null || !card.hasItemMeta()) continue;
-                ItemMeta meta = card.getItemMeta();
-                if (plain(meta.displayName()).isBlank()) continue;
-                descriptions.add(plain(meta.displayName()));
-                if (meta.hasLore()) descriptions.addAll(meta.lore().stream().map(MenuModule::plain).toList());
-            }
-            String content = String.join("\n", descriptions);
-            String title = plain(((HillMenuHolder) session.inventory.getHolder()).title);
-            if (bedrockForms.show(player, title, content, labels, index -> {
-                if (sessions.get(player.getUniqueId()) != session || index < 0 || index >= slots.size()) return;
-                sessions.remove(player.getUniqueId(), session);
-                executeAction(player, session.actions.get(slots.get(index)));
-            }, () -> sessions.remove(player.getUniqueId(), session))) return;
-        }
+        if (bedrockForms.isBedrock(player) && showBedrockMenu(player, session)) return;
         player.openInventory(session.inventory);
+    }
+
+    /** Actionable slots become buttons in slot order with an image and a gray first lore line; the rest is text. */
+    private boolean showBedrockMenu(Player player, MenuSession session) {
+        player.closeInventory();
+        List<Integer> slots = session.actions.keySet().stream()
+                .filter(slot -> session.inventory.getItem(slot) != null).sorted().toList();
+        if (slots.isEmpty()) return false;
+        List<BedrockForms.Button> buttons = slots.stream().map(slot -> menuButton(session.inventory.getItem(slot))).toList();
+        String title = plain(((HillMenuHolder) session.inventory.getHolder()).title);
+        return bedrockForms.showButtons(player, title, menuContent(session), buttons, index -> {
+            if (sessions.get(player.getUniqueId()) != session || index < 0 || index >= slots.size()) return;
+            sessions.remove(player.getUniqueId(), session);
+            executeAction(player, session.actions.get(slots.get(index)));
+        }, () -> sessions.remove(player.getUniqueId(), session));
+    }
+
+    private static BedrockForms.Button menuButton(ItemStack stack) {
+        ItemMeta meta = stack.getItemMeta();
+        String label = plain(meta.displayName());
+        List<Component> lore = meta.lore();
+        if (lore != null && !lore.isEmpty() && !plain(lore.getFirst()).isBlank()) {
+            label += "\n" + bedrockSubtitleColor + plain(lore.getFirst());
+        }
+        return BedrockIcons.button(label, stack.getType());
+    }
+
+    private static String menuContent(MenuSession session) {
+        List<String> blocks = new ArrayList<>();
+        for (int slot = 0; slot < session.inventory.getSize(); slot++) {
+            if (session.actions.containsKey(slot)) continue;
+            ItemStack card = session.inventory.getItem(slot);
+            if (card == null || !card.hasItemMeta()) continue;
+            ItemMeta meta = card.getItemMeta();
+            if (plain(meta.displayName()).isBlank()) continue;
+            List<String> lines = new ArrayList<>();
+            lines.add(plain(meta.displayName()));
+            if (meta.hasLore()) lines.addAll(meta.lore().stream().map(MenuModule::plain).toList());
+            blocks.add(String.join("\n", lines));
+        }
+        return String.join("\n\n", blocks);
     }
 
     private static String plain(Component text) {

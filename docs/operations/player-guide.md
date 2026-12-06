@@ -91,7 +91,7 @@ can use these commands, and only in their own campus. To share a build, use
 
 ## Entering your campus
 
-Each sign in lasts up to 30 minutes. When it expires, reconnect and sign in with Microsoft or your existing server password.
+Players stay signed in while connected as long as the server still allows the account. Staff using an elevated Microsoft role sign in again when that verification expires. If you reconnect, sign in again with Microsoft or your existing server password.
 
 Authenticate your Java and Bedrock accounts using the same Hill account to share
 your personal campus, guest invitations and legacy competition ownership. Only one linked account may play at a time. Bedrock requires operators to

@@ -189,11 +189,13 @@ public final class CampusBackupService implements CommandExecutor, TabCompleter,
         if (available.isEmpty()) { sender.sendMessage("No campus backups yet. Recovery points are saved every five minutes."); return; }
         int pageCount = Math.max(1, (available.size() + 9) / 10);
         if (page < 1 || page > pageCount) throw new IllegalArgumentException("Choose a backup page from 1 to " + pageCount + ".");
-        sender.sendMessage("Campus recovery points, page " + page + " of " + pageCount + ". Click to prepare a restore; restoring requires a restart.");
-        available.stream().skip((long) (page - 1) * 10).limit(10).forEach(id -> sender.sendMessage(Component.text(id)
+        var bedrockForm = org.thehill.hill175.ui.BedrockChat.batch(sender, "Campus backups")
+                .sendText("Campus recovery points, page " + page + " of " + pageCount + ". Click to prepare a restore; restoring requires a restart.");
+        available.stream().skip((long) (page - 1) * 10).limit(10).forEach(id -> bedrockForm.send(Component.text(id)
                 .clickEvent(ClickEvent.suggestCommand("/campusbackup restore " + id + " confirm"))));
-        if (page < pageCount) sender.sendMessage(Component.text("[Older backups]").clickEvent(ClickEvent.runCommand("/campusbackup list " + (page + 1))));
-        if (page > 1) sender.sendMessage(Component.text("[Newer backups]").clickEvent(ClickEvent.runCommand("/campusbackup list " + (page - 1))));
+        if (page < pageCount) bedrockForm.send(Component.text("[Older backups]").clickEvent(ClickEvent.runCommand("/campusbackup list " + (page + 1))));
+        if (page > 1) bedrockForm.send(Component.text("[Newer backups]").clickEvent(ClickEvent.runCommand("/campusbackup list " + (page - 1))));
+        bedrockForm.open();
     }
 
     private void restore(CommandSender sender, String[] arguments) throws IOException {

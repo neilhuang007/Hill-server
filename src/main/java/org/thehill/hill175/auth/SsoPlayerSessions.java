@@ -39,6 +39,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     /** A sign-in link with less than this left is replaced rather than shown again. */
     private static final Duration LINK_REUSE_MARGIN = Duration.ofSeconds(60);
     private static final Duration LINK_REMINDER_INTERVAL = Duration.ofSeconds(20);
+    private static final Duration LEASE_RENEW_MARGIN = Duration.ofMinutes(5);
     private static final long REOPEN_TICKS = 5L;
     private static final int MAX_LINK_RETRIES = 3;
     private static final String BEDROCK_PREFIX = "bedrock:";
@@ -530,24 +531,43 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
     }
 
+    /**
+     * Renew connected player sessions while the identity is admitted. Elevated roles keep their verified expiry.
+     */
     public void expireSessions(Consumer<Player> beforeClosing) {
         nameplates.tick();
+        Instant now = clock.instant();
         for (Player player : plugin.getServer().getOnlinePlayers()) {
-            if (!sessions.containsKey(player.getUniqueId())) {
+            VerifiedSession session = sessions.get(player.getUniqueId());
+            if (session == null) {
                 finishBrowserIfReady(player);
                 continue;
             }
-            if (session(player).isEmpty()) {
-                // Save gameplay state before either kick or the next authentication-lock teleport.
-                try {
-                    beforeClosing.accept(player);
-                } catch (RuntimeException exception) {
-                    plugin.getLogger().severe("Could not save gameplay state before an expired school session was closed.");
-                }
-                disconnect(player);
-                player.kick(Component.text("Your Hill verification expired. Reconnect and sign in again."));
+            if (renewLease(player, session, now)) continue;
+            // Save gameplay state before either kick or the next authentication-lock teleport.
+            try {
+                beforeClosing.accept(player);
+            } catch (RuntimeException exception) {
+                plugin.getLogger().severe("Could not save gameplay state before a revoked school session was closed.");
             }
+            disconnect(player);
+            player.kick(Component.text("Your Hill verification ended. Reconnect and sign in again."));
         }
+    }
+
+    private boolean renewLease(Player player, VerifiedSession session, Instant now) {
+        if (session.expiresAt().isAfter(now.plus(LEASE_RENEW_MARGIN))) return true;
+        if (!session.renewablePlayer()) {
+            return session.expiresAt().isAfter(now);
+        }
+        if (closed || connections.get(player.getUniqueId()) == null) return false;
+        try {
+            service.requireParticipantAdmission(session.participantKey());
+        } catch (RuntimeException revoked) {
+            return false;
+        }
+        sessions.replace(player.getUniqueId(), session, session.withExpiry(now.plus(MicrosoftSsoService.LEASE_LIFETIME)));
+        return true;
     }
 
     public void displayRoleName(Player player, Component name) {

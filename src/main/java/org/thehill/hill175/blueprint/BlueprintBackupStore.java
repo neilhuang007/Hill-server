@@ -5,12 +5,29 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
 import java.util.UUID;
 
 public final class BlueprintBackupStore {
+    /** The source that is the saved blueprint world; everything else is small journal state. */
+    static final String CANONICAL = "canonical";
+
+    /** Something that can fail with an IO error. */
+    @FunctionalInterface
+    interface Action {
+        void run() throws IOException;
+    }
+
+    /** Lets the caller hold the journal folders still while they are copied. */
+    @FunctionalInterface
+    interface Guard {
+        Guard NONE = Action::run;
+        void around(Action copy) throws IOException;
+    }
+
     private final Path folder;
 
     public BlueprintBackupStore(Path folder) throws IOException {
@@ -19,15 +36,34 @@ public final class BlueprintBackupStore {
     }
 
     public String capture(Map<String, Path> sources, String reason) throws IOException {
+        return capture(sources, reason, Guard.NONE);
+    }
+
+    /**
+     * Copies and checksums every source. The world is copied first without any hold; all other sources are copied
+     * together inside {@code guard}, so they describe one moment. A failed capture leaves nothing behind.
+     */
+    String capture(Map<String, Path> sources, String reason, Guard guard) throws IOException {
         String id = Instant.now().toString().replace(':', '_') + "_" + UUID.randomUUID().toString().substring(0, 8);
         Path pending = BlueprintFiles.child(folder, id + ".partial");
         Files.createDirectory(pending);
-        Properties manifest = new Properties();
-        manifest.setProperty("createdAt", Instant.now().toString());
-        manifest.setProperty("reason", reason);
-        for (var source : sources.entrySet()) captureSource(pending, source.getKey(), source.getValue(), manifest);
-        BlueprintFiles.writeProperties(pending.resolve("manifest.properties"), manifest);
-        BlueprintFiles.move(pending, BlueprintFiles.child(folder, id));
+        try {
+            Properties manifest = new Properties();
+            manifest.setProperty("createdAt", Instant.now().toString());
+            manifest.setProperty("reason", reason);
+            Map<String, Path> state = new LinkedHashMap<>(sources);
+            Path world = state.remove(CANONICAL);
+            if (world != null) captureSource(pending, CANONICAL, world, manifest);
+            guard.around(() -> {
+                for (var source : state.entrySet()) captureSource(pending, source.getKey(), source.getValue(), manifest);
+            });
+            BlueprintFiles.writeProperties(pending.resolve("manifest.properties"), manifest);
+            BlueprintFiles.move(pending, BlueprintFiles.child(folder, id));
+        } catch (IOException | RuntimeException exception) {
+            try { deleteTree(pending); }
+            catch (IOException cleanup) { exception.addSuppressed(cleanup); }
+            throw exception;
+        }
         verify(id);
         return id;
     }
@@ -46,6 +82,13 @@ public final class BlueprintBackupStore {
                 String relative = pending.relativize(file).toString().replace('\\', '/');
                 manifest.setProperty("sha256." + relative, BlueprintFiles.digest(file));
             }
+        }
+    }
+
+    private static void deleteTree(Path folder) throws IOException {
+        if (!Files.exists(folder)) return;
+        try (var paths = Files.walk(folder)) {
+            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);
         }
     }
 

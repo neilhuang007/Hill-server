@@ -11,23 +11,55 @@ import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
+import java.util.WeakHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
+/**
+ * Survival inventories, resume intents and death markers.
+ *
+ * <p>Every value the server needs is kept in memory (loaded from disk at most once per player), so
+ * reads never wait for IO after the first lookup. Writes are coalesced per file and performed by a
+ * background writer in submission order. Call {@link #flush()} to wait for pending writes and
+ * {@link #closeAll()} on plugin disable so nothing is lost at shutdown.
+ */
 public final class SurvivalInventoryStore {
     private static final String INVENTORY_DIRECTORY = "survival-inventories";
     private static final String RESUME_INTENT_DIRECTORY = "survival-resume-intent";
     private static final String DEATH_PENDING_DIRECTORY = "survival-death-pending";
     private static final String RESUME_INTENT_CONTENT = "version: 1\nactive: true\n";
     private static final String DEATH_PENDING_CONTENT = "version: 1\ndeath-pending: true\n";
+    private static final int MAX_CACHED_STATES = 256;
+    private static final long DEFAULT_COALESCE_MILLIS = 200L;
+    private static final long DEFAULT_RETRY_MILLIS = 5_000L;
+    private static final long DEFAULT_FLUSH_TIMEOUT_MILLIS = 10_000L;
+    private static final Set<SurvivalInventoryStore> LIVE_STORES =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
+
+    /** One queued change to a single file; applied on the writer thread. */
+    @FunctionalInterface
+    private interface FileChange {
+        void apply(Path target) throws IOException;
+    }
 
     private final Path inventoryDirectory;
     private final Path resumeIntentDirectory;
     private final Path deathPendingDirectory;
     private final Logger logger;
+    private final long flushTimeoutMillis;
+    private final CoalescingWriter<Path, FileChange> writer;
+    private final Map<UUID, Optional<SurvivalPlayerState>> stateCache;
+    private final Map<UUID, Boolean> activeCache = new HashMap<>();
+    private final Map<UUID, Boolean> deathPendingCache = new HashMap<>();
 
     public SurvivalInventoryStore(File dataFolder, Logger logger) {
         this(
@@ -53,10 +85,33 @@ public final class SurvivalInventoryStore {
             Path deathPendingDirectory,
             Logger logger
     ) {
+        this(inventoryDirectory, resumeIntentDirectory, deathPendingDirectory, logger,
+                DEFAULT_COALESCE_MILLIS, DEFAULT_RETRY_MILLIS, DEFAULT_FLUSH_TIMEOUT_MILLIS);
+    }
+
+    SurvivalInventoryStore(
+            Path inventoryDirectory,
+            Path resumeIntentDirectory,
+            Path deathPendingDirectory,
+            Logger logger,
+            long coalesceMillis,
+            long retryMillis,
+            long flushTimeoutMillis
+    ) {
         this.inventoryDirectory = Objects.requireNonNull(inventoryDirectory, "inventoryDirectory");
         this.resumeIntentDirectory = Objects.requireNonNull(resumeIntentDirectory, "resumeIntentDirectory");
         this.deathPendingDirectory = Objects.requireNonNull(deathPendingDirectory, "deathPendingDirectory");
         this.logger = logger == null ? Logger.getAnonymousLogger() : logger;
+        this.flushTimeoutMillis = flushTimeoutMillis;
+        this.writer = new CoalescingWriter<>("Hill175-SurvivalWriter", this.logger,
+                (target, change) -> change.apply(target), coalesceMillis, retryMillis);
+        this.stateCache = new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<UUID, Optional<SurvivalPlayerState>> eldest) {
+                return size() > MAX_CACHED_STATES && !writer.hasUnwritten(playerFile(eldest.getKey()));
+            }
+        };
+        LIVE_STORES.add(this);
     }
 
     public synchronized void save(Player player) {
@@ -68,80 +123,40 @@ public final class SurvivalInventoryStore {
     }
 
     public synchronized void save(UUID playerId, SurvivalPlayerState state) {
-        writeAtomically(
-                playerFile(playerId),
-                Objects.requireNonNull(state, "state").toYaml().saveToString(),
-                "Could not persist survival inventory for " + playerId
-        );
+        Objects.requireNonNull(state, "state");
+        stateCache.put(playerId, Optional.of(state));
+        // Item serialization uses the server's registries, so it stays on the calling (game) thread;
+        // only the file write is handed to the background writer.
+        String yaml = state.toYaml().saveToString();
+        writer.submit(playerFile(playerId), target -> writeAtomically(target, yaml));
     }
 
     public synchronized void markActive(UUID playerId) {
-        writeAtomically(
-                resumeIntentFile(playerId),
-                RESUME_INTENT_CONTENT,
-                "Could not persist survival resume intent for " + playerId
-        );
+        activeCache.put(playerId, Boolean.TRUE);
+        writer.submit(resumeIntentFile(playerId), target -> writeAtomically(target, RESUME_INTENT_CONTENT));
     }
 
     public synchronized void markInactive(UUID playerId) {
-        Path target = resumeIntentFile(playerId);
-        try {
-            Files.deleteIfExists(target);
-        } catch (IOException exception) {
-            logger.log(Level.SEVERE, "Could not clear survival resume intent for " + playerId, exception);
-        }
+        activeCache.put(playerId, Boolean.FALSE);
+        writer.submit(resumeIntentFile(playerId), Files::deleteIfExists);
     }
 
     public synchronized boolean isActive(UUID playerId) {
-        return Files.isRegularFile(resumeIntentFile(playerId));
+        return activeCache.computeIfAbsent(playerId, id -> Files.isRegularFile(resumeIntentFile(id)));
     }
 
     public synchronized void markDeathPending(UUID playerId) {
-        writeAtomically(
-                deathPendingFile(playerId),
-                DEATH_PENDING_CONTENT,
-                "Could not persist survival death state for " + playerId
-        );
+        deathPendingCache.put(playerId, Boolean.TRUE);
+        writer.submit(deathPendingFile(playerId), target -> writeAtomically(target, DEATH_PENDING_CONTENT));
     }
 
     public synchronized void clearDeathPending(UUID playerId) {
-        Path target = deathPendingFile(playerId);
-        try {
-            Files.deleteIfExists(target);
-        } catch (IOException exception) {
-            logger.log(Level.SEVERE, "Could not clear survival death state for " + playerId, exception);
-        }
+        deathPendingCache.put(playerId, Boolean.FALSE);
+        writer.submit(deathPendingFile(playerId), Files::deleteIfExists);
     }
 
     public synchronized boolean isDeathPending(UUID playerId) {
-        return Files.isRegularFile(deathPendingFile(playerId));
-    }
-
-    private void writeAtomically(Path target, String content, String failureMessage) {
-        Path temp = null;
-        try {
-            Path parent = target.getParent();
-            if (parent != null) {
-                Files.createDirectories(parent);
-            }
-            temp = Files.createTempFile(parent, target.getFileName() + "-", ".tmp");
-            Files.writeString(temp, content, StandardCharsets.UTF_8);
-            try {
-                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException exception) {
-                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException exception) {
-            logger.log(Level.SEVERE, failureMessage, exception);
-        } finally {
-            if (temp != null) {
-                try {
-                    Files.deleteIfExists(temp);
-                } catch (IOException exception) {
-                    logger.log(Level.WARNING, "Could not remove temporary survival persistence file " + temp, exception);
-                }
-            }
-        }
+        return deathPendingCache.computeIfAbsent(playerId, id -> Files.isRegularFile(deathPendingFile(id)));
     }
 
     public synchronized void restore(Player player) {
@@ -149,6 +164,39 @@ public final class SurvivalInventoryStore {
     }
 
     public synchronized Optional<SurvivalPlayerState> load(UUID playerId) {
+        Optional<SurvivalPlayerState> cached = stateCache.get(playerId);
+        if (cached != null) {
+            return cached;
+        }
+        Optional<SurvivalPlayerState> loaded = readFromDisk(playerId);
+        stateCache.put(playerId, loaded);
+        return loaded;
+    }
+
+    /** Blocks (bounded) until every queued write has reached the disk. Returns false if a write failed or timed out. */
+    public boolean flush() {
+        return writer.flush(flushTimeoutMillis);
+    }
+
+    /** Flushes and stops the background writer; later changes are written synchronously. */
+    public void close() {
+        if (!writer.close(flushTimeoutMillis)) {
+            logger.severe("Survival inventory data may not have been fully saved at shutdown.");
+        }
+    }
+
+    /** Closes every live store. Called from plugin disable so queued survival writes are not lost. */
+    public static void closeAll() {
+        for (SurvivalInventoryStore store : new ArrayList<>(LIVE_STORES)) {
+            store.close();
+        }
+    }
+
+    long completedWrites() {
+        return writer.completedWrites();
+    }
+
+    private Optional<SurvivalPlayerState> readFromDisk(UUID playerId) {
         Path file = playerFile(playerId);
         if (!Files.isRegularFile(file)) {
             return Optional.empty();
@@ -165,6 +213,36 @@ public final class SurvivalInventoryStore {
             logger.warning("Ignoring invalid survival inventory file for " + playerId + ": " + file);
         }
         return state;
+    }
+
+    private void writeAtomically(Path target, String content) throws IOException {
+        Path temp = null;
+        try {
+            Path parent = target.getParent();
+            if (parent != null) {
+                Files.createDirectories(parent);
+            }
+            temp = Files.createTempFile(parent, target.getFileName() + "-", ".tmp");
+            Files.writeString(temp, content, StandardCharsets.UTF_8);
+            try {
+                Files.move(temp, target, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (AtomicMoveNotSupportedException exception) {
+                Files.move(temp, target, StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            removeTemporary(temp);
+        }
+    }
+
+    private void removeTemporary(Path temp) {
+        if (temp == null) {
+            return;
+        }
+        try {
+            Files.deleteIfExists(temp);
+        } catch (IOException exception) {
+            logger.log(Level.WARNING, "Could not remove temporary survival persistence file " + temp, exception);
+        }
     }
 
     private Path playerFile(UUID playerId) {

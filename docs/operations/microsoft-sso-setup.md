@@ -205,7 +205,8 @@ that started the exchange; account roles and local bans still apply.
 In the lobby, `/verify` shows the private sign-in link. Setting a server password
 is optional. Use `/verify reset` to verify in the browser and then set or replace a
 password in the lobby. An existing server password still works in the native
-password form or with `/login <password>` without SSO. Microsoft admission uses the role from the validated token for up to 30 minutes or until the token expires, whichever comes first. Local grants and bans still apply.
+password form or with `/login <password>` without SSO. Player sessions renew while the player stays connected and the server still allows the account.
+Elevated Entra roles require fresh Microsoft verification at token expiry or after 30 minutes, whichever comes first. Local grants and bans still apply.
 Password login does not recheck Hill membership or grant elevated Microsoft roles;
 IT must locally ban an enrolled identity to revoke its access. These flows
 describe intended operation and do not claim a real tenant pilot has passed.

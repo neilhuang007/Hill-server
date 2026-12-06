@@ -4,6 +4,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.TNTPrimed;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.IdentityLinker;
@@ -16,6 +17,7 @@ import org.thehill.hill175.command.CommandModule;
 import org.thehill.hill175.competition.CampusWorldEdit;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.data.CompetitionStore;
+import org.thehill.hill175.data.SurvivalInventoryStore;
 import org.thehill.hill175.data.YamlCompetitionStore;
 import org.thehill.hill175.listener.ServerListener;
 import org.thehill.hill175.listener.ServerListBrand;
@@ -165,6 +167,7 @@ public final class Hill175Plugin extends JavaPlugin {
             }
         }
         menus = new MenuModule(competition, worlds);
+        org.thehill.hill175.ui.BedrockChat.install(this);
         actions = new org.thehill.hill175.ui.PlayerActions(this, competition, menus, blueprint, access);
         var adminCommand = Objects.requireNonNull(getCommand("admin"));
         adminCommand.setExecutor((sender, command, label, args) -> {
@@ -331,7 +334,9 @@ public final class Hill175Plugin extends JavaPlugin {
         });
         Bukkit.getScheduler().runTask(this, competition::rebuildAllCameraMarkers);
         Bukkit.getScheduler().runTaskTimer(this, competition::tickSessionLocks, 1L, 1L);
-        Bukkit.getScheduler().runTaskTimer(this, this::removeForbiddenMobsAndPrimedTnt, 20L, 20L);
+        // Spawns are already blocked by ServerListener (CreatureSpawnEvent, EntitySpawnEvent) and CampusSafetyListener;
+        // this sweep is only a cheap safety net for entities that arrive without a spawn event (chunk loads, portals).
+        Bukkit.getScheduler().runTaskTimer(this, this::removeForbiddenMobsAndPrimedTnt, 200L, 200L);
         Bukkit.getScheduler().runTaskTimer(this, store::flush, 20L * 300L, 20L * 300L);
 
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
@@ -379,13 +384,11 @@ public final class Hill175Plugin extends JavaPlugin {
                 template.resolve("hill-campus-template.yml").toFile()).getString("revision", "Selected campus");
         campusMap = new CampusMapMenu(this, revision, worlds.campusSelectionRegion(), worlds.buildings(), pack,
                 competition::isAuthenticated, workshop::select, player -> player.closeInventory());
-        if (!competition.personalCampusesEnabled()) campusMap.undoAction(competition::undoRecentBuild);
         if (campusBackups != null) {
             recoveryPreview = new CampusRecoveryPreview(this, campusBackups, competition);
             competition.recoveryPreview(recoveryPreview::contains);
             recoveryPreview.initialize();
             campusBackups.menuAction(recoveryPreview::open);
-            campusMap.recoveryAction(recoveryPreview::canOpen, recoveryPreview::open);
         }
         try {
             var labels = org.thehill.hill175.ui.CampusMapLabels.load(assets,
@@ -433,6 +436,7 @@ public final class Hill175Plugin extends JavaPlugin {
         if (campusUndo != null) campusUndo.close();
         if (locations != null) locations.close();
         if (campusBackups != null) campusBackups.close();
+        org.thehill.hill175.ui.BedrockChat.uninstall();
         if (menus != null) menus.shutdown();
         if (campusSite != null) campusSite.close();
         if (schoolIdentity != null && !getServer().isStopping()) {
@@ -446,8 +450,10 @@ public final class Hill175Plugin extends JavaPlugin {
             hubNpcs.shutdown();
         }
         if (store != null) {
-            store.flush();
+            // Blocks (bounded) until the background writer has put the final state on disk.
+            store.close();
         }
+        SurvivalInventoryStore.closeAll();
         if (schoolIdentity != null) {
             schoolIdentity.close();
         }
@@ -455,16 +461,25 @@ public final class Hill175Plugin extends JavaPlugin {
 
     private void removeForbiddenMobsAndPrimedTnt() {
         for (var world : Bukkit.getWorlds()) {
-            if (worlds.isSurvivalWorld(world)) {
+            if (worlds.isSurvivalWorld(world) || world.getPlayers().isEmpty()) {
                 continue;
             }
-            for (var entity : world.getEntities()) {
-                if (entity instanceof Mob && !entity.getScoreboardTags().contains("hill175_category_npc")) {
-                    entity.remove();
-                } else if (entity.getType() == EntityType.TNT) {
-                    entity.remove();
-                }
+            removeForbiddenEntities(world);
+        }
+    }
+
+    private static void removeForbiddenEntities(org.bukkit.World world) {
+        for (var entity : world.getEntitiesByClasses(Mob.class, TNTPrimed.class)) {
+            if (isForbiddenEntity(entity)) {
+                entity.remove();
             }
         }
+    }
+
+    private static boolean isForbiddenEntity(org.bukkit.entity.Entity entity) {
+        if (entity instanceof Mob) {
+            return !entity.getScoreboardTags().contains("hill175_category_npc");
+        }
+        return entity.getType() == EntityType.TNT;
     }
 }

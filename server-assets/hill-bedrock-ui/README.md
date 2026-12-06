@@ -1,35 +1,46 @@
 # Hill campus Bedrock UI
 
-Build from the repository root with `uv run --script ops/package-bedrock-ui.py`.
+The pack turns the Bedrock form titled `Hill School Sign-In Link` into a sign-in screen with a scannable
+QR code (see the last section), and the form titled `Hill Campus Map` into the same school map Java
+players see: the official illustrated map with a tappable area on every printed number, and the destination list
+beside it. Java and Bedrock share one destination model, `src/main/resources/campus-map-destinations.json`
+(51 destinations, ordered by number). Button `i` of the form, pin `i` on the map and list entry `i` are
+destination `i`, and Close is the button after the last destination. Names, numbers and the
+`(outside campus)` suffix match the Java building list exactly. Choosing a destination runs the same
+server code on both editions, and an outside campus destination sends the same message.
+
+Build from the repository root:
+
+```
+uv run --script ops/package-bedrock-ui.py --map-assets plugins/Hill175/gallery-assets
+```
+
+`--map-assets` is the folder with `campus-map.png`, `campus-map-labels.json` and
+`campus-map-source.json`, the same files the server uses for the Java dialog. It defaults to the local
+simulator copy under `runtime/hill175-bedrock-sim/plugins/Hill175/gallery-assets`. The builder fails when
+the labels and destinations disagree, when the image does not match its source record or is not square,
+when the labels belong to a different Java resource pack, or when the manifest versions differ.
 The generated pack, coordinate mapping and authoring preview go to `build/bedrock-ui/`.
 PNG textures and the `.mcpack` are generated files; they are not checked into Git.
 
-Install `hill-campus-ui.mcpack` in the local server's `plugins/Geyser-Spigot/packs/`
-directory, restart Geyser, and reconnect the Bedrock client. Geyser offers the pack
-during login. `force-resource-packs: true` in Geyser's config requires acceptance;
-leave it `false` to allow the ordinary named-button form when a player declines.
-The server's building catalog and the pack's catalog must be identical. Rebuild
-after changing `hill-buildings.yml`, and bump both manifest versions before
-distributing a changed pack to clients that have cached an earlier version.
+Install `hill-campus-ui.mcpack` in the server's `plugins/Geyser-Spigot/packs/` directory, restart
+Geyser, and reconnect the Bedrock client. Geyser offers the pack during login.
+`force-resource-packs: true` in Geyser's config requires acceptance; leave it `false` to allow the
+ordinary named-button form when a player declines. In that case the same form is a plain list with the
+same labels in the same order. Bump both manifest versions (currently 1.2.1) before distributing a
+changed pack to clients that have cached an earlier version.
 
-Only a SimpleForm with the exact title `Hill Campus Map` selects this layout, and only a
-SimpleForm with the exact title `Hill School Sign-In Link` selects the sign-in screen
-below. Other SimpleForms still instantiate `server_form.long_form`, and every CustomForm
-keeps the vanilla `server_form.custom_form` layout. Escape, controller Back, and the visible X close the
-form through the vanilla `button.menu_exit` action. Every pin and named button
-uses the original `button.form_button_click`, `form_buttons` collection and
-`collection_index`. The final index is the Back button. Buttons are sorted by
-`map-number`, then `name`, exactly as in `BuildingCatalog`.
-Pin hover and controller focus show the full building name using the vanilla
-button hover state; screen-reader headers also use the full name.
+The pack customizes the SimpleForms titled `Hill Campus Map` and `Hill School Sign-In Link`.
+Other SimpleForms and all CustomForms use their vanilla layouts. Both the map pins and the list
+use the same native button index. Players can close the form with Escape, controller Back or the X.
 
-The chart uses the measured bounds and names in `src/main/resources/hill-buildings.yml`,
-the same input as `CampusChartMapRenderer`. The palette follows that renderer.
-Crowded pins are separated with leader lines to their measured footprint centers.
-The athletics inset has its own labeled extent. The source metadata retains
-draft/approximate labels. This is a schematic location map, not a claim that the
-campus exterior is complete. The PNG preview checks authoring layout; native
-Bedrock touch/controller behavior must still be smoke tested in the client.
+The map texture is `campus-map.png` scaled to 1024 by 1024. Pins use the click regions from
+`campus-map-labels.json`, the same regions Java makes clickable, grown by up to three label pixels for
+touch and shrunk where neighbours would overlap. The map is drawn in a square panel (`100%y` width), so
+percent placed pins stay on their numbers on every screen shape. Pins are invisible until touched or
+focused, so the printed numbers stay readable; hover and controller focus show the destination label and
+highlight the number. Outside campus destinations are dimmed. The PNG preview checks authoring layout;
+native Bedrock touch and controller behavior must still be smoke tested in the client.
 
 ## Sign-in QR screen
 

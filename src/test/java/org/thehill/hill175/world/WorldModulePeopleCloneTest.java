@@ -45,7 +45,7 @@ final class WorldModulePeopleCloneTest {
         when(world.getMinHeight()).thenReturn(-64);
         when(world.getMaxHeight()).thenReturn(320);
         when(world.getPlayers()).thenReturn(List.of());
-        WorldModule worlds = new WorldModule(plugin);
+        WorldModule worlds = new WorldModule(plugin, new WorldIo(Runnable::run), WorldTestSupport.inlineMainThread());
         assertTrue(worlds.campusChartRegion(world).isPresent());
         Entry entry = new Entry(UUID.randomUUID(), Category.PEOPLE, Set.of("builder"), "hill_people_test",
                 new BuildRegion("hill_people_test", -576, 18, -1600, 1407, 319, 415), 0);
@@ -54,6 +54,7 @@ final class WorldModulePeopleCloneTest {
             bukkit.when(Bukkit::getWorldContainer).thenReturn(runtime.toFile());
             bukkit.when(() -> Bukkit.unloadWorld(world, false)).thenReturn(true);
             assertTrue(worlds.deletePrivateWorld(entry));
+            assertFalse(Files.exists(folder), "the folder is removed on the IO executor");
         }
         assertFalse(worlds.campusChartRegion(world).isPresent(), "deleted world's metadata must not remain cached");
     }

@@ -21,12 +21,134 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 final class PartyStore {
+    private static final long COALESCE_MILLIS = 50L;
+
     private final Path file;
+    private final Object writeMonitor = new Object();
+    private final Object stateLock = new Object();
+    private Map<String, Campus> pending;
+    private boolean writeScheduled;
+    private boolean closed;
+    private Exception lastFailure;
+    private Consumer<Exception> failureListener = failure -> { };
+    private ScheduledThreadPoolExecutor writer;
 
     PartyStore(Path folder) {
         file = folder.resolve("parties.yml");
+    }
+
+    /** Called on the writer thread when a background write fails; the snapshot was not saved. */
+    void onWriteFailure(Consumer<Exception> listener) {
+        synchronized (stateLock) {
+            failureListener = listener;
+        }
+    }
+
+    /**
+     * Queues a snapshot for writing and returns at once; serializing, the atomic replace and the
+     * fsync all happen on a background thread. Snapshots queued while a write is pending replace
+     * it, so only the newest state is written. The registry must not be mutated afterwards (campus
+     * records are immutable). After {@link #close()} the snapshot is written on the calling thread.
+     */
+    void saveAsync(Map<String, Campus> snapshot) {
+        boolean writeNow;
+        synchronized (stateLock) {
+            pending = snapshot;
+            writeNow = closed;
+            if (!closed && !writeScheduled) {
+                writeScheduled = true;
+                writer().schedule(this::runScheduledWrite, COALESCE_MILLIS, TimeUnit.MILLISECONDS);
+            }
+        }
+        if (writeNow) {
+            writePending();
+        }
+    }
+
+    /** Blocks until everything queued so far is on disk; throws if a background write failed. */
+    void flush() throws IOException {
+        writePending();
+        Exception failure;
+        synchronized (stateLock) {
+            failure = lastFailure;
+        }
+        if (failure != null) {
+            throw new IOException("The party registry could not be written.", failure);
+        }
+    }
+
+    /** Final blocking flush for plugin disable. Later saves are written synchronously. */
+    void close() throws IOException {
+        synchronized (stateLock) {
+            closed = true;
+        }
+        try {
+            flush();
+        } finally {
+            synchronized (stateLock) {
+                if (writer != null) {
+                    writer.shutdownNow();
+                    writer = null;
+                }
+            }
+        }
+    }
+
+    private ScheduledThreadPoolExecutor writer() {
+        if (writer == null) {
+            writer = new ScheduledThreadPoolExecutor(1, job -> {
+                Thread thread = new Thread(job, "hill175-party-writer");
+                thread.setDaemon(true);
+                return thread;
+            });
+            writer.setKeepAliveTime(30L, TimeUnit.SECONDS);
+            writer.allowCoreThreadTimeOut(true);
+        }
+        return writer;
+    }
+
+    private void runScheduledWrite() {
+        synchronized (stateLock) {
+            writeScheduled = false;
+        }
+        writePending();
+    }
+
+    private void writePending() {
+        synchronized (writeMonitor) {
+            while (true) {
+                Map<String, Campus> next;
+                synchronized (stateLock) {
+                    next = pending;
+                    pending = null;
+                }
+                if (next == null) {
+                    return;
+                }
+                write(next);
+            }
+        }
+    }
+
+    private void write(Map<String, Campus> snapshot) {
+        try {
+            save(snapshot);
+            synchronized (stateLock) {
+                lastFailure = null;
+            }
+        } catch (IOException | RuntimeException failure) {
+            Consumer<Exception> listener;
+            synchronized (stateLock) {
+                lastFailure = failure;
+                listener = failureListener;
+            }
+            listener.accept(failure);
+        }
     }
 
     Map<String, Campus> load() throws IOException, InvalidConfigurationException {
@@ -91,6 +213,7 @@ final class PartyStore {
         return Collections.unmodifiableMap(campuses);
     }
 
+    /** Writes the registry now, on the calling thread. Prefer {@link #saveAsync(Map)} on the server thread. */
     void save(Map<String, Campus> campuses) throws IOException {
         YamlConfiguration yaml = new YamlConfiguration();
         yaml.set("schema-version", 1);

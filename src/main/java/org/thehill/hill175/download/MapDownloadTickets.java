@@ -16,14 +16,22 @@ import java.util.HashMap;
 import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 
+/**
+ * Download tickets. {@link #reserve} only touches memory, so it is safe on the game thread; the fsync'd
+ * fingerprint record is written by {@link #persist} on a worker thread. {@link #lookup} is lock free and
+ * never purges (expiry is checked inline, {@link #purge} runs on the housekeeping schedule), so HTTP
+ * threads never queue behind a thread that holds the state lock or is waiting on the disk.
+ */
 final class MapDownloadTickets {
     static final Duration LIFETIME = Duration.ofMinutes(15);
     private static final Duration WINDOW = Duration.ofHours(1);
     private static final long MAX_AUDIT_BYTES = 64L * 1024 * 1024;
     private final SecureRandom random = new SecureRandom();
     private final Path audit;
-    private final Map<String, Ticket> active = new HashMap<>();
+    private final Object fileLock = new Object();
+    private final Map<String, Ticket> active = new ConcurrentHashMap<>();
     private final Map<UUID, ArrayDeque<Instant>> issued = new HashMap<>();
     private final Map<UUID, Instant> retryAfter = new HashMap<>();
 
@@ -31,34 +39,61 @@ final class MapDownloadTickets {
         this.audit = audit;
     }
 
-    synchronized Ticket issue(UUID player, Instant now) throws IOException {
+    /** Applies the limits and registers a ticket in memory only. Call {@link #persist} before handing out the link. */
+    synchronized Ticket reserve(UUID player, Instant now) {
         purge(now);
         if (retryAfter.containsKey(player)) throw new IllegalStateException("Could not finish the last copy. Please wait 30 seconds before trying again.");
         if (active.size() >= 64) throw new IllegalStateException("Too many active downloads. Try again later.");
         ArrayDeque<Instant> history = issued.computeIfAbsent(player, ignored -> new ArrayDeque<>());
         if (history.size() >= 3) throw new IllegalStateException("Download limit reached. Try again in an hour.");
-        String token = randomBase64(32);
-        String fingerprint = randomBase64(24);
-        Ticket ticket = new Ticket(player, token, fingerprint, now.plus(LIFETIME));
-        String line = now + "\t" + player + "\t" + fingerprint + System.lineSeparator();
-        if (Files.isSymbolicLink(audit)) throw new IOException("Audit file cannot be a symlink.");
-        byte[] record = line.getBytes(StandardCharsets.UTF_8);
-        try (FileChannel channel = FileChannel.open(audit, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
-                StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS)) {
-            StudentMapDownloadService.privatePermissions(audit, false);
-            if (channel.size() + record.length > MAX_AUDIT_BYTES) throw new IOException("Fingerprint audit file is full.");
-            ByteBuffer buffer = ByteBuffer.wrap(record);
-            while (buffer.hasRemaining()) channel.write(buffer);
-            channel.force(true);
-        }
+        Ticket ticket = new Ticket(player, randomBase64(32), randomBase64(24), now.plus(LIFETIME));
         history.addLast(now);
-        active.put(token, ticket);
+        active.put(ticket.token(), ticket);
         return ticket;
     }
 
-    synchronized Ticket lookup(String token, Instant now) {
-        purge(now);
-        return active.get(token);
+    /** Appends the fingerprint record and forces it to disk. Holds no lock that the game thread or HTTP threads use. */
+    void persist(Ticket ticket) throws IOException {
+        Instant issuedAt = ticket.expires().minus(LIFETIME);
+        String line = issuedAt + "\t" + ticket.player() + "\t" + ticket.fingerprint() + System.lineSeparator();
+        byte[] record = line.getBytes(StandardCharsets.UTF_8);
+        synchronized (fileLock) {
+            if (Files.isSymbolicLink(audit)) throw new IOException("Audit file cannot be a symlink.");
+            try (FileChannel channel = FileChannel.open(audit, StandardOpenOption.CREATE, StandardOpenOption.WRITE,
+                    StandardOpenOption.APPEND, LinkOption.NOFOLLOW_LINKS)) {
+                StudentMapDownloadService.privatePermissions(audit, false);
+                if (channel.size() + record.length > MAX_AUDIT_BYTES) throw new IOException("Fingerprint audit file is full.");
+                ByteBuffer buffer = ByteBuffer.wrap(record);
+                while (buffer.hasRemaining()) channel.write(buffer);
+                channel.force(true);
+            }
+        }
+    }
+
+    /** Reserves and persists in one call. A ticket whose record could not be written is discarded without a cooldown. */
+    Ticket issue(UUID player, Instant now) throws IOException {
+        Ticket ticket = reserve(player, now);
+        try {
+            persist(ticket);
+        } catch (IOException | RuntimeException failure) {
+            cancel(ticket.token());
+            throw failure;
+        }
+        return ticket;
+    }
+
+    /** Valid tickets only; an expired ticket is reported as missing even before the next purge removes it. */
+    Ticket lookup(String token, Instant now) {
+        Ticket ticket = active.get(token);
+        return ticket != null && now.isBefore(ticket.expires()) ? ticket : null;
+    }
+
+    /** Withdraws a ticket that never produced a link, without penalising the player. */
+    synchronized void cancel(String token) {
+        Ticket withdrawn = active.remove(token);
+        if (withdrawn == null) return;
+        ArrayDeque<Instant> history = issued.get(withdrawn.player());
+        if (history != null) history.remove(withdrawn.expires().minus(LIFETIME));
     }
 
     synchronized void revoke(String token) {

@@ -69,7 +69,9 @@ camera initialization before asserting that controller input cannot move or
 rotate the saved view.
 
 Build the campus UI pack with `uv run --script ops/package-bedrock-ui.py` before
-running the smoke script to include it in the disposable server. For a normal
+running the smoke script to include it in the disposable server. Pass
+`--map-assets <runtime>/plugins/Hill175/gallery-assets` to build it from the same
+official map image and labels the Java map uses on that server. For a normal
 local server, copy `build/bedrock-ui/hill-campus-ui.mcpack` into
 `plugins/Geyser-Spigot/packs/`, restart, then reconnect and accept the pack.
 The [pack guide](../../server-assets/hill-bedrock-ui/README.md) explains packaging

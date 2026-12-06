@@ -143,7 +143,7 @@ class StudentMapDownloadTest {
             Files.write(savedRegion, region);
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
             ArgumentCaptor<Component> issued = ArgumentCaptor.forClass(Component.class);
-            verify(player).sendMessage(issued.capture());
+            verify(player, timeout(10_000)).sendMessage(issued.capture());
             String text = PlainTextComponentSerializer.plainText().serialize(issued.getValue());
             String token = text.substring(text.lastIndexOf('/') + 1);
             assertEquals(43, token.length());
@@ -217,7 +217,7 @@ class StudentMapDownloadTest {
             service.start();
             service.onCommand(player, null, "download", new String[0]);
             accept.getValue().accept(0);
-            verify(forms).showText(eq(player), eq("Personal campus download"), anyString(), argThat(fields ->
+            verify(forms, timeout(10_000)).showText(eq(player), eq("Personal campus download"), anyString(), argThat(fields ->
                     fields.size() == 1 && fields.getFirst().initial().matches("https://school\\.example\\.test/student-map/[A-Za-z0-9_-]{43}")),
                     any(), any());
         }
@@ -259,8 +259,146 @@ class StudentMapDownloadTest {
             service.start();
             String accepted = prompt(service, player);
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
+            verify(player, timeout(10_000)).sendMessage(startsWith("Could not prepare your campus"));
             verify(player, never()).sendMessage(any(Component.class));
             assertEquals("private", Files.readString(outside));
+        }
+    }
+
+    @Test void reservingATicketTouchesNoDiskAndPersistingWritesOnlyTheFingerprint() throws Exception {
+        Path file = temp.resolve("fingerprints.tsv");
+        MapDownloadTickets tickets = new MapDownloadTickets(file);
+        UUID player = UUID.randomUUID();
+
+        var ticket = tickets.reserve(player, START);
+
+        assertFalse(Files.exists(file));
+        assertNotNull(tickets.lookup(ticket.token(), START));
+        tickets.persist(ticket);
+        String record = Files.readString(file);
+        assertTrue(record.contains(ticket.fingerprint()));
+        assertTrue(record.contains(player.toString()));
+        assertFalse(record.contains(ticket.token()));
+    }
+
+    @Test void cancellingAReservationFreesTheQuotaWithoutACooldownButRevokingStartsOne() throws Exception {
+        MapDownloadTickets tickets = new MapDownloadTickets(temp.resolve("fingerprints.tsv"));
+        UUID player = UUID.randomUUID();
+        var first = tickets.reserve(player, START);
+        tickets.reserve(player, START);
+        tickets.reserve(player, START);
+        assertThrows(IllegalStateException.class, () -> tickets.reserve(player, START));
+
+        tickets.cancel(first.token());
+
+        assertNull(tickets.lookup(first.token(), START));
+        var replacement = tickets.reserve(player, START);
+        tickets.revoke(replacement.token());
+        assertThrows(IllegalStateException.class, () -> tickets.reserve(player, START));
+    }
+
+    @Test void lookupNeverWaitsForTheStateLockAndRejectsExpiredTicketsWithoutPurging() throws Exception {
+        MapDownloadTickets tickets = new MapDownloadTickets(temp.resolve("fingerprints.tsv"));
+        var ticket = tickets.reserve(UUID.randomUUID(), START);
+        var lockHeld = new java.util.concurrent.CountDownLatch(1);
+        var release = new java.util.concurrent.CountDownLatch(1);
+        Thread holder = new Thread(() -> {
+            synchronized (tickets) {
+                lockHeld.countDown();
+                try { release.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+            }
+        });
+        holder.start();
+        try {
+            assertTrue(lockHeld.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            var valid = java.util.concurrent.CompletableFuture.supplyAsync(() -> tickets.lookup(ticket.token(), START.plusSeconds(60)));
+            assertNotNull(valid.get(2, java.util.concurrent.TimeUnit.SECONDS), "lookup does not queue behind the state lock");
+            var expired = java.util.concurrent.CompletableFuture.supplyAsync(() -> tickets.lookup(ticket.token(), ticket.expires()));
+            assertNull(expired.get(2, java.util.concurrent.TimeUnit.SECONDS));
+        } finally {
+            release.countDown();
+            holder.join();
+        }
+    }
+
+    @Test void acceptingDoesAllBlockingWorkOnABuilderThreadAndTheLinkArrivesAfterwards() throws Exception {
+        Path live = temp.resolve("campus");
+        Files.createDirectories(live.resolve("region"));
+        levelDat(live, false);
+        Files.writeString(live.resolve("region/r.0.0.mca"), "my campus");
+        Path state = temp.resolve("state");
+        Thread caller = Thread.currentThread();
+        var copyStarted = new java.util.concurrent.CountDownLatch(1);
+        var releaseCopy = new java.util.concurrent.CountDownLatch(1);
+        var prepareThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        var copyThread = new java.util.concurrent.atomic.AtomicReference<Thread>();
+        StudentMapDownloadService.CampusSource slow = new StudentMapDownloadService.CampusSource() {
+            public String ownedCampus(Player owner) { return owner.getUniqueId().toString(); }
+            public StudentMapDownloadService.SnapshotCopy snapshot(Player owner, String campus, Path destination) {
+                throw new AssertionError("the two phase entry point is used");
+            }
+            @Override public StudentMapDownloadService.SnapshotPlan prepare(Player owner, String campus) {
+                prepareThread.set(Thread.currentThread());
+                return destination -> {
+                    copyThread.set(Thread.currentThread());
+                    copyStarted.countDown();
+                    try { releaseCopy.await(10, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) { }
+                    Files.copy(live.resolve("level.dat"), destination.resolve("level.dat"));
+                    Files.createDirectory(destination.resolve("region"));
+                    Files.copy(live.resolve("region/r.0.0.mca"), destination.resolve("region/r.0.0.mca"));
+                    return () -> { };
+                };
+            }
+        };
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        try (StudentMapDownloadService service = new StudentMapDownloadService(state,
+                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, slow)) {
+            service.start();
+            String accepted = prompt(service, player);
+
+            service.onCommand(player, null, "download", new String[]{"accept", accepted});
+
+            assertSame(caller, prepareThread.get(), "the world save step stays on the calling (game) thread");
+            assertTrue(copyStarted.await(10, java.util.concurrent.TimeUnit.SECONDS));
+            assertNotSame(caller, copyThread.get());
+            assertEquals("hill175-map-build", copyThread.get().getName());
+            verify(player, never()).sendMessage(any(Component.class));
+            assertTrue(Files.exists(state.resolve("fingerprints.tsv")), "the fingerprint record was written before the copy began");
+            releaseCopy.countDown();
+            verify(player, timeout(10_000)).sendMessage(any(Component.class));
+        } finally {
+            releaseCopy.countDown();
+        }
+    }
+
+    @Test void aSnapshotPreparationFailureIsAuditedOffTheCallingThreadAndReportedToThePlayer() throws Exception {
+        Path state = temp.resolve("state");
+        StudentMapDownloadService.CampusSource failing = new StudentMapDownloadService.CampusSource() {
+            public String ownedCampus(Player owner) { return owner.getUniqueId().toString(); }
+            public StudentMapDownloadService.SnapshotCopy snapshot(Player owner, String campus, Path destination) { throw new AssertionError(); }
+            @Override public StudentMapDownloadService.SnapshotPlan prepare(Player owner, String campus) throws IOException {
+                throw new IOException("Paper could not save your campus for download.");
+            }
+        };
+        Player player = mock(Player.class);
+        when(player.getUniqueId()).thenReturn(UUID.randomUUID());
+        try (StudentMapDownloadService service = new StudentMapDownloadService(state,
+                URI.create("https://downloads.example.test/student-map/"), 0, ignored -> true, failing)) {
+            service.start();
+            String accepted = prompt(service, player);
+
+            service.onCommand(player, null, "download", new String[]{"accept", accepted});
+
+            verify(player).sendMessage(startsWith("Could not prepare your campus"));
+            Path transfers = state.resolve("transfers.tsv");
+            for (int attempt = 0; attempt < 200 && !(Files.exists(transfers) && Files.readString(transfers).contains("\tBUILD_FAILED\t")); attempt++) {
+                Thread.sleep(25);
+            }
+            String audit = Files.readString(transfers);
+            assertTrue(audit.contains("\t" + DownloadTerms.ACCEPT_EVENT + "\t"));
+            assertTrue(audit.contains("\tBUILD_FAILED\t"));
+            verify(player, never()).sendMessage(any(Component.class));
         }
     }
 

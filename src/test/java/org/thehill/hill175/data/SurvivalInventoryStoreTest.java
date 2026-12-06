@@ -42,6 +42,7 @@ class SurvivalInventoryStoreTest {
         );
 
         store.save(playerId, state);
+        assertTrue(store.flush());
 
         Path expectedFile = tempDir.resolve("survival-inventories").resolve(playerId + ".yml");
         assertTrue(Files.isRegularFile(expectedFile));
@@ -72,6 +73,7 @@ class SurvivalInventoryStoreTest {
         SurvivalInventoryStore store = new SurvivalInventoryStore(tempDir.toFile(), Logger.getAnonymousLogger());
 
         store.markActive(playerId);
+        assertTrue(store.flush());
 
         Path expectedFile = tempDir.resolve("survival-resume-intent").resolve(playerId + ".yml");
         assertTrue(Files.isRegularFile(expectedFile));
@@ -89,6 +91,7 @@ class SurvivalInventoryStoreTest {
 
         store.save(playerId, sampleState());
         store.markActive(playerId);
+        assertTrue(store.flush());
         store.markInactive(playerId);
 
         assertFalse(store.isActive(playerId));
@@ -101,11 +104,69 @@ class SurvivalInventoryStoreTest {
         SurvivalInventoryStore store = new SurvivalInventoryStore(tempDir.toFile(), Logger.getAnonymousLogger());
 
         store.markDeathPending(playerId);
+        assertTrue(store.flush());
 
         assertTrue(store.isDeathPending(playerId));
         assertTrue(new SurvivalInventoryStore(tempDir.toFile(), Logger.getAnonymousLogger()).isDeathPending(playerId));
         store.clearDeathPending(playerId);
         assertFalse(store.isDeathPending(playerId));
+    }
+
+    @Test
+    void changesAreReadFromMemoryAtOnceAndWrittenInTheBackgroundCoalesced() {
+        UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000001755");
+        SurvivalInventoryStore store = slowStore();
+
+        store.save(playerId, sampleState());
+        store.save(playerId, sampleState());
+        store.markActive(playerId);
+        store.markInactive(playerId);
+        store.markDeathPending(playerId);
+
+        assertTrue(store.load(playerId).isPresent());
+        assertFalse(store.isActive(playerId));
+        assertTrue(store.isDeathPending(playerId));
+        assertFalse(Files.exists(tempDir.resolve("inv").resolve(playerId + ".yml")), "no disk write on the calling thread");
+        assertTrue(store.flush());
+        assertTrue(Files.isRegularFile(tempDir.resolve("inv").resolve(playerId + ".yml")));
+        assertTrue(Files.isRegularFile(tempDir.resolve("death").resolve(playerId + ".yml")));
+        assertFalse(Files.exists(tempDir.resolve("resume").resolve(playerId + ".yml")), "active then inactive collapses to the final delete");
+        assertEquals(3, store.completedWrites(), "one write per file, not per call");
+    }
+
+    @Test
+    void firstLoadReadsTheDiskOnceThenServesTheCache() throws Exception {
+        UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000001756");
+        SurvivalInventoryStore writer = new SurvivalInventoryStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        writer.save(playerId, sampleState());
+        writer.markActive(playerId);
+        assertTrue(writer.flush());
+
+        SurvivalInventoryStore reader = new SurvivalInventoryStore(tempDir.toFile(), Logger.getAnonymousLogger());
+        assertTrue(reader.load(playerId).isPresent());
+        assertTrue(reader.isActive(playerId));
+        Files.delete(tempDir.resolve("survival-inventories").resolve(playerId + ".yml"));
+        Files.delete(tempDir.resolve("survival-resume-intent").resolve(playerId + ".yml"));
+
+        assertTrue(reader.load(playerId).isPresent(), "served from memory after the first load");
+        assertTrue(reader.isActive(playerId));
+    }
+
+    @Test
+    void closeAllFlushesEveryLiveStore() {
+        UUID playerId = UUID.fromString("00000000-0000-0000-0000-000000001757");
+        SurvivalInventoryStore store = slowStore();
+        store.markActive(playerId);
+        assertFalse(Files.exists(tempDir.resolve("resume").resolve(playerId + ".yml")));
+
+        SurvivalInventoryStore.closeAll();
+
+        assertTrue(Files.isRegularFile(tempDir.resolve("resume").resolve(playerId + ".yml")));
+    }
+
+    private SurvivalInventoryStore slowStore() {
+        return new SurvivalInventoryStore(tempDir.resolve("inv"), tempDir.resolve("resume"), tempDir.resolve("death"),
+                Logger.getAnonymousLogger(), 60_000L, 50L, 5_000L);
     }
 
     private static SurvivalPlayerState sampleState() {

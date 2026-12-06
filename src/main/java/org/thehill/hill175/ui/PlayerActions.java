@@ -72,6 +72,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
         staging = blueprint == null ? null : new BlueprintStaging(plugin, blueprint, competition);
         if (staging != null) blueprint.playerScreens(staging);
         signIn = new SignInDialogs(plugin, forms, competition, access::allowed, this::admin);
+        competition.bedrockCheck(forms::isBedrock);
         competition.signInPopupCloser(this::closeSignIn);
     }
 

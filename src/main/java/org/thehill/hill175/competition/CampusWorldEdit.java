@@ -44,7 +44,11 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class CampusWorldEdit implements Listener, AutoCloseable {
-    private static final int MAX_BLOCKS = 16_384;
+    /** One WorldEdit command runs on the server thread, so its size is kept small enough to finish within a few ticks. */
+    private static final int MAX_BLOCKS = 4_096;
+    /** Commands that change blocks may not be repeated faster than this by one player. */
+    private static final long WRITE_COOLDOWN_NANOS = java.time.Duration.ofMillis(1_500).toNanos();
+    private static final Set<String> WRITE_COMMANDS = Set.of("set", "replace", "walls", "faces", "paste", "undo", "redo");
     private static final Pattern BLOCK_STATE = Pattern.compile("(?:minecraft:)?[a-z0-9_]+(?:\\[[a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*\\])?");
     private static final Map<String, String> PERMISSIONS = Map.ofEntries(
             Map.entry("wand", "worldedit.wand"), Map.entry("pos1", "worldedit.selection.pos"), Map.entry("pos2", "worldedit.selection.pos"),
@@ -65,6 +69,7 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
     private final BlueprintService blueprint;
     private final BuildRecorder recorder;
     private final WorldEdit worldEdit = WorldEdit.getInstance();
+    private final Map<java.util.UUID, Long> lastWrite = new java.util.HashMap<>();
     private EditScope active;
 
     public CampusWorldEdit(JavaPlugin plugin, CompetitionModule competition, BlueprintService blueprint) {
@@ -97,6 +102,10 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
         if (!validArguments(command, words)) {
             player.sendMessage("Use //wand or mark corners with //pos1 and //pos2, then //set <block>, //replace <from> <to>, "
                     + "//walls <block>, //faces <block>, //copy, //paste [-a], //size, //undo or //redo.");
+            return true;
+        }
+        if (WRITE_COMMANDS.contains(command) && coolingDown(player)) {
+            player.sendMessage("WorldEdit is still working on your last command. Try again in a moment.");
             return true;
         }
         World world = player.getWorld();
@@ -140,6 +149,16 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
         }
         if (scope.skipped) player.sendMessage("WorldEdit skipped blocks outside your editable area or protected by Hill.");
         return true;
+    }
+
+    /** Records a block-changing command, and says whether the player ran another one too recently. */
+    private boolean coolingDown(Player player) {
+        long now = System.nanoTime();
+        Long previous = lastWrite.get(player.getUniqueId());
+        if (previous != null && now - previous < WRITE_COOLDOWN_NANOS) return true;
+        if (lastWrite.size() > 256) lastWrite.values().removeIf(started -> now - started >= WRITE_COOLDOWN_NANOS);
+        lastWrite.put(player.getUniqueId(), now);
+        return false;
     }
 
     @EventHandler(priority = EventPriority.LOW, ignoreCancelled = true)
@@ -219,8 +238,7 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
             int blockX = position.x();
             int blockY = position.y();
             int blockZ = position.z();
-            var target = new org.bukkit.Location(scope.world, blockX, blockY, blockZ);
-            if (++scope.writes > MAX_BLOCKS || !scope.entry.containsEditable(target)
+            if (++scope.writes > MAX_BLOCKS || !scope.editable(blockX, blockY, blockZ)
                     || blockY < scope.world.getMinHeight() || blockY >= scope.world.getMaxHeight()
                     || BLOCKED_BLOCKS.contains(state.getBlockType().id()) || state.toBaseBlock().getNbtReference() != null
                     || getFullBlock(position).getNbtReference() != null) {
@@ -262,10 +280,19 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
         private boolean preparedReplay;
         private BuildRecorder.EditCapture replay;
 
+        private final java.util.List<org.thehill.hill175.model.BuildRegion> regions;
+
         private EditScope(Player player, World world, Entry entry) {
             this.player = player;
             this.world = world;
             this.entry = entry;
+            this.regions = java.util.List.copyOf(entry.editableRegions());
+        }
+
+        /** The regions are read once per command, so each block costs a few comparisons and no allocation. */
+        private boolean editable(int blockX, int blockY, int blockZ) {
+            for (var region : regions) if (region.contains(blockX, blockY, blockZ)) return true;
+            return false;
         }
     }
 }

@@ -12,8 +12,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
+import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -22,7 +21,6 @@ import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.model.BuildRegion;
@@ -32,22 +30,24 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 
-/** Native dialogs show clickable map numbers with named destination buttons as a fallback. */
+/**
+ * The campus map for both editions, driven by one official destination list. Java players see the illustrated
+ * school map with clickable numbers (offered through an optional resource pack) or, without the pack, the same
+ * destinations as a paged building list. Bedrock players see one native form whose buttons are those destinations;
+ * the Hill Bedrock pack draws it as a map with pins and otherwise it is an ordinary list.
+ */
 public final class CampusMapMenu implements Listener, AutoCloseable {
-    static final int pageSize = 12;
     static final Duration sessionLifetime = Duration.ofMinutes(5);
+    static final Duration packLoadTimeout = Duration.ofSeconds(20);
     private final JavaPlugin plugin;
-    private final List<CampusMapLabels.Destination> bedrockBuildings;
     private List<CampusMapLabels.Destination> destinations;
     private CampusMapLabels labels;
     private final CampusMapPack pack;
@@ -55,11 +55,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     private final Predicate<Player> canUse;
     private final BiConsumer<Player, Selection> onSelect;
     private final Map<UUID, Session> sessions = new HashMap<>();
-    private final Set<UUID> offeredPack = new HashSet<>();
-    private final Set<UUID> loadedPack = new HashSet<>();
-    private Consumer<Player> undoAction;
-    private Predicate<Player> canRecover = player -> false;
-    private Consumer<Player> recoveryAction;
+    private final CampusPackTracker packs = new CampusPackTracker();
     private volatile boolean isClosed;
 
     public CampusMapMenu(JavaPlugin plugin, String revision, BuildRegion campusBounds,
@@ -71,20 +67,32 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         Objects.requireNonNull(campusBounds);
         // Kept for constructor compatibility. Close now returns directly to gameplay.
         Objects.requireNonNull(onBack);
-        this.bedrockBuildings = buildings.stream().sorted(Comparator.comparingInt(BuildingCatalog.Building::mapNumber)
+        // Only a stand in until labels(...) attaches the official list, which the plugin always does at startup.
+        this.destinations = buildings.stream().sorted(Comparator.comparingInt(BuildingCatalog.Building::mapNumber)
                 .thenComparing(BuildingCatalog.Building::name)).map(CampusMapLabels.Destination::fromBuilding).toList();
-        this.destinations = bedrockBuildings;
         this.pack = pack;
         this.bedrock = new BedrockForms(plugin);
         this.canUse = Objects.requireNonNull(canUse);
         this.onSelect = Objects.requireNonNull(onSelect);
+        logOffer();
     }
 
-    public void undoAction(Consumer<Player> action) { undoAction = Objects.requireNonNull(action); }
-    public void recoveryAction(Predicate<Player> allowed, Consumer<Player> action) { canRecover = Objects.requireNonNull(allowed); recoveryAction = Objects.requireNonNull(action); }
+    private void logOffer() {
+        if (pack == null) {
+            plugin.getLogger().info("No campus map resource pack is offered. Java players choose from the building list.");
+            return;
+        }
+        plugin.getLogger().info("Campus map resource pack offered to Java players at " + pack.url()
+                + " (SHA1 " + pack.sha1Hex() + ", id " + pack.id() + ").");
+    }
+
     public void labels(CampusMapLabels value) {
         labels = Objects.requireNonNull(value);
         destinations = value.destinations();
+        if (pack != null && !hasArtwork()) {
+            plugin.getLogger().warning("The campus map labels do not match the offered resource pack SHA1 "
+                    + pack.sha1Hex() + ". Java players will use the building list and the pack is not offered.");
+        }
     }
 
     public void open(Player player) {
@@ -94,83 +102,96 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     }
 
     /**
-     * Java players see only the school map image; clicking a number on it travels there. The building list
-     * is the fallback when the image pack is unavailable, and Bedrock players use a native form.
+     * Opens the map screen. Java players with the pack see the clickable image; the first open offers the pack
+     * and shows a short loading notice, and the map follows automatically. Everyone else gets the building list.
      */
     private void openMap(Player player) {
         if (!isAvailable(player)) return;
-        UUID id = player.getUniqueId();
         if (bedrock.isBedrock(player)) {
-            Session session = begin(player, View.main, 0);
-            var choices = new ArrayList<Choice>();
-            choices.add(new Choice("Buildings", next -> openBuildings(next, 0)));
-            if (undoAction != null) choices.add(new Choice("Undo Last 15 Seconds", next -> undoAction.accept(next)));
-            if (recoveryAction != null && canRecover.test(player)) choices.add(new Choice("Staff Recovery", next -> recoveryAction.accept(next)));
-            String title = canRecover.test(player) ? "Campus Map and Staff Tools" : "Campus Navigation";
-            showBedrock(player, session, title, "Choose Buildings, then a numbered destination.", choices);
+            openBedrockMap(player);
             return;
         }
-        if (loadedPack.contains(id)) {
-            Session session = begin(player, View.main, 0);
-            boolean hasLabels = labels != null && pack != null && labels.matchesPack(pack.sha1Hex());
-            showImage(player, session, hasLabels ? labelArtwork(session, false) : mapArtwork(false));
-        } else if (pack != null && offeredPack.add(id)) {
-            begin(player, View.main, 0);
-            pack.offer(player);
-        } else openBuildings(player, 0);
+        if (!hasArtwork()) {
+            openBuildings(player, 0);
+            return;
+        }
+        switch (packs.request(player.getUniqueId(), System.nanoTime())) {
+            case showMap -> showImage(player, begin(player, View.main, 0));
+            case offerAndWait -> {
+                showLoading(player);
+                pack.offer(player);
+            }
+            case keepWaiting -> showLoading(player);
+            case showList -> openBuildings(player, 0);
+        }
     }
 
-    /** A dialog holding only the map image. Vanilla dialogs need one action, so it is an empty, one-pixel button; Escape closes. */
-    private void showImage(Player player, Session session, DialogBody image) {
+    private boolean hasArtwork() { return labels != null && pack != null && labels.matchesPack(pack.sha1Hex()); }
+
+    /** The map image with its clickable numbers, plus the list and Close buttons. Escape closes it too. */
+    private void showImage(Player player, Session session) {
         DialogBase base = DialogBase.builder(Component.empty()).canCloseWithEscape(true).pause(false)
-                .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(List.of(image)).build();
-        ActionButton hidden = ActionButton.builder(Component.empty()).width(1).action(callback(session, next -> { })).build();
-        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(DialogType.notice(hidden))));
+                .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(List.of(labelArtwork(session))).build();
+        List<ActionButton> buttons = List.of(
+                button(session, new Choice(CampusMapListing.buildingListLabel, next -> openBuildings(next, 0))),
+                button(session, closeChoice()));
+        var type = DialogType.multiAction(buttons).columns(2).build();
+        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(type)));
     }
 
-    private DialogBody labelArtwork(Session session, boolean isZoomed) {
-        Component image = labels.render(isZoomed ? "core" : "full", destination -> {
+    private DialogBody labelArtwork(Session session) {
+        Component image = labels.render("full", destination -> {
             var action = callback(session, player -> selectDestination(player, destination));
             return ClickEvent.custom(action.id(), action.additions());
         });
         return DialogBody.plainMessage(image, CampusMapLabels.dialogBodyWidth);
     }
 
-    private DialogBody mapArtwork(boolean isZoomed) {
-        ItemStack image = new ItemStack(Material.PAPER);
-        var meta = image.getItemMeta();
-        meta.displayName(Component.empty().decoration(TextDecoration.ITALIC, false));
-        meta.setItemModel(new NamespacedKey("hill175", "campus/official_" + (isZoomed ? "core" : "full")));
-        image.setItemMeta(meta);
-        return DialogBody.item(image).width(256).height(256).showDecorations(false).showTooltip(false).build();
+    /** A small notice shown while the pack downloads, so the player always has the building list to fall back on. */
+    private void showLoading(Player player) {
+        Session session = begin(player, View.loading, 0);
+        DialogBase base = DialogBase.builder(text(CampusMapListing.loadingTitle)).canCloseWithEscape(true).pause(false)
+                .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE)
+                .body(List.of(message(CampusMapListing.loadingBody))).build();
+        ActionButton list = button(session, new Choice(CampusMapListing.buildingListLabel, next -> openBuildings(next, 0)));
+        player.showDialog(Dialog.create(builder -> builder.empty().base(base).type(DialogType.notice(list))));
+        Bukkit.getScheduler().runTaskLater(plugin, () -> giveUpWaiting(player, session), packLoadTimeout.toSeconds() * 20);
+    }
+
+    private void giveUpWaiting(Player player, Session session) {
+        if (sessions.get(player.getUniqueId()) != session || !session.canResume(System.nanoTime()) || !isAvailable(player)) return;
+        openBuildings(player, 0);
+    }
+
+    /** The Bedrock form: one button per destination, then Close. Without the Hill pack it is a plain list. */
+    private void openBedrockMap(Player player) {
+        Session session = begin(player, View.main, 0);
+        var choices = new ArrayList<Choice>();
+        for (var destination : destinations) choices.add(new Choice(destination.menuLabel(), next -> selectDestination(next, destination)));
+        showBedrock(player, session, BedrockForms.mapTitle, CampusMapListing.instructions, choices);
     }
 
     private void openBuildings(Player player, int page) {
         if (!isAvailable(player)) return;
         if (bedrock.isBedrock(player)) {
-            var choices = new ArrayList<Choice>();
-            for (var building : bedrockBuildings) {
-                var target = labels == null ? building : labels.destination(building.number())
-                        .filter(destination -> !destination.available() || building.building().equals(destination.building())).orElse(building);
-                choices.add(new Choice(building.label(), next -> selectDestination(next, target)));
-            }
-            choices.add(new Choice("Back to Map", this::openMap));
-            showBedrock(player, begin(player, View.buildings, 0), "Hill Campus Map", "Choose a numbered building.", choices);
+            openBedrockMap(player);
             return;
         }
-        int lastPage = Math.max(0, (destinations.size() - 1) / pageSize);
-        int currentPage = Math.clamp(page, 0, lastPage);
+        int currentPage = CampusMapListing.clampPage(page, destinations.size());
+        int lastPage = CampusMapListing.lastPage(destinations.size());
         Session session = begin(player, View.buildings, currentPage);
         var choices = new ArrayList<Choice>();
-        for (var destination : destinations.subList(currentPage * pageSize, Math.min((currentPage + 1) * pageSize, destinations.size()))) {
+        for (var destination : CampusMapListing.page(destinations, currentPage)) {
             choices.add(new Choice(destination.menuLabel(), destination.tooltip(), next -> selectDestination(next, destination)));
         }
         if (currentPage > 0) choices.add(new Choice("Previous Buildings", next -> openBuildings(next, currentPage - 1)));
         if (currentPage < lastPage) choices.add(new Choice("More Buildings", next -> openBuildings(next, currentPage + 1)));
-        String instructions = "Choose a building number from the school map. Page " + (currentPage + 1) + " of " + (lastPage + 1) + ".";
-        show(player, session, "Choose a Building", List.of(message(instructions)), instructions, choices);
+        if (hasArtwork() && packs.canShowMap(player.getUniqueId())) choices.add(new Choice(CampusMapListing.backToMapLabel, this::openMap));
+        String instructions = CampusMapListing.pageInstructions(currentPage, destinations.size());
+        showJava(player, session, "Choose a Building", List.of(message(instructions)), choices);
     }
 
+    /** The one place a destination is chosen, whichever edition or screen it came from. */
     private void selectDestination(Player player, CampusMapLabels.Destination destination) {
         if (!destination.available()) {
             player.sendMessage(text(destination.unavailableReason()));
@@ -188,12 +209,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         return session;
     }
 
-    private void show(Player player, Session session, String title, List<DialogBody> body,
-                      String bedrockText, List<Choice> choices) {
-        if (bedrock.isBedrock(player)) {
-            showBedrock(player, session, title, bedrockText, choices);
-            return;
-        }
+    private void showJava(Player player, Session session, String title, List<DialogBody> body, List<Choice> choices) {
         DialogBase base = DialogBase.builder(text(title)).canCloseWithEscape(true).pause(false)
                 .afterAction(DialogBase.DialogAfterAction.WAIT_FOR_RESPONSE).body(body).build();
         List<ActionButton> buttons = new ArrayList<>(choices.stream().map(choice -> button(session, choice)).toList());
@@ -223,7 +239,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         }, options);
     }
 
-    private Choice closeChoice() { return new Choice("Close", player -> { }); }
+    private Choice closeChoice() { return new Choice(CampusMapListing.closeLabel, player -> { }); }
 
     private void dispatch(Player player, Session session, Consumer<Player> action) {
         if (isClosed || !plugin.isEnabled()) return;
@@ -255,8 +271,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     @EventHandler public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();
         sessions.remove(id);
-        offeredPack.remove(id);
-        loadedPack.remove(id);
+        packs.forget(id);
         bedrock.clear(event.getPlayer());
     }
 
@@ -266,25 +281,50 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
         else player.closeDialog();
     }
 
+    private boolean isWaitingForPack(Player player) {
+        Session session = sessions.get(player.getUniqueId());
+        return session != null && session.isLoading();
+    }
+
     @EventHandler public void onInventoryOpen(InventoryOpenEvent event) {
         if (event.getPlayer() instanceof Player player) invalidate(player);
     }
-    @EventHandler public void onCommand(PlayerCommandPreprocessEvent event) { invalidate(event.getPlayer()); }
-    @EventHandler public void onTeleport(PlayerTeleportEvent event) { invalidate(event.getPlayer()); }
+
+    /** Unrelated commands leave a waiting map alone; this plugin's other menus replace it. */
+    @EventHandler public void onCommand(PlayerCommandPreprocessEvent event) {
+        Player player = event.getPlayer();
+        if (isWaitingForPack(player) && !opensAnotherScreen(event.getMessage())) return;
+        invalidate(player);
+    }
+
+    private boolean opensAnotherScreen(String message) {
+        var command = plugin.getServer().getPluginCommand(CampusMapListing.commandRoot(message));
+        return command != null && command.getPlugin() == plugin && !command.getName().equals("campus");
+    }
+
+    /** A waiting map survives teleports inside a world; arriving in another world cancels it. */
+    @EventHandler public void onTeleport(PlayerTeleportEvent event) {
+        if (isWaitingForPack(event.getPlayer()) && !changesWorld(event.getFrom(), event.getTo())) return;
+        invalidate(event.getPlayer());
+    }
+
+    static boolean changesWorld(Location from, Location to) {
+        return to != null && !Objects.equals(from.getWorld(), to.getWorld());
+    }
 
     @EventHandler public void onPackStatus(PlayerResourcePackStatusEvent event) {
         Player player = event.getPlayer();
-        if (pack == null || !pack.id().equals(event.getID()) || !offeredPack.contains(player.getUniqueId())) return;
-        var status = event.getStatus();
-        if (status == PlayerResourcePackStatusEvent.Status.ACCEPTED || status == PlayerResourcePackStatusEvent.Status.DOWNLOADED) return;
-        if (status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) {
-            loadedPack.add(player.getUniqueId());
-        } else {
-            loadedPack.remove(player.getUniqueId());
+        if (pack == null || !pack.id().equals(event.getID())) return;
+        var change = packs.status(player.getUniqueId(), event.getStatus());
+        if (change == CampusPackTracker.Change.failed) {
+            plugin.getLogger().warning("Campus map resource pack " + event.getStatus() + " for " + player.getName()
+                    + " from " + pack.url() + ". The building list is used until a later retry.");
         }
+        if (change == CampusPackTracker.Change.none) return;
         Session current = sessions.get(player.getUniqueId());
-        if (current == null || !current.canRefresh(System.nanoTime()) || !isAvailable(player)) return;
-        openMap(player);
+        if (current == null || !current.canResume(System.nanoTime()) || !isAvailable(player)) return;
+        if (change == CampusPackTracker.Change.loaded) openMap(player);
+        else openBuildings(player, 0);
     }
 
     @Override public void close() {
@@ -294,8 +334,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
             if (player != null && !bedrock.isBedrock(player)) player.closeDialog();
         }
         sessions.clear();
-        offeredPack.clear();
-        loadedPack.clear();
+        packs.clear();
         bedrock.close();
     }
 
@@ -303,7 +342,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
     private record Choice(String label, String tooltip, Consumer<Player> action) {
         private Choice(String label, Consumer<Player> action) { this(label, label, action); }
     }
-    enum View { main, core, buildings }
+    enum View { main, loading, buildings }
 
     static final class Session {
         final UUID owner;
@@ -318,8 +357,10 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
             this.page = page;
             this.openedNanos = openedNanos;
         }
-        boolean isMap() { return view == View.main || view == View.core; }
-        boolean canRefresh(long now) { return isMap() && !hasPendingResponse && isActive(now); }
+        boolean isMap() { return view == View.main; }
+        boolean isLoading() { return view == View.loading; }
+        /** A map waiting for its pack may be replaced by the pack result, unless a button response is already queued. */
+        boolean canResume(long now) { return isLoading() && !hasPendingResponse && isActive(now); }
         void markPending(UUID player) { if (owner.equals(player)) hasPendingResponse = true; }
         boolean isActive(long now) { return !isConsumed && now - openedNanos >= 0 && now - openedNanos < sessionLifetime.toNanos(); }
         boolean claim(UUID player, Session current, long now, boolean isAuthenticated) {

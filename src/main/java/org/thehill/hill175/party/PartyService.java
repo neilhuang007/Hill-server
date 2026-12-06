@@ -22,6 +22,7 @@ import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
@@ -40,6 +41,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -97,6 +99,10 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         inviteExpiry = Duration.ofSeconds(Math.clamp(plugin.getConfig().getLong("parties.invite-expiry-seconds", 600L), 30L, 86_400L));
         inviteCooldown = Duration.ofSeconds(Math.clamp(plugin.getConfig().getLong("parties.invite-cooldown-seconds", 10L), 1L, 3_600L));
         partyStore = new PartyStore(plugin.getDataFolder().toPath());
+        partyStore.onWriteFailure(failure -> {
+            plugin.getLogger().log(Level.SEVERE, "Could not atomically persist parties.yml; all personal campus editing is locked until recovery/restart.", failure);
+            runOnServerThread(this::lockAfterWriteFailure);
+        });
         try {
             campuses = partyStore.load();
             reindex();
@@ -166,10 +172,18 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
     public record DownloadCampus(UUID entryId, String ownerKey, String worldName, World world) { }
 
     public boolean home(Player player) {
+        return home(player, arrived -> { });
+    }
+
+    /**
+     * Sends the player to their own campus. Returns true when the trip was started (or queued until
+     * a new campus is ready); the arrival callback later learns whether the player arrived.
+     */
+    public boolean home(Player player, Consumer<Boolean> arrival) {
         if (!available(player)) return false;
         try {
             Campus campus = ensurePersonalCampus(player);
-            return travel(player, campus.ownerKey());
+            return travel(player, campus.ownerKey(), false, arrival);
         } catch (PartyFailure failure) {
             if (failure.getMessage() != null) error(player, failure.getMessage());
         } catch (RuntimeException exception) {
@@ -313,7 +327,8 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
             store.flush();
             newlyAllocated.add(entryId);
             if (worlds.isPeopleWorldReady(created.worldName())) completeNewCampus(entryId);
-            else worlds.whenPeopleWorldReady(created.worldName(), () -> completeNewCampus(entryId));
+            else worlds.whenPeopleWorldReady(created.worldName(), () -> completeNewCampus(entryId),
+                    failure -> failNewCampus(entryId, failure));
             return campuses.get(ownerKey);
         } catch (RuntimeException exception) {
             lock(campus, exception);
@@ -336,6 +351,19 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         }
     }
 
+    /** The background copy of a new campus failed: keep whatever exists, lock it, and tell the waiting owner. */
+    private void failNewCampus(UUID entryId, RuntimeException cause) {
+        if (closed || unavailable) return;
+        Campus campus = campusesByEntry.get(entryId);
+        if (campus == null || campus.phase() != Phase.PROVISIONING) return;
+        lock(campus, cause);
+        List<PendingVisit> waiting = pendingVisits.values().stream().filter(visit -> visit.entryId().equals(entryId)).toList();
+        waiting.forEach(this::abandonVisit);
+        if (waiting.isEmpty()) {
+            notifyIdentity(campus.ownerKey(), Component.text("Your new campus could not be prepared safely. It is preserved and locked; ask staff for help.", NamedTextColor.RED));
+        }
+    }
+
     private void lock(Campus campus, RuntimeException cause) {
         newlyAllocated.remove(campus.entryId());
         plugin.getLogger().log(Level.SEVERE, "Personal campus " + campus.entryId() + " is locked; no existing world will be adopted as a new baseline.", cause);
@@ -349,7 +377,12 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         entry(campus).ifPresent(this::refreshEntry);
     }
 
-    private boolean travel(Player player, String ownerKey) {
+    /**
+     * Starts a trip to a campus and returns true once it is under way or queued until the campus is
+     * ready. The teleport is asynchronous, so {@code arrival} learns later whether the player
+     * actually arrived (it is not called when this throws or when a queued visit is abandoned).
+     */
+    private boolean travel(Player player, String ownerKey, boolean offerRetry, Consumer<Boolean> arrival) {
         requireAvailable(player);
         Campus campus = requireCampus(ownerKey);
         String identity = competition.participantKey(player);
@@ -360,43 +393,62 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
             throw new PartyFailure("That campus is preserved but locked after an interrupted setup. Ask staff for help.");
         }
         Entry destination = entry(campus).orElseThrow(() -> new PartyFailure("That personal campus record is unavailable or changed. Ask staff; no replacement was created."));
-        ensureSavedWorld(destination);
+        if (!worlds.isPeopleWorldProvisioning(destination.worldName())) ensureSavedWorld(destination);
         worlds.ensureEntryWorld(destination);
         if (!worlds.isPeopleWorldReady(destination.worldName()) || campus.phase() != Phase.READY) {
-            PendingVisit pending = new PendingVisit(player, identity, ownerKey, campus.entryId());
+            PendingVisit pending = new PendingVisit(player, identity, ownerKey, campus.entryId(), arrival);
             pendingVisits.put(player.getUniqueId(), pending);
-            worlds.whenPeopleWorldReady(destination.worldName(), () -> completeVisit(pending));
+            worlds.whenPeopleWorldReady(destination.worldName(), () -> completeVisit(pending),
+                    failure -> abandonVisit(pending));
             info(player, campus.ownerLabel() + "'s campus is preparing. You will join when it is ready.");
             return true;
         }
         pendingVisits.remove(player.getUniqueId());
-        competition.teleportToEntry(player, destination, false);
-        competition.refreshMovementMode(player, player.getLocation());
-        boolean arrived = player.getWorld().getName().equals(destination.worldName()) && canVisit(player, destination);
-        if (!arrived) error(player, "Travel was blocked. Your campus access has not changed.");
-        return arrived;
+        competition.teleportToEntry(player, destination, false, teleported -> {
+            refreshMode(player);
+            boolean arrived = teleported && player.getWorld().getName().equals(destination.worldName()) && canVisit(player, destination);
+            if (!arrived) {
+                error(player, "Travel was blocked. Your campus access has not changed.");
+                if (offerRetry) offerVisitRetry(player, ownerKey);
+            }
+            arrival.accept(arrived);
+        });
+        return true;
     }
 
     private boolean visit(Player player, String ownerKey) {
+        return visit(player, ownerKey, arrived -> { });
+    }
+
+    private boolean visit(Player player, String ownerKey, Consumer<Boolean> arrival) {
         boolean requested = false;
         try {
             pendingVisits.remove(player.getUniqueId());
             closeControls(player);
-            requested = travel(player, ownerKey);
+            requested = travel(player, ownerKey, true, arrival);
             return requested;
         } finally {
             if (!requested) offerVisitRetry(player, ownerKey);
         }
     }
 
+    /** The campus a player was waiting for failed to prepare; tell them and release the wait. */
+    private void abandonVisit(PendingVisit pending) {
+        if (!pendingVisits.remove(pending.player().getUniqueId(), pending)) return;
+        if (pending.player().isOnline()) {
+            error(pending.player(), "That campus could not be prepared safely. It is preserved and locked; ask staff for help.");
+        }
+        pending.arrival().accept(false);
+    }
+
     private void offerVisitRetry(Player player, String ownerKey) {
         if (!authenticated(player) || closed || unavailable) return;
         Campus campus = campuses.get(ownerKey);
         if (campus == null || !campus.guests().containsKey(competition.participantKey(player))) return;
-        player.sendMessage(Component.text("Guest access to " + campus.ownerLabel() + "'s campus is saved. ", NamedTextColor.YELLOW)
+        org.thehill.hill175.ui.BedrockChat.send(player, Component.text("Guest access to " + campus.ownerLabel() + "'s campus is saved. ", NamedTextColor.YELLOW)
                 .append(Component.text("[Try Join Again]", NamedTextColor.GREEN)
                         .clickEvent(ClickEvent.runCommand("/party visit " + campus.entryId()))
-                        .hoverEvent(HoverEvent.showText(Component.text("Join the owner's campus.")))));
+                        .hoverEvent(HoverEvent.showText(Component.text("Join the owner's campus.")))), "Campus access");
     }
 
     private void completeVisit(PendingVisit pending) {
@@ -409,7 +461,10 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         safely(player, () -> {
             boolean requested = false;
             try {
-                requested = visit(player, pending.ownerKey());
+                requested = visit(player, pending.ownerKey(), arrived -> {
+                    if (!arrived && authenticated(player)) competition.teleportHub(player);
+                    pending.arrival().accept(arrived);
+                });
             } finally {
                 if (!requested && authenticated(player)) competition.teleportHub(player);
             }
@@ -734,20 +789,37 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         persist(updated);
     }
 
+    /**
+     * Applies the change in memory and queues it for a background write (serialize, atomic replace
+     * and fsync happen off the server thread, newest state wins). A failed write locks personal
+     * campuses until restart, exactly like a failed synchronous save did.
+     */
     private void persist(Map<String, Campus> updated) {
         if (closed || unavailable) throw new PartyFailure("Personal campuses are temporarily locked. Ask staff for help.");
+        partyStore.saveAsync(Collections.unmodifiableMap(new LinkedHashMap<>(updated)));
+        campuses = Map.copyOf(updated);
+        reindex();
+    }
+
+    /** Runs on the server thread after the background writer could not save parties.yml. */
+    private void lockAfterWriteFailure() {
+        if (unavailable) return;
+        unavailable = true;
+        pendingVisits.clear();
+        for (Player online : plugin.getServer().getOnlinePlayers()) {
+            if (campusesByEntry.values().stream().anyMatch(campus -> campus.worldName().equals(online.getWorld().getName()))) refreshMode(online);
+        }
+    }
+
+    private void runOnServerThread(Runnable task) {
+        if (Bukkit.isPrimaryThread()) {
+            task.run();
+            return;
+        }
         try {
-            partyStore.save(updated);
-            campuses = Map.copyOf(updated);
-            reindex();
-        } catch (Exception exception) {
-            unavailable = true;
-            pendingVisits.clear();
-            plugin.getLogger().log(Level.SEVERE, "Could not atomically persist parties.yml; all personal campus editing is locked until recovery/restart.", exception);
-            for (Player online : plugin.getServer().getOnlinePlayers()) {
-                if (campusesByEntry.values().stream().anyMatch(campus -> campus.worldName().equals(online.getWorld().getName()))) refreshMode(online);
-            }
-            throw new PartyFailure("The campus change could not be saved. Personal campuses are locked; ask staff for help.");
+            plugin.getServer().getScheduler().runTask(plugin, task);
+        } catch (IllegalPluginAccessException exception) {
+            // The plugin is disabling; nothing can use the campuses afterwards.
         }
     }
 
@@ -818,7 +890,7 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
 
     private void notifyIdentity(String identity, Component message) {
         for (Player online : plugin.getServer().getOnlinePlayers()) {
-            if (authenticated(online) && competition.participantKey(online).equals(identity)) online.sendMessage(message);
+            if (authenticated(online) && competition.participantKey(online).equals(identity)) org.thehill.hill175.ui.BedrockChat.send(online, message, "Campus invitation");
         }
     }
 
@@ -1079,6 +1151,11 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         pendingVisits.clear();
         newlyAllocated.clear();
         HandlerList.unregisterAll(this);
+        try {
+            partyStore.close();
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.SEVERE, "The final parties.yml write failed; recent campus changes may be lost.", exception);
+        }
     }
 
     private enum Section {
@@ -1095,7 +1172,7 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         }
     }
 
-    private record PendingVisit(Player player, String identity, String ownerKey, UUID entryId) { }
+    private record PendingVisit(Player player, String identity, String ownerKey, UUID entryId, Consumer<Boolean> arrival) { }
     private record InviteReference(String ownerKey, String targetKey, UUID token) { }
     private static final class PartyFailure extends RuntimeException {
         private PartyFailure(String message) { super(message); }

@@ -25,5 +25,17 @@ public interface CompetitionStore {
 
     void recordConnection(String nicknameKey, String address, String event);
 
+    /** Requests persistence of the current state. Never blocks on disk IO; the write happens in the background. */
     void flush();
+
+    /** Persists the current state and blocks (bounded) until it is on disk. Returns false if it could not be saved in time. */
+    default boolean flushNow() {
+        flush();
+        return true;
+    }
+
+    /** Final blocking save used on plugin disable. Later flushes write synchronously. */
+    default void close() {
+        flushNow();
+    }
 }

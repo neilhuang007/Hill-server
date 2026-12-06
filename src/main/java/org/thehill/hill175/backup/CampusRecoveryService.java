@@ -351,8 +351,8 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                     if (args.length < 3 || args.length > 4) throw new IllegalArgumentException(restoreUsage());
                     if (!validSnapshotId(args[1])) throw new IllegalArgumentException("Choose an exact snapshot ID from /campusbackup list.");
                     var area = area(args[2]); requireArea(sender, area);
-                    if (args.length == 3) sender.sendMessage(Component.text("Restore only " + area.name() + "? Confirm with /campusbackup restore " + args[1] + " " + area.id() + " confirm")
-                            .clickEvent(ClickEvent.suggestCommand("/campusbackup restore " + args[1] + " " + area.id() + " confirm")));
+                    if (args.length == 3) org.thehill.hill175.ui.BedrockChat.send(sender, Component.text("Restore only " + area.name() + "? Confirm with /campusbackup restore " + args[1] + " " + area.id() + " confirm")
+                            .clickEvent(ClickEvent.suggestCommand("/campusbackup restore " + args[1] + " " + area.id() + " confirm")), "Restore this area", "Prepare restore");
                     else if (!args[3].equals("confirm")) throw new IllegalArgumentException("Type confirm after the area ID.");
                     else {
                         if (Files.exists(journal())) {

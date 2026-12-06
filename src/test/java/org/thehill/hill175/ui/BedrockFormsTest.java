@@ -122,6 +122,84 @@ class BedrockFormsTest {
     }
 
     @Test
+    void buttonImagesAreKeptInOrderAndTextOnlyButtonsHaveNone() {
+        Fixture fixture = new Fixture();
+        AtomicInteger selected = new AtomicInteger(-1);
+        List<BedrockForms.Button> choices = List.of(new BedrockForms.Button("Map", "textures/items/map_filled"),
+                new BedrockForms.Button("Plain"), new BedrockForms.Button("Blank image", "  "));
+        assertTrue(fixture.forms.showButtons(fixture.player, "Menu", null, choices, selected::set, () -> fail()));
+        assertEquals("", fixture.transport.content);
+        assertEquals("textures/items/map_filled", fixture.transport.buttons.get(0).image());
+        assertNull(fixture.transport.buttons.get(1).image());
+        assertNull(fixture.transport.buttons.get(2).image());
+        fixture.transport.response.accept(2);
+        fixture.flush();
+        assertEquals(2, selected.get());
+    }
+
+    @Test
+    void labelOnlyFormsStillSendTextOnlyButtons() {
+        Fixture fixture = new Fixture();
+        fixture.open(ignored -> { });
+        assertEquals(List.of(new BedrockForms.Button("Build"), new BedrockForms.Button("Visit")), fixture.transport.buttons);
+    }
+
+    @Test
+    void modalFormsReportTheChosenButtonOrCloseOnceOnTheMainThread() {
+        Fixture fixture = new Fixture();
+        List<Boolean> answers = new ArrayList<>();
+        AtomicInteger closes = new AtomicInteger();
+        assertTrue(fixture.forms.showModal(fixture.player, "Sure?", "Really?", "Yes", "Cancel", answers::add, closes::incrementAndGet));
+        assertEquals(List.of("Yes", "Cancel"), fixture.transport.modalLabels);
+        fixture.transport.modalResponse.accept(false);
+        fixture.transport.modalResponse.accept(true);
+        assertTrue(answers.isEmpty());
+        fixture.flush();
+        assertEquals(List.of(false), answers);
+        fixture.forms.showModal(fixture.player, "Sure?", "Really?", "Yes", "Cancel", answers::add, closes::incrementAndGet);
+        fixture.transport.closeResponse.run();
+        fixture.flush();
+        assertEquals(1, closes.get());
+        assertEquals(1, answers.size());
+    }
+
+    @Test
+    void openingAnotherFormInvalidatesAPendingModal() {
+        Fixture fixture = new Fixture();
+        fixture.forms.showModal(fixture.player, "Sure?", "Really?", "Yes", "Cancel", ignored -> fail("Stale modal acted"), () -> fail());
+        Consumer<Boolean> previous = fixture.transport.modalResponse;
+        fixture.open(ignored -> { });
+        previous.accept(true);
+        fixture.flush();
+        assertEquals(1, fixture.transport.closed);
+    }
+
+    @Test
+    void declinedModalReturnsFalseSoCallersCanFallBack() {
+        Fixture fixture = new Fixture();
+        fixture.transport.shouldSend = false;
+        assertFalse(fixture.forms.showModal(fixture.player, "Sure?", "Really?", "Yes", "Cancel", ignored -> fail(), () -> fail()));
+        fixture.transport.modalResponse.accept(true);
+        fixture.flush();
+    }
+
+    @Test
+    void submitHintIsAddedOnlyWhenTheContentDoesNotAlreadyMentionSubmit() {
+        Fixture fixture = new Fixture();
+        List<BedrockForms.Field> fields = List.of(new BedrockForms.Field("note", "Note", "", 20));
+        fixture.forms.showFields(fixture.player, "Edit", "Add a note.", fields, ignored -> { }, () -> { });
+        assertEquals("Add a note.\nChoose Submit to save your changes.", fixture.transport.content);
+        fixture.forms.showFields(fixture.player, "Edit", "Fill in the note and choose Submit.", fields, ignored -> { }, () -> { });
+        assertEquals("Fill in the note and choose Submit.", fixture.transport.content);
+        fixture.forms.showFields(fixture.player, "Edit", "Your submitted build.", fields, ignored -> { }, () -> { });
+        assertEquals("Your submitted build.\nChoose Submit to save your changes.", fixture.transport.content);
+        fixture.forms.showFields(fixture.player, "Edit", null, fields, ignored -> { }, () -> { });
+        assertEquals("Choose Submit to save your changes.", fixture.transport.content);
+        fixture.forms.showText(fixture.player, "Link", "Copy the link.", fields, ignored -> { }, () -> { });
+        assertEquals("Copy the link.", fixture.transport.content);
+    }
+
+    @Test
     void offlinePlayerAndFailedSendsCannotLeaveAnActionableForm() {
         Fixture fixture = new Fixture();
         when(fixture.player.isOnline()).thenReturn(false);
@@ -133,16 +211,16 @@ class BedrockFormsTest {
         fixture.flush();
     }
 
-    private static final class Fixture {
-        private final JavaPlugin plugin = mock(JavaPlugin.class);
-        private final Server server = mock(Server.class);
-        private final Player player = mock(Player.class);
-        private final UUID playerId = UUID.randomUUID();
-        private final FakeTransport transport = new FakeTransport();
-        private final List<Runnable> tasks = new ArrayList<>();
-        private final BedrockForms forms;
+    static final class Fixture {
+        final JavaPlugin plugin = mock(JavaPlugin.class);
+        final Server server = mock(Server.class);
+        final Player player = mock(Player.class);
+        final UUID playerId = UUID.randomUUID();
+        final FakeTransport transport = new FakeTransport();
+        final List<Runnable> tasks = new ArrayList<>();
+        final BedrockForms forms;
 
-        private Fixture() {
+        Fixture() {
             when(plugin.getServer()).thenReturn(server);
             when(plugin.isEnabled()).thenReturn(true);
             when(plugin.getLogger()).thenReturn(Logger.getLogger("BedrockFormsTest"));
@@ -157,34 +235,59 @@ class BedrockFormsTest {
             forms = new BedrockForms(plugin, transport);
         }
 
-        private boolean open(IntConsumer response) {
+        boolean open(IntConsumer response) {
             return forms.show(player, "Menu", "Choose", List.of("Build", "Visit"), response, () -> fail("Unexpected close"));
         }
 
-        private void flush() {
+        void flush() {
             List<Runnable> pending = List.copyOf(tasks);
             tasks.clear();
             pending.forEach(Runnable::run);
         }
     }
 
-    private static final class FakeTransport implements BedrockForms.FormTransport {
-        private IntConsumer response;
-        private Consumer<List<String>> fieldResponse;
-        private int closed;
-        private boolean shouldSend = true;
+    static final class FakeTransport implements BedrockForms.FormTransport {
+        IntConsumer response;
+        Runnable closeResponse;
+        Consumer<Boolean> modalResponse;
+        Consumer<List<String>> fieldResponse;
+        String title;
+        String content;
+        List<BedrockForms.Button> buttons = List.of();
+        List<String> modalLabels = List.of();
+        List<BedrockForms.Field> fields = List.of();
+        int closed;
+        boolean shouldSend = true;
 
         public boolean isBedrock(UUID playerId) { return true; }
 
-        public boolean show(UUID playerId, String title, String content, List<String> buttons,
-                            IntConsumer response, Runnable close) {
+        public boolean showButtons(UUID playerId, String title, String content, List<BedrockForms.Button> buttons,
+                                   IntConsumer response, Runnable close) {
+            this.title = title;
+            this.content = content;
+            this.buttons = buttons;
             this.response = response;
+            this.closeResponse = close;
+            return shouldSend;
+        }
+
+        public boolean showModal(UUID playerId, String title, String content, String firstLabel, String secondLabel,
+                                 Consumer<Boolean> response, Runnable close) {
+            this.title = title;
+            this.content = content;
+            this.modalLabels = List.of(firstLabel, secondLabel);
+            this.modalResponse = response;
+            this.closeResponse = close;
             return shouldSend;
         }
 
         public boolean showFields(UUID playerId, String title, String content, List<BedrockForms.Field> fields,
                                   Consumer<List<String>> response, Runnable close) {
-            fieldResponse = response;
+            this.title = title;
+            this.content = content;
+            this.fields = fields;
+            this.fieldResponse = response;
+            this.closeResponse = close;
             return shouldSend;
         }
 

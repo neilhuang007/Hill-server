@@ -8,6 +8,13 @@ public record VerifiedSession(String participantKey, String displayName, Instant
 
     public boolean viaPassword() { return origin == Origin.PLAYER_PASSWORD; }
 
+    public boolean renewablePlayer() { return role == ServerRole.PLAYER; }
+
+    /** The same identity and role with a different end of validity, such as a renewed lease. */
+    public VerifiedSession withExpiry(Instant newExpiresAt) {
+        return new VerifiedSession(participantKey, displayName, newExpiresAt, role, origin);
+    }
+
     public VerifiedSession(String participantKey, String displayName, Instant expiresAt, ServerRole role) {
         this(participantKey, displayName, expiresAt, role, Origin.IDENTITY);
     }

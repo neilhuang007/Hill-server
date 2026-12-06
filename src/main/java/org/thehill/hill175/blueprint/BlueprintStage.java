@@ -17,11 +17,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.LongSupplier;
 
 /**
- * Captures chunks as immutable snapshots on the server thread and compares two captures off it. A student
- * snapshot captures a campus and the blueprint in the same tick; a staff edit compares a chunk captured
+ * Captures chunks as immutable snapshots on the server thread, a few chunks per tick, and compares two captures off
+ * it. A student snapshot captures a campus and the blueprint chunk by chunk; a staff edit compares a chunk captured
  * before its first edit with the same chunk afterwards.
  */
 final class BlueprintStage {
@@ -47,50 +48,111 @@ final class BlueprintStage {
         }
     }
 
+    private record Captured(List<Pair> pairs, long sequence) { }
+
     private BlueprintStage() { }
 
     /** Compares a campus with the blueprint: before is the blueprint, after is the campus. */
-    static CompletableFuture<Result> run(JavaPlugin plugin, World campus, World blueprint, List<String> chunks,
-                                         List<BuildRegion> regions, int limit, LongSupplier sequence) {
+    static CompletableFuture<Result> run(JavaPlugin plugin, TickWork work, ChunkTickets tickets, World campus, World blueprint,
+                                         List<String> chunks, List<BuildRegion> regions, int limit, LongSupplier sequence) {
         CompletableFuture<Result> result = new CompletableFuture<>();
         Bounds bounds = Bounds.of(campus, regions);
         List<int[]> coordinates = chunks.stream().map(BlueprintStage::chunk).toList();
-        List<CompletableFuture<Chunk>> loads = new ArrayList<>();
+        ChunkHold campusChunks = new ChunkHold(tickets, campus);
+        ChunkHold blueprintChunks = new ChunkHold(tickets, blueprint);
+        List<CompletableFuture<?>> loads = new ArrayList<>();
         for (int[] chunk : coordinates) {
-            for (World world : List.of(campus, blueprint)) {
-                loads.add(world.getChunkAtAsync(chunk[0], chunk[1]).thenApply(loaded -> {
-                    loaded.addPluginChunkTicket(plugin);
-                    return loaded;
-                }));
-            }
+            loads.add(campusChunks.load(chunk[0], chunk[1]));
+            loads.add(blueprintChunks.load(chunk[0], chunk[1]));
         }
         CompletableFuture.allOf(loads.toArray(CompletableFuture[]::new)).whenComplete((ignored, loadError) ->
-                Bukkit.getScheduler().runTask(plugin, () -> {
-                    List<Pair> pairs = new ArrayList<>();
-                    long capturedAt;
-                    try {
-                        if (loadError != null) throw new IOException("Some of your campus could not be loaded.", loadError);
-                        capturedAt = sequence.getAsLong();
-                        long[] tileBytes = {0};
-                        for (int[] chunk : coordinates) {
-                            pairs.add(new Pair(chunk[0], chunk[1], side(blueprint.getChunkAt(chunk[0], chunk[1]), bounds, tileBytes),
-                                    side(campus.getChunkAt(chunk[0], chunk[1]), bounds, tileBytes)));
-                        }
-                    } catch (Exception exception) {
-                        result.completeExceptionally(exception);
+                onServerThread(plugin, () -> {
+                    if (loadError != null) {
+                        release(campusChunks, blueprintChunks);
+                        result.completeExceptionally(new IOException("Some of your campus could not be loaded.", loadError));
                         return;
-                    } finally {
-                        for (int[] chunk : coordinates) {
-                            campus.removePluginChunkTicket(chunk[0], chunk[1], plugin);
-                            blueprint.removePluginChunkTicket(chunk[0], chunk[1], plugin);
-                        }
                     }
-                    compareLater(plugin, pairs, bounds, limit, capturedAt).whenComplete((compared, error) -> {
-                        if (error != null) result.completeExceptionally(error);
-                        else result.complete(compared);
+                    work.submit(new Capture(campus, blueprint, bounds, coordinates, sequence)).whenComplete((captured, error) -> {
+                        release(campusChunks, blueprintChunks);
+                        if (error != null) { result.completeExceptionally(unwrap(error)); return; }
+                        compareLater(plugin, captured.pairs(), bounds, limit, captured.sequence()).whenComplete((compared, failure) -> {
+                            if (failure != null) result.completeExceptionally(unwrap(failure));
+                            else result.complete(compared);
+                        });
                     });
                 }));
         return result;
+    }
+
+    /**
+     * Captures the current state of chunks that were captured earlier, a few per tick. The chunks must stay loaded
+     * (the caller holds tickets for them). Completes on the server thread.
+     */
+    static CompletableFuture<List<Pair>> captureAfter(TickWork work, World world, Map<Long, Side> before, Bounds bounds) {
+        List<Long> keys = new ArrayList<>(before.keySet());
+        return work.submit(new TickWork.Task<List<Pair>>() {
+            private final List<Pair> pairs = new ArrayList<>();
+            private final long[] tileBytes = {0};
+
+            @Override public boolean advance(Budget budget) throws IOException {
+                while (pairs.size() < keys.size()) {
+                    long key = keys.get(pairs.size());
+                    int chunkX = ChunkTickets.chunkX(key), chunkZ = ChunkTickets.chunkZ(key);
+                    pairs.add(new Pair(chunkX, chunkZ, before.get(key), side(world.getChunkAt(chunkX, chunkZ), bounds, tileBytes)));
+                    if (budget.exhausted()) break;
+                }
+                return pairs.size() >= keys.size();
+            }
+
+            @Override public List<Pair> result() { return pairs; }
+        });
+    }
+
+    private static void release(ChunkHold first, ChunkHold second) {
+        first.close();
+        second.close();
+    }
+
+    private static void onServerThread(JavaPlugin plugin, Runnable task) {
+        if (Bukkit.isPrimaryThread()) task.run();
+        else Bukkit.getScheduler().runTask(plugin, task);
+    }
+
+    private static Throwable unwrap(Throwable error) { return error instanceof CompletionException && error.getCause() != null ? error.getCause() : error; }
+
+    /** Captures both sides of a few chunks per tick, so a large campus never costs one long tick. */
+    private static final class Capture implements TickWork.Task<Captured> {
+        private final World campus;
+        private final World blueprint;
+        private final Bounds bounds;
+        private final List<int[]> coordinates;
+        private final LongSupplier sequence;
+        private final List<Pair> pairs = new ArrayList<>();
+        private final long[] tileBytes = {0};
+        private long capturedAt;
+        private boolean started;
+
+        private Capture(World campus, World blueprint, Bounds bounds, List<int[]> coordinates, LongSupplier sequence) {
+            this.campus = campus;
+            this.blueprint = blueprint;
+            this.bounds = bounds;
+            this.coordinates = coordinates;
+            this.sequence = sequence;
+        }
+
+        @Override
+        public boolean advance(Budget budget) throws IOException {
+            if (!started) { capturedAt = sequence.getAsLong(); started = true; }
+            while (pairs.size() < coordinates.size()) {
+                int[] chunk = coordinates.get(pairs.size());
+                pairs.add(new Pair(chunk[0], chunk[1], side(blueprint.getChunkAt(chunk[0], chunk[1]), bounds, tileBytes),
+                        side(campus.getChunkAt(chunk[0], chunk[1]), bounds, tileBytes)));
+                if (budget.exhausted()) break;
+            }
+            return pairs.size() >= coordinates.size();
+        }
+
+        @Override public Captured result() { return new Captured(pairs, capturedAt); }
     }
 
     /** Compares captured pairs off the server thread and completes on the server thread. */
@@ -113,7 +175,7 @@ final class BlueprintStage {
         for (BlockState state : chunk.getTileEntities(false)) {
             if (state.getY() < bounds.minimumY() || state.getY() > bounds.maximumY() || !bounds.inside(state.getX(), state.getY(), state.getZ())) continue;
             BlockSnapshot snapshot = BukkitBlueprintBlocks.capture(state.getBlock());
-            tileBytes[0] += snapshot.structure().length;
+            tileBytes[0] += snapshot.structureLength();
             if (tileBytes[0] > MAXIMUM_TILE_BYTES) {
                 throw new IOException("This area has too many chests, signs or other special blocks to check at once. Ask a moderator for help.");
             }
@@ -167,6 +229,14 @@ final class BlueprintStage {
             if (changes.size() == found) clean.add(pair.chunkX() + "," + pair.chunkZ());
         }
         return new Result(List.copyOf(changes), Set.copyOf(clean), sequence);
+    }
+
+    /** One block of a captured chunk, including its chest, sign or other block entity data. Safe on any thread. */
+    static BlockSnapshot blockAt(Side side, Bounds bounds, BlockPosition position) {
+        int localX = position.blockX() & 15;
+        int localZ = position.blockZ() & 15;
+        BlockSnapshot tile = side.tiles().get(index(localX, position.blockY() - bounds.minimumY(), localZ));
+        return tile != null ? tile : plain(side.snapshot(), localX, position.blockY(), localZ);
     }
 
     private static BlockSnapshot plain(ChunkSnapshot snapshot, int localX, int blockY, int localZ) {

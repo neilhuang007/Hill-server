@@ -15,6 +15,10 @@ public final class BlockSnapshot {
 
     public String blockData() { return blockData; }
     public byte[] structure() { return structure.clone(); }
+    public boolean hasStructure() { return structure.length > 0; }
+    public int structureLength() { return structure.length; }
+    /** Approximate memory this snapshot holds, for size-bounded caches. */
+    public int weight() { return 48 + 2 * blockData.length() + structure.length; }
 
     @Override
     public boolean equals(Object other) {

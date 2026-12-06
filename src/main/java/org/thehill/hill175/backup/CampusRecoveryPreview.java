@@ -19,6 +19,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.ui.BedrockForms;
+import org.thehill.hill175.ui.BedrockIcons;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -134,18 +135,22 @@ public final class CampusRecoveryPreview implements Listener, AutoCloseable {
     private void show(Player player, String title, String body, List<Choice> choices) {
         Menu menu = new Menu(UUID.randomUUID(), List.copyOf(choices));
         menus.put(player.getUniqueId(), menu);
-        if (bedrock.isBedrock(player)) {
-            bedrock.show(player, title, body, choices.stream().map(c -> c.label + "\n" + c.description).toList(),
-                    index -> dispatch(player, menu, index), () -> menus.remove(player.getUniqueId(), menu));
-        } else {
-            player.closeInventory();
-            menu.inventory = Bukkit.createInventory(null, 54, Component.text(title));
-            for (int index = 0; index < choices.size(); index++) {
-                Choice choice = choices.get(index);
-                menu.inventory.setItem(index, item(choice.material, choice.label, choice.description, null));
-            }
-            player.openInventory(menu.inventory);
+        if (bedrock.isBedrock(player) && showForm(player, menu, title, body, choices)) return;
+        player.closeInventory();
+        menu.inventory = Bukkit.createInventory(null, 54, Component.text(title));
+        for (int index = 0; index < choices.size(); index++) {
+            Choice choice = choices.get(index);
+            menu.inventory.setItem(index, item(choice.material, choice.label, choice.description, null));
         }
+        player.openInventory(menu.inventory);
+    }
+
+    /** One image button per choice, with the description as a gray second line. False when Floodgate declines. */
+    private boolean showForm(Player player, Menu menu, String title, String body, List<Choice> choices) {
+        List<BedrockForms.Button> buttons = choices.stream()
+                .map(c -> BedrockIcons.button(c.label + "\n§8" + c.description, c.material)).toList();
+        return bedrock.showButtons(player, title, body, buttons,
+                index -> dispatch(player, menu, index), () -> menus.remove(player.getUniqueId(), menu));
     }
 
     private void dispatch(Player player, Menu menu, int index) {

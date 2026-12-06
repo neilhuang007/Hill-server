@@ -21,6 +21,7 @@ class YamlBedrockAccountTest {
             store.saveAccount(new Account(name, name, "stub:" + name, name,
                     "salt-" + name, "hash-" + name, 310_000, Instant.EPOCH));
         }
+        assertTrue(store.flushNow());
         for (int restart = 0; restart < 2; restart++) {
             store = open();
             for (String name : new String[]{"builder", ".builder", "*builder", "~builder", ".a.b"}) {
@@ -28,7 +29,7 @@ class YamlBedrockAccountTest {
                 assertEquals(name, restored.nicknameKey());
                 assertEquals("hash-" + name, restored.passwordHash());
             }
-            store.flush();
+            assertTrue(store.flushNow());
         }
     }
 

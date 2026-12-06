@@ -51,11 +51,12 @@ Users/Groups app roles on the same Entra application:
 | `HILL175_ENTRA_ADMINISTRATOR_ROLE` | `Hill175.Administrator` | Administrator |
 
 Members and guests who verify through the Hill directory receive Player access by default.
-Role values must be distinct. When a token contains multiple staff roles, the highest applies. Microsoft sign in admits the requesting connection using the
-current Entra role, which expires no later than 30 minutes or token expiry. Local
-grants and bans continue to apply. Password admission does not recheck Hill
-membership or confer elevated Microsoft roles; IT must locally ban an enrolled
-identity to revoke its access.
+Role values must be distinct. When a token contains multiple staff roles, the
+highest applies. Microsoft sign-in admits the requesting connection using the
+Entra role from the validated token. Player sessions renew while the account remains connected and admitted.
+Elevated Entra roles require fresh Microsoft verification at token expiry or after 30 minutes, whichever comes first. Local grants and bans continue to apply. Password admission does not
+recheck Hill membership or confer elevated Microsoft roles; IT must locally ban
+an enrolled identity to revoke its access.
 [Microsoft app role instructions](https://learn.microsoft.com/en-us/entra/identity-platform/howto-add-app-roles-in-apps).
 
 On the school server, a permanent Administrator grant admits the authenticated Minecraft account directly to the hub when it joins. Linked accounts use their saved school identity and display name. Microsoft administrator roles require fresh Microsoft verification.

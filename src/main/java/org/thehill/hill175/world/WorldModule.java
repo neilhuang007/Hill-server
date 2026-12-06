@@ -10,6 +10,9 @@ import org.bukkit.World;
 import org.bukkit.WorldCreator;
 import org.bukkit.block.Block;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.BoundingBox;
@@ -17,6 +20,7 @@ import org.thehill.hill175.model.BuildRegion;
 import org.thehill.hill175.model.CameraPose;
 import org.thehill.hill175.model.Category;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.world.AsyncChunks.ChunkAccess;
 
 import java.io.File;
 import java.io.IOException;
@@ -30,6 +34,7 @@ import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -39,25 +44,45 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.function.Consumer;
 import java.util.logging.Level;
 
 public final class WorldModule {
     public static final int BUILD_BASE_Y = 64;
+    /** People worlds are plain overworlds; their build region is known before the world is opened. */
+    private static final int PEOPLE_WORLD_MIN_HEIGHT = -64;
+    private static final int PEOPLE_WORLD_MAX_HEIGHT = 320;
     private static final int PLOTS_PER_ROW = 10;
+    private static final long WORLD_IO_SHUTDOWN_WAIT_MILLIS = 5_000L;
     private static final String PEOPLE_READY_MARKER = ".hill175-people-ready";
+    private static final String PEOPLE_COPY_SUFFIX = "_copying";
     private static final String GENERATED_READY_MARKER = "generated";
     private static final String PEOPLE_TEMPLATE_BUILD_WORLD = "hill_people_template_build";
     private static final DateTimeFormatter REPLACED_WORLD_STAMP =
             DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").withZone(ZoneOffset.UTC);
 
     private final JavaPlugin plugin;
+    private final WorldIo io;
+    private final MainThread mainThread;
     private final VoidChunkGenerator voidGenerator = new VoidChunkGenerator();
     private final long survivalSeed;
     private final Map<UUID, ResetOperation> resetOperations = new HashMap<>();
     private final Set<String> readyPeopleWorlds = new HashSet<>();
     private final Map<String, List<Runnable>> waitingPeopleWorldCallbacks = new HashMap<>();
+    private final Map<String, List<Consumer<RuntimeException>>> waitingPeopleWorldFailures = new HashMap<>();
+    private final Map<String, PeopleCreation> peopleCreations = new HashMap<>();
+    private final ArrayDeque<Runnable> pacedCompletions = new ArrayDeque<>();
     private final Map<UUID, Optional<CampusTemplateMetadata>> campusMetadata = new HashMap<>();
+    private final StampedCache<TemplateSnapshot> templateSnapshots = new StampedCache<>(
+            WorldModule::loadTemplateSnapshot, CampusTemplateMetadata.FILE_NAME, BuildingCatalog.fileName,
+            CampusAreaCatalog.FILE_NAME, PEOPLE_READY_MARKER, "region", "poi", "dimensions");
+    private final StampedCache<List<BuildingCatalog.Building>> campusBuildingLists = new StampedCache<>(
+            WorldModule::loadCampusBuildings, BuildingCatalog.fileName, CampusTemplateMetadata.FILE_NAME);
+    private boolean pacedDrainScheduled;
+    private boolean shuttingDown;
     private World authenticationWorld;
     private World hubWorld;
     private WorldPlacement hubPlacement = WorldPlacement.NONE;
@@ -76,11 +101,40 @@ public final class WorldModule {
     private long peopleTemplateBuildStartedAtMillis;
 
     public WorldModule(JavaPlugin plugin) {
+        this(plugin, new WorldIo("hill175-world-io"), MainThread.paper(plugin));
+    }
+
+    WorldModule(JavaPlugin plugin, WorldIo io, MainThread mainThread) {
         this.plugin = plugin;
+        this.io = io;
+        this.mainThread = mainThread;
         this.survivalSeed = loadOrCreateSurvivalSeed();
     }
 
+    /**
+     * Stops background world-folder work. Queued template copies are abandoned (no world is created
+     * afterwards), deletions already queued get a short window to finish. Safe to call repeatedly.
+     */
+    public void shutdown() {
+        if (shuttingDown) {
+            return;
+        }
+        shuttingDown = true;
+        peopleCreations.values().forEach(creation -> creation.cancelled = true);
+        pacedCompletions.clear();
+        io.shutdown(WORLD_IO_SHUTDOWN_WAIT_MILLIS, plugin.getLogger());
+    }
+
     public void initialize() {
+        Bukkit.getPluginManager().registerEvents(new Listener() {
+            @EventHandler
+            public void onPluginDisable(PluginDisableEvent event) {
+                if (event.getPlugin() == plugin) {
+                    shutdown();
+                }
+            }
+        }, plugin);
+        removeLeftoverPeopleCopies();
         String authenticationName = plugin.getConfig().getString("worlds.authentication", "hill_auth");
         WorldPlacement authenticationPlacement = installSuppliedWorld(
                 authenticationName, "worlds.authentication-template-folder", "world-templates/hill_auth");
@@ -147,7 +201,7 @@ public final class WorldModule {
             Path original = new File(Bukkit.getWorldContainer(), name).toPath();
             Path migrated = migratedWorldFolder(name).toPath();
             Path saved = Files.isDirectory(migrated) ? migrated : original;
-            if (!Files.exists(saved)) return createPeopleWorld(name);
+            if (!Files.exists(saved)) return createPeopleWorldBlocking(name);
             if (CampusTemplateMetadata.read(saved).isEmpty()) {
                 throw new IllegalStateException("The saved shared campus metadata is missing. Existing student work was preserved at " + saved);
             }
@@ -164,12 +218,28 @@ public final class WorldModule {
         return readyPeopleWorlds.contains(worldName);
     }
 
+    /** True while a People world is being copied or opened in the background. */
+    public boolean isPeopleWorldProvisioning(String worldName) {
+        return peopleCreations.containsKey(worldName);
+    }
+
     public void whenPeopleWorldReady(String worldName, Runnable callback) {
+        whenPeopleWorldReady(worldName, callback, null);
+    }
+
+    /**
+     * Runs the callback when the world is ready, or the failure handler if its creation fails
+     * (the copy could not be made, or the world was removed first). Both run on the server thread.
+     */
+    public void whenPeopleWorldReady(String worldName, Runnable callback, Consumer<RuntimeException> failure) {
         if (isPeopleWorldReady(worldName)) {
             callback.run();
             return;
         }
         waitingPeopleWorldCallbacks.computeIfAbsent(worldName, ignored -> new ArrayList<>()).add(callback);
+        if (failure != null) {
+            waitingPeopleWorldFailures.computeIfAbsent(worldName, ignored -> new ArrayList<>()).add(failure);
+        }
     }
 
     public Location authenticationSpawn() {
@@ -254,16 +324,48 @@ public final class WorldModule {
     }
 
     public Optional<Location> campusDestination(Entry entry, int x, int z, Integer preferredY) {
-        if (entry.category() != Category.PEOPLE && !isPrivatePlace(entry)) return Optional.empty();
-        BuildRegion region = entry.region();
-        if (x < region.minX() || x > region.maxX() || z < region.minZ() || z > region.maxZ()) {
-            return Optional.empty();
-        }
+        if (!isCampusDestinationColumn(entry, x, z)) return Optional.empty();
         ensureEntryWorld(entry);
         World world = Bukkit.getWorld(entry.worldName());
         if (world == null) return Optional.empty();
-        int y = Math.clamp(preferredY == null ? world.getHighestBlockYAt(x, z) + 1 : preferredY, region.minY() + 1, region.maxY() - 1);
-        return safeStandingLocation(world, region, new Location(world, x + 0.5, y, z + 0.5));
+        return campusDestination(entry, world, x, z, preferredY, ChunkAccess.UNGUARDED);
+    }
+
+    /**
+     * Like {@link #campusDestination(Entry, int, int, Integer)} but loads the chunks it reads
+     * asynchronously first. The future completes on the server thread.
+     */
+    public CompletableFuture<Optional<Location>> campusDestinationAsync(Entry entry, int x, int z, Integer preferredY) {
+        if (!isCampusDestinationColumn(entry, x, z)) return CompletableFuture.completedFuture(Optional.empty());
+        try {
+            ensureEntryWorld(entry);
+        } catch (RuntimeException failure) {
+            return CompletableFuture.failedFuture(failure);
+        }
+        World world = Bukkit.getWorld(entry.worldName());
+        if (world == null) return CompletableFuture.completedFuture(Optional.empty());
+        return AsyncChunks.whenLoaded(plugin, mainThread, world,
+                access -> campusDestination(entry, world, x, z, preferredY, access));
+    }
+
+    private static boolean isCampusDestinationColumn(Entry entry, int x, int z) {
+        if (entry.category() != Category.PEOPLE && !isPrivatePlace(entry)) return false;
+        BuildRegion region = entry.region();
+        return x >= region.minX() && x <= region.maxX() && z >= region.minZ() && z <= region.maxZ();
+    }
+
+    private Optional<Location> campusDestination(Entry entry, World world, int x, int z, Integer preferredY,
+                                                 ChunkAccess access) {
+        BuildRegion region = entry.region();
+        int y;
+        if (preferredY == null) {
+            access.require(world, x, z);
+            y = world.getHighestBlockYAt(x, z) + 1;
+        } else {
+            y = preferredY;
+        }
+        y = Math.clamp(y, region.minY() + 1, region.maxY() - 1);
+        return safeStandingLocation(world, region, new Location(world, x + 0.5, y, z + 0.5), access);
     }
 
     public Optional<BuildingCatalog.Building> building(String id) {
@@ -272,8 +374,9 @@ public final class WorldModule {
     }
 
     public List<CampusAreaCatalog.Area> areas() {
-        buildingCatalog();
-        return CampusAreaCatalog.read(resolveTemplateFolder().toPath()).areas();
+        TemplateSnapshot snapshot = templateSnapshot();
+        snapshot.catalog().get();
+        return snapshot.areas().get().areas();
     }
 
     public Optional<CampusAreaCatalog.Area> area(String id) {
@@ -281,23 +384,75 @@ public final class WorldModule {
     }
 
     private BuildingCatalog buildingCatalog() {
-        File template = resolveTemplateFolder();
-        if (template == null || !isGeneratedAnvilTemplateReady(template.toPath())) {
-            throw new IllegalStateException("The installed campus template is unavailable; Place selection is paused.");
-        }
-        return BuildingCatalog.read(template.toPath());
+        return templateSnapshot().catalog().get();
     }
 
     public BuildRegion campusSelectionRegion() {
-        File template = resolveTemplateFolder();
-        buildingCatalog();
-        return CampusTemplateMetadata.read(template.toPath())
+        TemplateSnapshot snapshot = templateSnapshot();
+        snapshot.catalog().get();
+        return snapshot.metadata().get()
                 .map(metadata -> metadata.region("hill_campus_selection", -64, 320))
                 .orElseThrow(() -> new IllegalStateException("The installed campus needs measured bounds for its building map."));
     }
 
+    /**
+     * The validated template with its parsed catalogs. Validation and parsing happen when the
+     * template files change (checked at most every few seconds), never on every menu or teleport.
+     */
+    private TemplateSnapshot templateSnapshot() {
+        File template = resolveTemplateFolder();
+        if (template == null) return TemplateSnapshot.UNAVAILABLE;
+        return templateSnapshots.get(template.toPath());
+    }
+
+    /** Forgets cached template data after the template folder is replaced or rebuilt. */
+    private void invalidateTemplateCaches() {
+        templateSnapshots.invalidateAll();
+        campusBuildingLists.invalidateAll();
+    }
+
+    private static TemplateSnapshot loadTemplateSnapshot(Path folder) {
+        if (!isGeneratedAnvilTemplateReady(folder)) return TemplateSnapshot.UNAVAILABLE;
+        return new TemplateSnapshot(true,
+                Outcome.of(() -> BuildingCatalog.read(folder)),
+                Outcome.of(() -> CampusAreaCatalog.read(folder)),
+                Outcome.of(() -> CampusTemplateMetadata.read(folder)));
+    }
+
+    /** A value computed once, or the failure to report each time it is needed. */
+    private record Outcome<T>(T value, RuntimeException failure) {
+        static <T> Outcome<T> of(java.util.function.Supplier<T> compute) {
+            try {
+                return new Outcome<>(compute.get(), null);
+            } catch (RuntimeException exception) {
+                return new Outcome<>(null, exception);
+            }
+        }
+
+        static <T> Outcome<T> failed(String message) {
+            return new Outcome<>(null, new IllegalStateException(message));
+        }
+
+        T get() {
+            if (failure != null) throw new IllegalStateException(failure.getMessage(), failure);
+            return value;
+        }
+    }
+
+    private record TemplateSnapshot(boolean ready, Outcome<BuildingCatalog> catalog, Outcome<CampusAreaCatalog> areas,
+                                    Outcome<Optional<CampusTemplateMetadata>> metadata) {
+        private static final String UNAVAILABLE_MESSAGE =
+                "The installed campus template is unavailable; Place selection is paused.";
+        static final TemplateSnapshot UNAVAILABLE = new TemplateSnapshot(false,
+                Outcome.failed(UNAVAILABLE_MESSAGE), Outcome.failed(UNAVAILABLE_MESSAGE),
+                Outcome.failed(UNAVAILABLE_MESSAGE));
+    }
+
     public void ensureEntryWorld(Entry entry) {
         World world = Bukkit.getWorld(entry.worldName());
+        if (world == null && entry.category() == Category.PEOPLE && isPeopleWorldProvisioning(entry.worldName())) {
+            return; // A background copy is running; callers wait for whenPeopleWorldReady.
+        }
         if (world == null && entry.category() == Category.PEOPLE) {
             if (entry.selectedBuildingId().equals("personal-campus")) {
                 Path original = new File(Bukkit.getWorldContainer(), entry.worldName()).toPath();
@@ -309,7 +464,10 @@ public final class WorldModule {
                 world = peopleWorldCreator(entry.worldName(), saved).createWorld();
                 if (world == null) throw new IllegalStateException("Your saved campus could not be opened.");
                 readyPeopleWorlds.add(entry.worldName());
-            } else world = createPeopleWorld(entry.worldName());
+            } else {
+                beginPeopleWorld(entry.worldName(), false, 0);
+                world = Bukkit.getWorld(entry.worldName());
+            }
         }
         if (world == null && isPrivatePlace(entry)) {
             world = loadBuildingWorld(entry.worldName(), entry.region(), false);
@@ -351,9 +509,13 @@ public final class WorldModule {
         if (world == null) {
             return hubSpawn();
         }
+        return entrySpawn(entry, world, ChunkAccess.UNGUARDED);
+    }
+
+    private Location entrySpawn(Entry entry, World world, ChunkAccess access) {
         if (isPrivatePlace(entry)) {
-            Location preferred = placeArrival(entry, world);
-            return safeBuildingStandingLocation(world, entry.region(), preferred).orElse(preferred);
+            Location preferred = placeArrival(entry, world, access);
+            return safeBuildingStandingLocation(world, entry.region(), preferred, access).orElse(preferred);
         }
         if (entry.category() == Category.PEOPLE) {
             return world.getSpawnLocation().clone().add(0.5, 0.1, 0.5);
@@ -368,20 +530,65 @@ public final class WorldModule {
      * a neighboring plot.
      */
     public Optional<Location> safeEntrySpawn(Entry entry) {
-        Location preferred = entrySpawn(entry);
+        ensureEntryWorld(entry);
         World world = Bukkit.getWorld(entry.worldName());
-        if (world == null || preferred.getWorld() == null || !entry.worldName().equals(preferred.getWorld().getName())) {
+        if (world == null) {
             return Optional.empty();
         }
-        return isPrivatePlace(entry) ? safeBuildingStandingLocation(world, entry.region(), preferred)
-                : safeStandingLocation(world, entry.region(), preferred);
+        return safeEntrySpawn(entry, world, ChunkAccess.UNGUARDED);
+    }
+
+    private Optional<Location> safeEntrySpawn(Entry entry, World world, ChunkAccess access) {
+        Location preferred = entrySpawn(entry, world, access);
+        if (preferred.getWorld() == null || !entry.worldName().equals(preferred.getWorld().getName())) {
+            return Optional.empty();
+        }
+        return isPrivatePlace(entry) ? safeBuildingStandingLocation(world, entry.region(), preferred, access)
+                : safeStandingLocation(world, entry.region(), preferred, access);
+    }
+
+    /** Where a player lands in an entry: a saved position that is still safe, else the safe spawn. */
+    public record EntryArrival(Optional<Location> destination, boolean resumed) {
+    }
+
+    /**
+     * Resolves the arrival point for an entry, loading the chunks it needs asynchronously instead
+     * of on the server thread. {@code savedReturn} (may be null) is preferred when it is still safe.
+     * The future completes on the server thread.
+     */
+    public CompletableFuture<EntryArrival> entryArrivalAsync(Entry entry, Location savedReturn) {
+        try {
+            ensureEntryWorld(entry);
+        } catch (RuntimeException failure) {
+            return CompletableFuture.failedFuture(failure);
+        }
+        World world = Bukkit.getWorld(entry.worldName());
+        if (world == null) {
+            return CompletableFuture.completedFuture(new EntryArrival(Optional.empty(), false));
+        }
+        return AsyncChunks.whenLoaded(plugin, mainThread, world, access -> {
+            if (savedReturn != null) {
+                Location saved = savedReturn.clone();
+                saved.setWorld(world);
+                if (isSafeCampusReturn(entry, saved, access)) return new EntryArrival(Optional.of(saved), true);
+            }
+            return new EntryArrival(safeEntrySpawn(entry, world, access), false);
+        });
     }
 
     public boolean isSafeCampusReturn(Entry entry, Location location) {
-        return location.getWorld() != null && entry.region().contains(location) && hasSafeBodySpace(location);
+        return isSafeCampusReturn(entry, location, ChunkAccess.UNGUARDED);
+    }
+
+    private boolean isSafeCampusReturn(Entry entry, Location location, ChunkAccess access) {
+        return location.getWorld() != null && entry.region().contains(location) && hasSafeBodySpace(location, access);
     }
 
     public boolean hasSafeBodySpace(Location location) {
+        return hasSafeBodySpace(location, ChunkAccess.UNGUARDED);
+    }
+
+    private boolean hasSafeBodySpace(Location location, ChunkAccess access) {
         World world = location.getWorld();
         if (world == null || !world.getWorldBorder().isInside(location)
                 || location.getY() < world.getMinHeight() || location.getY() + 1.8 > world.getMaxHeight()) return false;
@@ -392,6 +599,7 @@ public final class WorldModule {
             for (int y = Math.max(world.getMinHeight(), location.getBlockY() - 1);
                  y < world.getMaxHeight() && y <= Math.floor(body.getMaxY()); y++) {
                 for (int z = (int) Math.floor(body.getMinZ()); z <= Math.floor(body.getMaxZ()); z++) {
+                    access.require(world, x, z);
                     Block block = world.getBlockAt(x, y, z);
                     BoundingBox localBody = body.clone().shift(-x, -y, -z);
                     if (block.getCollisionShape().overlaps(localBody)
@@ -403,16 +611,22 @@ public final class WorldModule {
     }
 
     private Optional<Location> safeBuildingStandingLocation(World world, BuildRegion region, Location preferred) {
+        return safeBuildingStandingLocation(world, region, preferred, ChunkAccess.UNGUARDED);
+    }
+
+    private Optional<Location> safeBuildingStandingLocation(World world, BuildRegion region, Location preferred,
+                                                            ChunkAccess access) {
         int x = Math.clamp(preferred.getBlockX(), region.minX(), region.maxX());
         int y = Math.clamp(preferred.getBlockY(), region.minY() + 1, region.maxY() - 1);
         int z = Math.clamp(preferred.getBlockZ(), region.minZ(), region.maxZ());
         BuildRegion nearby = new BuildRegion(region.worldName(),
                 Math.max(region.minX(), x - 16), Math.max(region.minY(), y - 16), Math.max(region.minZ(), z - 16),
                 Math.min(region.maxX(), x + 16), Math.min(region.maxY(), y + 16), Math.min(region.maxZ(), z + 16));
-        return safeStandingLocation(world, nearby, preferred);
+        return safeStandingLocation(world, nearby, preferred, access);
     }
 
-    private Optional<Location> safeStandingLocation(World world, BuildRegion region, Location preferred) {
+    private Optional<Location> safeStandingLocation(World world, BuildRegion region, Location preferred,
+                                                    ChunkAccess access) {
         return SafeSpawnFinder.find(
                 region,
                 preferred.getBlockX(),
@@ -421,6 +635,7 @@ public final class WorldModule {
                 new SafeSpawnFinder.CellSafety() {
                     @Override
                     public boolean canOccupy(int x, int y, int z) {
+                        access.require(world, x, z);
                         Block block = world.getBlockAt(x, y, z);
                         Material material = block.getType();
                         return block.isPassable() && !block.isLiquid() && !isUnsafeBodyMaterial(material);
@@ -428,6 +643,7 @@ public final class WorldModule {
 
                     @Override
                     public boolean canStandOn(int x, int y, int z) {
+                        access.require(world, x, z);
                         Block block = world.getBlockAt(x, y, z);
                         Material material = block.getType();
                         return material.isSolid() && !block.isPassable() && !isUnsafeFloorMaterial(material);
@@ -443,29 +659,31 @@ public final class WorldModule {
         ));
     }
 
-    private Location placeArrival(Entry entry, World world) {
+    private Location placeArrival(Entry entry, World world, ChunkAccess access) {
         if (entry.selectedBuildingId().startsWith("area-")) {
             BuildRegion part = entry.editableRegions().getFirst();
-            return surfaceLocation(world, part.centerX(), part.centerZ());
+            return surfaceLocation(world, part.centerX(), part.centerZ(), access);
         }
         return campusBuildings(world).stream()
                 .filter(building -> building.id().equals(entry.selectedBuildingId()))
                 .findFirst()
-                .map(building -> buildingApproach(world, building, entry.region()))
-                .orElseGet(() -> surfaceLocation(world, entry.region().centerX(), entry.region().centerZ()));
+                .map(building -> buildingApproach(world, building, entry.region(), access))
+                .orElseGet(() -> surfaceLocation(world, entry.region().centerX(), entry.region().centerZ(), access));
     }
 
-    private Location buildingApproach(World world, BuildingCatalog.Building building, BuildRegion bounds) {
+    private Location buildingApproach(World world, BuildingCatalog.Building building, BuildRegion bounds,
+                                      ChunkAccess access) {
         int x = Math.clamp(building.centerX(), bounds.minX(), bounds.maxX());
         int z = Math.clamp(building.maxZ() + 3, bounds.minZ(), bounds.maxZ());
-        Location location = surfaceLocation(world, x, z);
+        Location location = surfaceLocation(world, x, z, access);
         double deltaX = building.centerX() + 0.5 - location.getX();
         double deltaZ = building.centerZ() + 0.5 - location.getZ();
         location.setYaw((float) Math.toDegrees(Math.atan2(-deltaX, deltaZ)));
         return location;
     }
 
-    private Location surfaceLocation(World world, int x, int z) {
+    private Location surfaceLocation(World world, int x, int z, ChunkAccess access) {
+        access.require(world, x, z);
         int y = Math.clamp(world.getHighestBlockYAt(x, z) + 1, world.getMinHeight() + 1, world.getMaxHeight() - 2);
         return new Location(world, x + 0.5, y + 0.05, z + 0.5, 0.0f, 0.0f);
     }
@@ -480,12 +698,38 @@ public final class WorldModule {
         if (world == null) {
             return Optional.empty();
         }
+        return buildingDestination(entry, world, buildingId, ChunkAccess.UNGUARDED);
+    }
+
+    /**
+     * Like {@link #buildingDestination(Entry, String)} but loads the chunks it reads asynchronously
+     * first. The future completes on the server thread.
+     */
+    public CompletableFuture<Optional<Location>> buildingDestinationAsync(Entry entry, String buildingId) {
+        if (entry == null || buildingId == null || buildingId.isBlank()) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        try {
+            ensureEntryWorld(entry);
+        } catch (RuntimeException failure) {
+            return CompletableFuture.failedFuture(failure);
+        }
+        World world = Bukkit.getWorld(entry.worldName());
+        if (world == null) {
+            return CompletableFuture.completedFuture(Optional.empty());
+        }
+        return AsyncChunks.whenLoaded(plugin, mainThread, world,
+                access -> buildingDestination(entry, world, buildingId, access));
+    }
+
+    private Optional<Location> buildingDestination(Entry entry, World world, String buildingId, ChunkAccess access) {
         BuildRegion bounds = cameraRegion(entry);
         return campusBuildings(world).stream()
                 .filter(building -> building.id().equals(buildingId))
                 .filter(building -> bounds.contains(building.centerX(), bounds.minY(), building.centerZ()))
                 .findFirst()
-                .flatMap(building -> safeBuildingStandingLocation(world, bounds, buildingApproach(world, building, bounds)));
+                .flatMap(building -> safeBuildingStandingLocation(world, bounds,
+                        buildingApproach(world, building, bounds, access), access));
     }
 
     /** Viewing space is deliberately separate from the region that grants block editing. */
@@ -525,7 +769,7 @@ public final class WorldModule {
     }
 
     private BuildRegion templateCameraRegion(BuildRegion region) {
-        CampusTemplateMetadata campus = CampusTemplateMetadata.read(resolveTemplateFolder().toPath())
+        CampusTemplateMetadata campus = templateSnapshot().metadata().get()
                 .orElseThrow(() -> new IllegalStateException("The installed campus needs measured bounds for Place entries."));
         return buildingCameraRegion(region, -64, 320, campus);
     }
@@ -626,25 +870,39 @@ public final class WorldModule {
         }
     }
 
+    /**
+     * Unloads a private world on the server thread and deletes its folder on the world IO thread.
+     * Returns false when this is not a private world or it could not be unloaded; true once the
+     * deletion is queued (a failure to remove the files is logged and leaves them for staff).
+     */
     public boolean deletePrivateWorld(Entry entry) {
+        return deletePrivateWorld(entry, null);
+    }
+
+    /** As {@link #deletePrivateWorld(Entry)}; {@code deleted} learns later whether the folder was removed. */
+    public boolean deletePrivateWorld(Entry entry, Consumer<Boolean> deleted) {
         if (!((entry.category() == Category.PEOPLE && entry.worldName().startsWith("hill_people_"))
                 || isPrivatePlace(entry))) {
             return false;
         }
-        readyPeopleWorlds.remove(entry.worldName());
-        waitingPeopleWorldCallbacks.remove(entry.worldName());
-        World world = Bukkit.getWorld(entry.worldName());
-        Path worldPath = locateWorldFolder(entry.worldName(), world);
+        String worldName = entry.worldName();
+        readyPeopleWorlds.remove(worldName);
+        waitingPeopleWorldCallbacks.remove(worldName);
+        waitingPeopleWorldFailures.remove(worldName);
+        cancelPeopleCreation(worldName);
+        World world = Bukkit.getWorld(worldName);
+        Path worldPath = locateWorldFolder(worldName, world);
         if (world != null) {
             for (org.bukkit.entity.Player player : world.getPlayers()) {
                 player.teleport(hubSpawn());
             }
             if (!unloadPeopleWorld(world)) {
-                plugin.getLogger().severe("Could not unload private world " + entry.worldName());
+                plugin.getLogger().severe("Could not unload private world " + worldName);
                 return false;
             }
         }
-        return deleteDirectorySafely(worldPath);
+        deleteFolderAsync(worldPath, deleted);
+        return true;
     }
 
     private boolean unloadPeopleWorld(World world) {
@@ -652,6 +910,7 @@ public final class WorldModule {
             return false;
         }
         campusMetadata.remove(world.getUID());
+        campusBuildingLists.invalidate(world.getWorldFolder().toPath());
         return true;
     }
 
@@ -842,91 +1101,208 @@ public final class WorldModule {
             beginPeopleTemplatePreparation();
             throw new IllegalStateException("The People template is still preparing. Try again in about a minute.");
         }
-        World world = createPeopleWorld(worldName);
-        BuildRegion region = peopleRegion(worldName, world);
+        BuildRegion region = expectedPeopleRegion(worldName);
+        beginPeopleWorld(worldName, false, 0);
         return new Allocation(worldName, region, 0);
     }
 
-    private World createPeopleWorld(String worldName) {
+    /** The build region of a People world, known from the template before the world itself exists. */
+    private BuildRegion expectedPeopleRegion(String worldName) {
+        Optional<CampusTemplateMetadata> campus;
+        try {
+            campus = templateSnapshot().metadata().get();
+        } catch (IllegalStateException unavailable) {
+            campus = Optional.empty();
+        }
+        return peopleRegion(worldName, campus, PEOPLE_WORLD_MIN_HEIGHT, PEOPLE_WORLD_MAX_HEIGHT);
+    }
+
+    /** Startup only: opens a People world, copying the template on the calling thread if it must. */
+    private World createPeopleWorldBlocking(String worldName) {
+        beginPeopleWorld(worldName, true, 0);
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            throw new IllegalStateException("Could not create People world " + worldName);
+        }
+        return world;
+    }
+
+    /**
+     * Makes a People world ready without ever copying or deleting folders on the server thread.
+     * Worlds that exist on disk open at once; anything needing a template copy or the removal of
+     * a stale folder is queued on the world IO thread and finishes on the server thread, firing the
+     * whenPeopleWorldReady callbacks (or their failure handlers). Only one job exists per world name.
+     */
+    private void beginPeopleWorld(String worldName, boolean blocking, int depth) {
+        if (shuttingDown) {
+            throw new IllegalStateException("The server is shutting down; the campus was not prepared.");
+        }
+        if (depth > 3) {
+            throw new IllegalStateException("The People world " + worldName + " could not be prepared.");
+        }
+        if (peopleCreations.containsKey(worldName)) {
+            return;
+        }
         StructureNbtLoader.Metadata metadata = resolvePeopleStructureMetadata();
         World existing = Bukkit.getWorld(worldName);
         if (existing != null) {
-            configureWorld(existing);
-            applyPeopleWorldSettings(existing);
-            if (metadata != null && !hasMatchingPeopleReadyMarker(existing.getWorldFolder().toPath(), metadata)) {
-                for (org.bukkit.entity.Player player : existing.getPlayers()) {
-                    player.teleport(hubSpawn());
-                }
-                Path existingPath = existing.getWorldFolder().toPath();
-                unloadPeopleWorld(existing);
-                deleteDirectorySafely(existingPath);
-                readyPeopleWorlds.remove(worldName);
-                return createPeopleWorld(worldName);
-            }
-            markPeopleWorldReady(existing, metadata);
-            return existing;
+            adoptLoadedPeopleWorld(existing, metadata, blocking, depth);
+            return;
         }
-
         readyPeopleWorlds.remove(worldName);
-        waitingPeopleWorldCallbacks.putIfAbsent(worldName, new ArrayList<>());
+        PeopleCreation creation = planPeopleCreation(worldName, metadata);
+        if (!creation.needsIo()) {
+            openPeopleWorld(worldName, metadata, blocking, depth);
+            return;
+        }
+        peopleCreations.put(worldName, creation);
+        if (blocking) {
+            runCreationInline(creation, depth);
+            return;
+        }
+        io.submit(() -> {
+            creation.runIo();
+            return null;
+        }).whenComplete((ignored, failure) -> mainThread.execute(() -> onCreationIoFinished(creation, failure, depth)));
+    }
 
+    private void runCreationInline(PeopleCreation creation, int depth) {
+        try {
+            creation.runIo();
+        } catch (IOException | RuntimeException failure) {
+            peopleCreations.remove(creation.worldName, creation);
+            throw new IllegalStateException("Could not prepare People world " + creation.worldName, failure);
+        }
+        peopleCreations.remove(creation.worldName, creation);
+        beginPeopleWorld(creation.worldName, true, depth + 1);
+    }
+
+    private void onCreationIoFinished(PeopleCreation creation, Throwable failure, int depth) {
+        if (peopleCreations.get(creation.worldName) != creation || creation.cancelled || shuttingDown) {
+            return; // Removed or shut down while queued; the folder cleanup was queued behind this job.
+        }
+        if (failure != null) {
+            peopleCreations.remove(creation.worldName, creation);
+            failPeopleWorld(creation.worldName, asRuntimeFailure(creation.worldName, failure));
+            return;
+        }
+        postPaced(() -> resumePeopleCreation(creation, depth));
+    }
+
+    /** Opens the world once its folder is in place; one world creation per tick at most. */
+    private void resumePeopleCreation(PeopleCreation creation, int depth) {
+        if (peopleCreations.get(creation.worldName) != creation || creation.cancelled || shuttingDown) {
+            return;
+        }
+        peopleCreations.remove(creation.worldName, creation);
+        try {
+            beginPeopleWorld(creation.worldName, false, depth + 1);
+        } catch (RuntimeException failure) {
+            failPeopleWorld(creation.worldName, failure);
+        }
+    }
+
+    private static RuntimeException asRuntimeFailure(String worldName, Throwable failure) {
+        Throwable cause = failure instanceof CompletionException && failure.getCause() != null ? failure.getCause() : failure;
+        if (cause instanceof TemplateStillPreparing preparing) {
+            return preparing;
+        }
+        return new IllegalStateException("Could not prepare People world " + worldName, cause);
+    }
+
+    private void failPeopleWorld(String worldName, RuntimeException failure) {
+        readyPeopleWorlds.remove(worldName);
+        waitingPeopleWorldCallbacks.remove(worldName);
+        List<Consumer<RuntimeException>> handlers = waitingPeopleWorldFailures.remove(worldName);
+        plugin.getLogger().log(Level.SEVERE, "People world " + worldName + " could not be prepared", failure);
+        if (failure instanceof TemplateStillPreparing) {
+            beginPeopleTemplatePreparation();
+        }
+        if (handlers == null) {
+            return;
+        }
+        for (Consumer<RuntimeException> handler : handlers) {
+            try {
+                handler.accept(failure);
+            } catch (RuntimeException handlerFailure) {
+                plugin.getLogger().log(Level.WARNING, "People-world failure callback failed for " + worldName, handlerFailure);
+            }
+        }
+    }
+
+    /** Stops a queued or running creation so its world is never opened; its folder cleanup follows on the IO thread. */
+    private void cancelPeopleCreation(String worldName) {
+        PeopleCreation creation = peopleCreations.remove(worldName);
+        if (creation != null) {
+            creation.cancelled = true;
+        }
+    }
+
+    private void adoptLoadedPeopleWorld(World existing, StructureNbtLoader.Metadata metadata, boolean blocking, int depth) {
+        configureWorld(existing);
+        applyPeopleWorldSettings(existing);
+        if (metadata != null && !hasMatchingPeopleReadyMarker(existing.getWorldFolder().toPath(), metadata)) {
+            for (org.bukkit.entity.Player player : existing.getPlayers()) {
+                player.teleport(hubSpawn());
+            }
+            unloadPeopleWorld(existing);
+            readyPeopleWorlds.remove(existing.getName());
+            beginPeopleWorld(existing.getName(), blocking, depth + 1);
+            return;
+        }
+        markPeopleWorldReady(existing, metadata);
+    }
+
+    /** Decides what must happen on disk before the world can open, using cheap checks only. */
+    private PeopleCreation planPeopleCreation(String worldName, StructureNbtLoader.Metadata metadata) {
+        Path target = new File(Bukkit.getWorldContainer(), worldName).toPath();
+        Path migrated = migratedWorldFolder(worldName).toPath();
+        List<Path> deletions = new ArrayList<>();
+        boolean targetExists = Files.exists(target);
+        boolean migratedExists = Files.exists(migrated);
+        if (isStalePeopleWorld(target, metadata)) {
+            targetExists = false;
+            addDeletion(deletions, target);
+        }
+        if (isStalePeopleWorld(migrated, metadata)) {
+            migratedExists = false;
+            addDeletion(deletions, migrated);
+        }
+        File template = resolveTemplateFolder();
+        boolean needsCopy = !targetExists && !migratedExists && isConfiguredPeopleTemplateReady(template, metadata);
+        Path destination = peopleTemplateCloneDestination(target, migrated);
+        Path staging = destination.resolveSibling(worldName + PEOPLE_COPY_SUFFIX);
+        return new PeopleCreation(worldName, metadata, deletions, needsCopy ? template.toPath() : null, destination, staging);
+    }
+
+    private void addDeletion(List<Path> deletions, Path folder) {
+        Path safe = deletableWorldPath(folder);
+        if (safe != null) {
+            deletions.add(safe);
+        }
+    }
+
+    private boolean isStalePeopleWorld(Path worldFolder, StructureNbtLoader.Metadata metadata) {
+        return metadata != null && Files.isDirectory(worldFolder) && !hasMatchingPeopleReadyMarker(worldFolder, metadata);
+    }
+
+    /** Opens a People world whose folder is already in place (copied, saved, or absent for the void fallback). */
+    private void openPeopleWorld(String worldName, StructureNbtLoader.Metadata metadata, boolean blocking, int depth) {
         File target = new File(Bukkit.getWorldContainer(), worldName);
         File migrated = migratedWorldFolder(worldName);
-        deleteStalePeopleWorldIfNecessary(target.toPath(), metadata);
-        deleteStalePeopleWorldIfNecessary(migrated.toPath(), metadata);
-        boolean hadSavedWorldBeforeCreate = migrated.isDirectory() || target.isDirectory();
-        File template = resolveTemplateFolder();
-        boolean templateReady = isConfiguredPeopleTemplateReady(template, metadata);
-
         if (migrated.isDirectory()) {
-            World migratedWorld = peopleWorldCreator(worldName, migrated.toPath()).createWorld();
-            if (migratedWorld == null) {
-                throw new IllegalStateException("Could not load migrated People world " + worldName);
-            }
-            configureWorld(migratedWorld);
-            applyPeopleWorldSettings(migratedWorld);
-            if (hasMatchingPeopleReadyMarker(migratedWorld.getWorldFolder().toPath(), metadata) || metadata == null) {
-                markPeopleWorldReady(migratedWorld, metadata);
-            } else if (templateReady) {
-                unloadPeopleWorld(migratedWorld);
-                deleteDirectorySafely(migratedWorld.getWorldFolder().toPath());
-                return createPeopleWorld(worldName);
-            } else {
-                throw new IllegalStateException("The People template is still preparing. Try again in about a minute.");
-            }
-            return migratedWorld;
+            openSavedPeopleWorld(worldName, migrated, metadata, blocking, depth);
+            return;
         }
-
-        boolean copiedTemplate = false;
-        Path cloneDestination = peopleTemplateCloneDestination(target.toPath(), migrated.toPath());
-        if (!target.exists() && !migrated.exists() && templateReady) {
-            try {
-                copyWorldFolder(template.toPath(), cloneDestination);
-                copiedTemplate = true;
-            } catch (IOException exception) {
-                if (!deleteDirectorySafely(cloneDestination)) {
-                    throw new IllegalStateException("Could not remove a partial People template clone at "
-                            + cloneDestination, exception);
-                }
-                plugin.getLogger().log(Level.SEVERE, "Could not copy People template", exception);
-            }
-        }
-        if (copiedTemplate && metadata != null && !hasMatchingPeopleReadyMarker(cloneDestination, metadata)) {
-            deleteDirectorySafely(cloneDestination);
-            copiedTemplate = false;
-        }
-        if (!target.exists()
-                && !migrated.exists()
-                && !copiedTemplate
-                && metadata == null
-                && plugin.getConfig().getBoolean("people.require-template", true)) {
+        File template = resolveTemplateFolder();
+        if (!target.exists() && metadata == null && plugin.getConfig().getBoolean("people.require-template", true)) {
             throw new IllegalStateException("The configured People template is unavailable or invalid: "
                     + (template == null ? "<not configured>" : template.getAbsolutePath()));
         }
-
+        boolean hadSavedWorld = target.isDirectory();
         World world;
-        if (target.isDirectory() || migrated.isDirectory()) {
-            world = peopleWorldCreator(worldName, (target.isDirectory() ? target : migrated).toPath()).createWorld();
+        if (hadSavedWorld) {
+            world = peopleWorldCreator(worldName, target.toPath()).createWorld();
         } else {
             world = peopleWorldCreator(worldName, migrated.toPath())
                     .generator(voidGenerator)
@@ -937,25 +1313,180 @@ public final class WorldModule {
         if (world == null) {
             throw new IllegalStateException("Could not create People world " + worldName);
         }
-
         configureWorld(world);
         applyPeopleWorldSettings(world);
-
-        if (copiedTemplate || (hadSavedWorldBeforeCreate && hasMatchingPeopleReadyMarker(world.getWorldFolder().toPath(), metadata))) {
+        if (hadSavedWorld && hasMatchingPeopleReadyMarker(world.getWorldFolder().toPath(), metadata)) {
             markPeopleWorldReady(world, metadata);
-            return world;
+            return;
         }
-
         if (metadata != null) {
+            Path created = world.getWorldFolder().toPath();
             unloadPeopleWorld(world);
-            deleteDirectorySafely(world.getWorldFolder().toPath());
+            deleteFolderAsync(created, null);
             beginPeopleTemplatePreparation();
             throw new IllegalStateException("The People template is still preparing. Try again in about a minute.");
         }
-
         buildPeopleFallback(world);
         markPeopleWorldReady(world, null);
-        return world;
+    }
+
+    private void openSavedPeopleWorld(String worldName, File folder, StructureNbtLoader.Metadata metadata,
+                                       boolean blocking, int depth) {
+        World world = peopleWorldCreator(worldName, folder.toPath()).createWorld();
+        if (world == null) {
+            throw new IllegalStateException("Could not load migrated People world " + worldName);
+        }
+        configureWorld(world);
+        applyPeopleWorldSettings(world);
+        if (hasMatchingPeopleReadyMarker(world.getWorldFolder().toPath(), metadata) || metadata == null) {
+            markPeopleWorldReady(world, metadata);
+            return;
+        }
+        if (!isConfiguredPeopleTemplateReady(resolveTemplateFolder(), metadata)) {
+            throw new IllegalStateException("The People template is still preparing. Try again in about a minute.");
+        }
+        unloadPeopleWorld(world);
+        beginPeopleWorld(worldName, blocking, depth + 1);
+    }
+
+    /** A thrown marker for "come back later": the template is being rebuilt. */
+    private static final class TemplateStillPreparing extends IllegalStateException {
+        private TemplateStillPreparing() {
+            super("The People template is still preparing. Try again in about a minute.");
+        }
+    }
+
+    /**
+     * The folder work behind one People world: remove stale folders, then copy the template into a
+     * staging folder and move it into place whole, so a partial copy is never mistaken for a world.
+     * {@link #runIo()} only touches files; it runs on the world IO thread.
+     */
+    private final class PeopleCreation {
+        private final String worldName;
+        private final StructureNbtLoader.Metadata metadata;
+        private final List<Path> deletions;
+        private final Path template;
+        private final Path destination;
+        private final Path staging;
+        private volatile boolean cancelled;
+
+        private PeopleCreation(String worldName, StructureNbtLoader.Metadata metadata, List<Path> deletions,
+                               Path template, Path destination, Path staging) {
+            this.worldName = worldName;
+            this.metadata = metadata;
+            this.deletions = List.copyOf(deletions);
+            this.template = template;
+            this.destination = destination;
+            this.staging = staging;
+        }
+
+        private boolean needsIo() {
+            return !deletions.isEmpty() || template != null;
+        }
+
+        private boolean isAbandoned() {
+            return cancelled || io.isShuttingDown();
+        }
+
+        private void runIo() throws IOException {
+            if (isAbandoned()) {
+                throw new CancellationException("The preparation of " + worldName + " was abandoned.");
+            }
+            for (Path stale : deletions) {
+                if (!WorldFolders.deleteTree(stale)) {
+                    throw new IOException("Could not remove the stale People world at " + stale);
+                }
+            }
+            if (template != null) {
+                copyTemplate();
+            }
+        }
+
+        private void copyTemplate() throws IOException {
+            if (metadata == null && !isGeneratedAnvilTemplateReady(template)) {
+                throw new IllegalStateException("The configured People template is unavailable or invalid: " + template);
+            }
+            WorldFolders.deleteTree(staging);
+            try {
+                WorldFolders.copyTree(template, staging, WorldModule::shouldSkipWorldClonePath, this::isAbandoned);
+                if (metadata != null && !hasMatchingPeopleReadyMarker(staging, metadata)) {
+                    throw new TemplateStillPreparing();
+                }
+                WorldFolders.moveIntoPlace(staging, destination);
+            } catch (IOException | RuntimeException failure) {
+                discardStaging();
+                throw failure;
+            }
+        }
+
+        private void discardStaging() {
+            try {
+                WorldFolders.deleteTree(staging);
+            } catch (IOException cleanupFailure) {
+                plugin.getLogger().log(Level.SEVERE, "Could not remove a partial People template copy at " + staging, cleanupFailure);
+            }
+        }
+    }
+
+    /** Queues a main-thread step so at most one world is created per tick, however many copies finish at once. */
+    private void postPaced(Runnable task) {
+        pacedCompletions.add(task);
+        if (pacedDrainScheduled) {
+            return;
+        }
+        pacedDrainScheduled = true;
+        mainThread.execute(this::drainOnePacedCompletion);
+    }
+
+    private void drainOnePacedCompletion() {
+        Runnable task = pacedCompletions.poll();
+        if (task != null) {
+            try {
+                task.run();
+            } catch (RuntimeException failure) {
+                plugin.getLogger().log(Level.SEVERE, "A queued world completion failed", failure);
+            }
+        }
+        if (pacedCompletions.isEmpty() || shuttingDown) {
+            pacedDrainScheduled = false;
+            return;
+        }
+        mainThread.executeLater(this::drainOnePacedCompletion, 1L);
+    }
+
+    /** Deletes a world folder on the IO thread; {@code done} (may be null) hears the outcome on the server thread. */
+    private void deleteFolderAsync(Path folder, Consumer<Boolean> done) {
+        Path safe = deletableWorldPath(folder);
+        if (safe == null) {
+            if (done != null) done.accept(false);
+            return;
+        }
+        io.submit(() -> WorldFolders.deleteTree(safe)).whenComplete((removed, failure) -> mainThread.execute(() -> {
+            if (failure != null) {
+                plugin.getLogger().log(Level.SEVERE, "Could not delete private world " + safe, failure);
+            }
+            if (done != null) done.accept(failure == null && Boolean.TRUE.equals(removed));
+        }));
+    }
+
+    /** Removes unfinished template copies left by a crash or shutdown; they are never opened as worlds. */
+    private void removeLeftoverPeopleCopies() {
+        Path dimensions = migratedWorldFolder("placeholder").toPath().getParent();
+        io.submit(() -> {
+            if (!Files.isDirectory(dimensions)) {
+                return null;
+            }
+            try (var folders = Files.list(dimensions)) {
+                for (Path folder : (Iterable<Path>) folders.filter(path -> path.getFileName().toString()
+                        .matches("hill_people_[a-f0-9]{12}" + PEOPLE_COPY_SUFFIX))::iterator) {
+                    WorldFolders.deleteTree(folder);
+                }
+            }
+            return null;
+        }).exceptionally(failure -> {
+            plugin.getLogger().log(Level.WARNING, "Could not remove leftover People template copies", failure);
+            return null;
+        });
     }
 
     /**
@@ -990,14 +1521,18 @@ public final class WorldModule {
     }
 
     private BuildRegion peopleRegion(String worldName, World world) {
-        Optional<CampusTemplateMetadata> campus = campusMetadata(world);
+        return peopleRegion(worldName, campusMetadata(world), world.getMinHeight(), world.getMaxHeight());
+    }
+
+    private BuildRegion peopleRegion(String worldName, Optional<CampusTemplateMetadata> campus, int minHeight,
+                                     int maxHeight) {
         if (campus.isPresent()) {
-            return campus.get().region(worldName, world.getMinHeight(), world.getMaxHeight());
+            return campus.get().region(worldName, minHeight, maxHeight);
         }
         StructureNbtLoader.Metadata metadata = resolvePeopleStructureMetadata();
         if (metadata != null) {
             int minX = -Math.floorDiv(metadata.sizeX(), 2);
-            int minY = Math.max(world.getMinHeight(), plugin.getConfig().getInt("people.structure-origin-y", BUILD_BASE_Y));
+            int minY = Math.max(minHeight, plugin.getConfig().getInt("people.structure-origin-y", BUILD_BASE_Y));
             int minZ = -Math.floorDiv(metadata.sizeZ(), 2);
             return new BuildRegion(
                     worldName,
@@ -1005,7 +1540,7 @@ public final class WorldModule {
                     minY,
                     minZ,
                     minX + metadata.sizeX() - 1,
-                    world.getMaxHeight() - 1,
+                    maxHeight - 1,
                     minZ + metadata.sizeZ() - 1
             );
         }
@@ -1013,10 +1548,10 @@ public final class WorldModule {
         return new BuildRegion(
                 worldName,
                 -radius,
-                Math.max(world.getMinHeight(), BUILD_BASE_Y),
+                Math.max(minHeight, BUILD_BASE_Y),
                 -radius,
                 radius,
-                Math.min(world.getMaxHeight() - 1, BUILD_BASE_Y + Category.PEOPLE.height()),
+                Math.min(maxHeight - 1, BUILD_BASE_Y + Category.PEOPLE.height()),
                 radius
         );
     }
@@ -1032,25 +1567,41 @@ public final class WorldModule {
                 player.teleport(hubSpawn());
             }
         }
-        if (!deletePrivateWorld(entry)) {
+        boolean unloaded = deletePrivateWorld(entry, removed -> rebuildPeopleWorldAfterReset(entry, removed));
+        if (!unloaded) {
+            failReset(entry.id(), new IllegalStateException(
+                    "Private world could not be unloaded and removed: " + entry.worldName()));
+        }
+    }
+
+    /** Continues a People reset once the old folder is gone: copies a fresh world in the background. */
+    private void rebuildPeopleWorldAfterReset(Entry entry, boolean removed) {
+        if (!removed) {
             failReset(entry.id(), new IllegalStateException(
                     "Private world could not be unloaded and removed: " + entry.worldName()));
             return;
         }
-        World world = createPeopleWorld(entry.worldName());
-        Runnable whenReady = () -> {
-            try {
-                configureWorld(world);
-                applyPeopleWorldSettings(world);
-                completeReset(entry.id());
-            } catch (RuntimeException exception) {
-                failReset(entry.id(), exception);
+        try {
+            Runnable whenReady = () -> finishPeopleReset(entry);
+            Consumer<RuntimeException> whenFailed = failure -> failReset(entry.id(), failure);
+            beginPeopleWorld(entry.worldName(), false, 0);
+            whenPeopleWorldReady(entry.worldName(), whenReady, whenFailed);
+        } catch (RuntimeException exception) {
+            failReset(entry.id(), exception);
+        }
+    }
+
+    private void finishPeopleReset(Entry entry) {
+        try {
+            World world = Bukkit.getWorld(entry.worldName());
+            if (world == null) {
+                throw new IllegalStateException("Reset People world is unavailable: " + entry.worldName());
             }
-        };
-        if (isPeopleWorldReady(entry.worldName())) {
-            whenReady.run();
-        } else {
-            whenPeopleWorldReady(entry.worldName(), whenReady);
+            configureWorld(world);
+            applyPeopleWorldSettings(world);
+            completeReset(entry.id());
+        } catch (RuntimeException exception) {
+            failReset(entry.id(), exception);
         }
     }
 
@@ -1203,7 +1754,7 @@ public final class WorldModule {
         }
         // The operator selects the revision by replacing this folder while stopped.
         // Older config files may still contain v19 file counts; they are no longer pins.
-        return isGeneratedAnvilTemplateReady(templateFolder.toPath());
+        return templateSnapshots.get(templateFolder.toPath()).ready();
     }
 
     static boolean isGeneratedAnvilTemplateReady(Path templateFolder) {
@@ -1266,16 +1817,37 @@ public final class WorldModule {
     }
 
     private void preparePeopleTemplateWorld(StructureNbtLoader.Metadata metadata, Path templateFolder) {
-        try {
-            deleteStalePeopleWorldIfNecessary(templateFolder, metadata);
-            World loadedBuildWorld = Bukkit.getWorld(PEOPLE_TEMPLATE_BUILD_WORLD);
-            if (loadedBuildWorld != null) {
-                unloadPeopleWorld(loadedBuildWorld);
+        List<Path> deletions = new ArrayList<>();
+        if (isStalePeopleWorld(templateFolder, metadata)) {
+            addDeletion(deletions, templateFolder);
+        }
+        World loadedBuildWorld = Bukkit.getWorld(PEOPLE_TEMPLATE_BUILD_WORLD);
+        if (loadedBuildWorld != null) {
+            unloadPeopleWorld(loadedBuildWorld);
+        }
+        addDeletion(deletions, locateWorldFolder(PEOPLE_TEMPLATE_BUILD_WORLD, loadedBuildWorld));
+        addDeletion(deletions, new File(Bukkit.getWorldContainer(), PEOPLE_TEMPLATE_BUILD_WORLD).toPath());
+        addDeletion(deletions, migratedWorldFolder(PEOPLE_TEMPLATE_BUILD_WORLD).toPath());
+        io.submit(() -> {
+            boolean allRemoved = true;
+            for (Path folder : deletions) {
+                allRemoved &= WorldFolders.deleteTree(folder);
             }
-            deleteDirectorySafely(locateWorldFolder(PEOPLE_TEMPLATE_BUILD_WORLD, loadedBuildWorld));
-            deleteDirectorySafely(new File(Bukkit.getWorldContainer(), PEOPLE_TEMPLATE_BUILD_WORLD).toPath());
-            deleteDirectorySafely(migratedWorldFolder(PEOPLE_TEMPLATE_BUILD_WORLD).toPath());
+            return allRemoved;
+        }).whenComplete((allRemoved, failure) -> mainThread.execute(() -> {
+            if (failure != null || !Boolean.TRUE.equals(allRemoved)) {
+                plugin.getLogger().log(Level.WARNING, "Some old People template build folders could not be removed.", failure);
+            }
+            startPeopleTemplateImport(metadata, templateFolder);
+        }));
+    }
 
+    private void startPeopleTemplateImport(StructureNbtLoader.Metadata metadata, Path templateFolder) {
+        if (shuttingDown) {
+            peopleTemplatePreparing = false;
+            return;
+        }
+        try {
             World buildWorld = loadVoidWorld(PEOPLE_TEMPLATE_BUILD_WORLD);
             configureWorld(buildWorld);
             applyPeopleWorldSettings(buildWorld);
@@ -1300,37 +1872,57 @@ public final class WorldModule {
             ).runTaskTimer(plugin, 1L, 1L);
             plugin.getLogger().info("Preparing cached People template from structure file using "
                     + metadata.blockCount() + " blocks at " + blocksPerTick + " blocks/tick.");
-        } catch (IOException exception) {
+        } catch (IOException | RuntimeException exception) {
             peopleTemplatePreparing = false;
             plugin.getLogger().log(Level.SEVERE, "Could not start cached People template preparation", exception);
         }
     }
 
+    /** Saves the built template world here, then copies it into the template folder on the IO thread. */
     private void finalizePeopleTemplate(World templateWorld, StructureNbtLoader.Metadata metadata, Path templateFolder) {
+        Path buildWorldPath = templateWorld.getWorldFolder().toPath();
+        Path safeTemplate = deletableWorldPath(templateFolder);
         try {
             alignPeopleSpawn(templateWorld);
             templateWorld.save();
-            deleteDirectorySafely(templateFolder);
-            copyWorldFolder(templateWorld.getWorldFolder().toPath(), templateFolder);
-            writePeopleReadyMarker(templateFolder, metadata);
-            long durationMillis = Math.max(0L, System.currentTimeMillis() - peopleTemplateBuildStartedAtMillis);
-            plugin.getLogger().info("Prepared cached People template at " + templateFolder
-                    + " in " + durationMillis + "ms.");
-        } catch (IOException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not finalize cached People template at " + templateFolder, exception);
-        } finally {
-            Path buildWorldPath = templateWorld.getWorldFolder().toPath();
-            unloadPeopleWorld(templateWorld);
-            deleteDirectorySafely(buildWorldPath);
-            peopleTemplatePreparing = false;
-            peopleTemplateReady = hasMatchingPeopleReadyMarker(templateFolder, metadata);
+        } catch (RuntimeException exception) {
+            plugin.getLogger().log(Level.SEVERE, "Could not save the cached People template world", exception);
+            finishPeopleTemplate(templateWorld, buildWorldPath, metadata, templateFolder);
+            return;
         }
+        io.submit(() -> {
+            if (safeTemplate != null) {
+                WorldFolders.deleteTree(safeTemplate);
+            }
+            WorldFolders.copyTree(buildWorldPath, templateFolder, WorldModule::shouldSkipWorldClonePath, io::isShuttingDown);
+            writePeopleReadyMarker(templateFolder, metadata);
+            return null;
+        }).whenComplete((ignored, failure) -> mainThread.execute(() -> {
+            if (failure == null) {
+                long durationMillis = Math.max(0L, System.currentTimeMillis() - peopleTemplateBuildStartedAtMillis);
+                plugin.getLogger().info("Prepared cached People template at " + templateFolder
+                        + " in " + durationMillis + "ms.");
+            } else {
+                plugin.getLogger().log(Level.SEVERE, "Could not finalize cached People template at " + templateFolder, failure);
+            }
+            finishPeopleTemplate(templateWorld, buildWorldPath, metadata, templateFolder);
+        }));
+    }
+
+    private void finishPeopleTemplate(World templateWorld, Path buildWorldPath, StructureNbtLoader.Metadata metadata,
+                                      Path templateFolder) {
+        unloadPeopleWorld(templateWorld);
+        deleteFolderAsync(buildWorldPath, null);
+        peopleTemplatePreparing = false;
+        invalidateTemplateCaches();
+        peopleTemplateReady = hasMatchingPeopleReadyMarker(templateFolder, metadata);
     }
 
     private void markPeopleWorldReady(World world, StructureNbtLoader.Metadata metadata) {
         alignPeopleSpawn(world);
         writePeopleReadyMarker(world.getWorldFolder().toPath(), metadata);
         readyPeopleWorlds.add(world.getName());
+        waitingPeopleWorldFailures.remove(world.getName());
         List<Runnable> callbacks = waitingPeopleWorldCallbacks.remove(world.getName());
         if (callbacks == null) {
             return;
@@ -1372,8 +1964,12 @@ public final class WorldModule {
         if (world == null) {
             return List.of();
         }
+        return campusBuildingLists.get(world.getWorldFolder().toPath());
+    }
+
+    private static List<BuildingCatalog.Building> loadCampusBuildings(Path worldFolder) {
         try {
-            return BuildingCatalog.read(world.getWorldFolder().toPath()).buildings();
+            return BuildingCatalog.read(worldFolder).buildings();
         } catch (IllegalStateException exception) {
             return List.of();
         }
@@ -1385,13 +1981,6 @@ public final class WorldModule {
         } catch (IOException exception) {
             plugin.getLogger().log(Level.WARNING, "Could not write People-world ready marker in " + worldFolder, exception);
         }
-    }
-
-    private void deleteStalePeopleWorldIfNecessary(Path worldFolder, StructureNbtLoader.Metadata metadata) {
-        if (metadata == null || !Files.isDirectory(worldFolder) || hasMatchingPeopleReadyMarker(worldFolder, metadata)) {
-            return;
-        }
-        deleteDirectorySafely(worldFolder);
     }
 
     private boolean hasMatchingPeopleReadyMarker(Path worldFolder, StructureNbtLoader.Metadata metadata) {
@@ -1489,7 +2078,8 @@ public final class WorldModule {
         }
     }
 
-    private void configureWorld(World world) {
+    /** Package-private so tests can run the creation sequence without the server registries. */
+    void configureWorld(World world) {
         world.setGameRule(GameRules.SPAWN_MOBS, false);
         world.setGameRule(GameRules.FIRE_SPREAD_RADIUS_AROUND_PLAYER, 0);
         world.setGameRule(GameRules.MOB_GRIEFING, false);
@@ -1623,24 +2213,6 @@ public final class WorldModule {
         fill(world, maxX, y, minZ, maxX, y, maxZ, material);
     }
 
-    private static void copyWorldFolder(Path source, Path target) throws IOException {
-        try (var paths = Files.walk(source)) {
-            for (Path sourcePath : paths.toList()) {
-                Path relative = source.relativize(sourcePath);
-                if (shouldSkipWorldClonePath(relative)) {
-                    continue;
-                }
-                Path targetPath = target.resolve(relative);
-                if (Files.isDirectory(sourcePath)) {
-                    Files.createDirectories(targetPath);
-                } else {
-                    Files.createDirectories(targetPath.getParent());
-                    Files.copy(sourcePath, targetPath, StandardCopyOption.REPLACE_EXISTING);
-                }
-            }
-        }
-    }
-
     static boolean shouldSkipWorldClonePath(Path relative) {
         String name = relative.getFileName() == null ? "" : relative.getFileName().toString();
         String root = relative.getNameCount() == 0 ? "" : relative.getName(0).toString();
@@ -1695,23 +2267,31 @@ public final class WorldModule {
         );
     }
 
-    private boolean deleteDirectorySafely(Path target) {
+    /**
+     * The normalized path of a private world folder that is safe to delete, or null (logged) when
+     * the path is outside the world container or is not a private campus or building folder.
+     * Reads server state, so call it on the server thread; the deletion itself may run anywhere.
+     */
+    private Path deletableWorldPath(Path target) {
         Path worldContainer = Bukkit.getWorldContainer().toPath().toAbsolutePath().normalize();
         Path normalized = target.toAbsolutePath().normalize();
         String folderName = normalized.getFileName().toString();
         if (!normalized.startsWith(worldContainer)
                 || !(folderName.startsWith("hill_people_") || folderName.matches("hill_place_[a-f0-9]{12}(?:_reset_[a-f0-9]{8})?"))) {
             plugin.getLogger().severe("Refused to delete unexpected world path: " + normalized);
+            return null;
+        }
+        return normalized;
+    }
+
+    /** Blocking delete for the competition Place paths, which still run on the server thread. */
+    private boolean deleteDirectorySafely(Path target) {
+        Path normalized = deletableWorldPath(target);
+        if (normalized == null) {
             return false;
         }
-        if (!Files.exists(normalized)) {
-            return true;
-        }
-        try (var paths = Files.walk(normalized)) {
-            for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) {
-                Files.deleteIfExists(path);
-            }
-            return !Files.exists(normalized);
+        try {
+            return WorldFolders.deleteTree(normalized);
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE, "Could not delete private world " + normalized, exception);
             return false;

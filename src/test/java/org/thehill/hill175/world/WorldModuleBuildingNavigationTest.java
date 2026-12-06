@@ -124,6 +124,63 @@ final class WorldModuleBuildingNavigationTest {
         }
     }
 
+    @Test
+    void mapDestinationsWaitForTheirChunksInsteadOfLoadingThemOnTheServerThread() throws Exception {
+        Fixture fixture = new Fixture(Category.PLACE, "hill_place_012345abcdef");
+        java.util.concurrent.atomic.AtomicBoolean loaded = new java.util.concurrent.atomic.AtomicBoolean();
+        java.util.concurrent.atomic.AtomicInteger readsBeforeLoad = new java.util.concurrent.atomic.AtomicInteger();
+        when(fixture.world.isChunkLoaded(anyInt(), anyInt())).thenAnswer(call -> loaded.get());
+        when(fixture.world.getChunkAtAsyncUrgently(anyInt(), anyInt())).thenAnswer(call -> {
+            loaded.set(true);
+            return java.util.concurrent.CompletableFuture.completedFuture(mock(org.bukkit.Chunk.class));
+        });
+        when(fixture.world.getHighestBlockYAt(anyInt(), anyInt())).thenAnswer(call -> {
+            if (!loaded.get()) readsBeforeLoad.incrementAndGet();
+            return 80;
+        });
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getWorld(fixture.entry.worldName())).thenReturn(fixture.world);
+
+            var destination = fixture.worlds.buildingDestinationAsync(fixture.entry, "library").get();
+
+            assertTrue(destination.isPresent());
+            assertTrue(fixture.worlds.cameraRegion(fixture.entry).contains(destination.get()));
+            assertEquals(0, readsBeforeLoad.get(), "block reads only happen once the chunks are loaded");
+            verify(fixture.world, atLeastOnce()).getChunkAtAsyncUrgently(anyInt(), anyInt());
+            verify(fixture.world, atLeastOnce()).removePluginChunkTicket(anyInt(), anyInt(), any(org.bukkit.plugin.Plugin.class));
+        }
+    }
+
+    @Test
+    void entryArrivalPrefersASafeSavedReturnAndOtherwiseUsesTheSelectedBuilding() throws Exception {
+        Fixture fixture = new Fixture(Category.PLACE, "hill_place_012345abcdef");
+        fixture.entry.selectedBuildingId("library");
+        try (var bukkit = mockStatic(Bukkit.class)) {
+            bukkit.when(() -> Bukkit.getWorld(fixture.entry.worldName())).thenReturn(fixture.world);
+            Location saved = new Location(fixture.world, 120.5, 81.05, 200.5);
+
+            var resumed = fixture.worlds.entryArrivalAsync(fixture.entry, saved).get();
+            var fresh = fixture.worlds.entryArrivalAsync(fixture.entry, null).get();
+
+            assertTrue(resumed.resumed());
+            assertEquals(120.5, resumed.destination().orElseThrow().getX());
+            assertFalse(fresh.resumed());
+            assertEquals(120.5, fresh.destination().orElseThrow().getX());
+            assertEquals(243.5, fresh.destination().orElseThrow().getZ());
+        }
+    }
+
+    @Test
+    void entryArrivalFailsWithTheWorldsReasonWhenTheCampusIsNotAvailable() throws IOException {
+        Fixture fixture = new Fixture(Category.PLACE, "hill_place_012345abcdef");
+        doThrow(new IllegalStateException("The People template is still preparing.")).when(fixture.worlds).ensureEntryWorld(fixture.entry);
+
+        var arrival = fixture.worlds.entryArrivalAsync(fixture.entry, null);
+
+        var failure = assertThrows(java.util.concurrent.ExecutionException.class, arrival::get);
+        assertEquals("The People template is still preparing.", failure.getCause().getMessage());
+    }
+
     private final class Fixture {
         private final World world = mock(World.class);
         private final WorldBorder border = mock(WorldBorder.class);
@@ -151,7 +208,7 @@ final class WorldModuleBuildingNavigationTest {
             when(plugin.getDataFolder()).thenReturn(runtime.toFile());
             when(plugin.getConfig()).thenReturn(new YamlConfiguration());
             when(plugin.getLogger()).thenReturn(Logger.getAnonymousLogger());
-            worlds = spy(new WorldModule(plugin));
+            worlds = spy(new WorldModule(plugin, new WorldIo(Runnable::run), WorldTestSupport.inlineMainThread()));
             entry = new Entry(UUID.randomUUID(), category, Set.of("builder"), worldName,
                     new BuildRegion(worldName, 84, -64, 184, 156, 319, 256), 0);
             doNothing().when(worlds).ensureEntryWorld(entry);
@@ -170,6 +227,9 @@ final class WorldModuleBuildingNavigationTest {
             Block air = mock(Block.class);
             when(air.getType()).thenReturn(Material.AIR);
             when(air.isPassable()).thenReturn(true);
+            org.bukkit.util.VoxelShape noCollision = mock(org.bukkit.util.VoxelShape.class);
+            when(air.getCollisionShape()).thenReturn(noCollision);
+            when(solid.getCollisionShape()).thenReturn(noCollision);
             when(world.getBlockAt(anyInt(), anyInt(), anyInt())).thenAnswer(call ->
                     (int) call.getArgument(1) == 80 ? solid : air);
         }

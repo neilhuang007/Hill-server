@@ -252,6 +252,11 @@ public final class ServerListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         Player player = event.getPlayer();
+        if (competition.isLobbyLocked(player)) {
+            // The sign-in lobby holds position only, so players can still look around. Rotation is left alone.
+            competition.lobbyCorrection(event.getTo()).ifPresent(event::setTo);
+            return;
+        }
         Optional<Location> lockedLocation = competition.lockedSessionLocation(player);
         if (lockedLocation.isPresent()) {
             Location locked = lockedLocation.get();
@@ -744,11 +749,9 @@ public final class ServerListener implements Listener {
         }
         Optional<Entry> entry = competition.entryAt(event.getEntity().getLocation());
         if (entry.isPresent()) {
-            long entityCount = event.getEntity().getWorld().getEntities().stream()
-                    .filter(entity -> !entity.getScoreboardTags().contains(org.thehill.hill175.blueprint.BlueprintOutlines.TAG))
-                    .filter(entity -> entry.get().containsEditable(entity.getLocation()))
-                    .count();
             int limit = plugin.getConfig().getInt("build-rules.max-non-player-entities-per-entry", 128);
+            // Counts only inside the entry's own regions (never a whole-world scan) and stops once over the limit.
+            int entityCount = EntryEntityCounter.count(event.getEntity().getWorld(), entry.get(), limit);
             if (entityCount > limit) {
                 event.setCancelled(true);
                 deny(player, "This entry reached its decorative entity limit of " + limit + ".");

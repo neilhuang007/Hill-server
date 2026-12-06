@@ -23,6 +23,7 @@ class YamlAreaBoundaryTest {
                 new BuildRegion("campus", 11, -64, 20, 30, 319, 30)));
         var store = new YamlCompetitionStore(directory.toFile(), Logger.getAnonymousLogger());
         store.saveEntry(entry);
+        assertTrue(store.flushNow());
         var restored = new YamlCompetitionStore(directory.toFile(), Logger.getAnonymousLogger()).entry(entry.id()).orElseThrow();
         assertEquals(entry.editableRegions(), restored.editableRegions());
         World world = mock(World.class);

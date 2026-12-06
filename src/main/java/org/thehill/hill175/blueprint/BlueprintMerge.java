@@ -19,6 +19,18 @@ public final class BlueprintMerge {
         default void write(Map<BlockPosition, BlockSnapshot> blocks) throws IOException {
             for (var entry : blocks.entrySet()) write(entry.getKey(), entry.getValue());
         }
+
+        /**
+         * The three passes of a batch write, one block at a time, for writers that spread a batch over several
+         * ticks: every block shape first, then block-entity data, then a check that each block matches.
+         */
+        default void writeShape(BlockPosition position, BlockSnapshot snapshot) throws IOException { write(position, snapshot); }
+
+        default void writeEntity(BlockPosition position, BlockSnapshot snapshot) throws IOException { }
+
+        default void verify(BlockPosition position, BlockSnapshot snapshot) throws IOException {
+            if (!read(position).equals(snapshot)) throw new IOException("Block restoration did not match its snapshot: " + position);
+        }
     }
 
     /** A proposed change whose base no longer matches the blueprint. */
@@ -90,16 +102,22 @@ public final class BlueprintMerge {
      * block takes its state from just before the first of those updates changed it.
      */
     public static List<BlockChange> revert(List<List<BlockChange>> later, Blocks live) throws IOException {
-        Map<BlockPosition, BlockSnapshot> wanted = new LinkedHashMap<>();
-        for (int index = later.size() - 1; index >= 0; index--) {
-            for (BlockChange change : later.get(index)) wanted.put(change.position(), change.before());
-        }
+        Map<BlockPosition, BlockSnapshot> wanted = wanted(later);
         List<BlockChange> changes = new ArrayList<>();
         for (var entry : wanted.entrySet()) {
             BlockSnapshot now = live.read(entry.getKey());
             if (!now.equals(entry.getValue())) changes.add(new BlockChange(entry.getKey(), now, entry.getValue()));
         }
         return changes;
+    }
+
+    /** The state each block must return to when {@code later} updates (oldest first) are undone; pure, so it can run off the server thread. */
+    static Map<BlockPosition, BlockSnapshot> wanted(List<List<BlockChange>> later) {
+        Map<BlockPosition, BlockSnapshot> wanted = new LinkedHashMap<>();
+        for (int index = later.size() - 1; index >= 0; index--) {
+            for (BlockChange change : later.get(index)) wanted.put(change.position(), change.before());
+        }
+        return wanted;
     }
 
     public static void apply(List<BlockChange> writes, Blocks target) throws IOException {

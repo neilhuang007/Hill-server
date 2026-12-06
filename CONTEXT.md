@@ -3,7 +3,7 @@
 ## Terms
 
 ### School Identity
-The immutable Entra tenant/object pair representing one eligible Hill person. In Microsoft mode it controls entry limits, team membership and permissions across linked game accounts. Eligibility also requires the configured app role. Voting and moderation extensions remain separate work.
+The immutable Entra tenant/object pair representing one eligible Hill person. In Microsoft mode it controls entry limits, team membership and permissions across linked game accounts. Members and invited guests of Hill's directory can receive Player access without an app role.
 
 ### Minecraft Nickname
 The game account's current protocol name, used for account labels and command targeting. A name is not proof of identity. Microsoft mode uses verified Java UUIDs or Floodgate XUIDs for durable game links.
@@ -12,10 +12,10 @@ The game account's current protocol name, used for account labels and command ta
 The approved name from the validated Microsoft `name` claim, displayed as plain text in server interfaces. It is distinct from the Minecraft nickname. Anonymous voting/name suppression is not yet implemented.
 
 ### Competition Password
-A development-only secret created with `/register` and used with `/login`. Microsoft mode disables this flow. Students never enter Microsoft passwords into Minecraft.
+A secret created with `/register` and used with `/login` in development mode. In Microsoft mode, a server password is optional and specific to one linked game identity. Players can use an existing password or type `/verify reset` in the lobby to verify their Hill account before setting or replacing one. Students never enter Microsoft passwords into Minecraft.
 
 ### Participant
-An eligible person represented by one School Identity. The current Microsoft policy admits the configured student role; staff need explicit eligibility configuration. A Participant may hold no more than two active Entry memberships across different Categories, regardless of linked accounts.
+An eligible person represented by one School Identity. Microsoft sign-in applies validated staff roles and local role grants. A Participant may hold no more than two active Entry memberships across different Categories, regardless of linked accounts.
 
 ### Team
 One or two Participants who jointly own one Entry. Both members have equal build and entry-management authority after an invitation is accepted.
@@ -60,13 +60,13 @@ The state in which an Entry owner is in Creative mode, may fly, and may modify t
 The state in which a Participant may fly through or inspect a Build Space but cannot modify blocks, entities, inventories, fluids, redstone, or entry data.
 
 ### Authentication Lobby
-The protected world and restricted session state before school verification succeeds. Development mode instead uses `/login` or `/register`.
+The protected world and restricted session state before admission. In full Microsoft mode, a first or returning connection can enter automatically after browser verification, or use an existing server password. Development mode uses `/login` or `/register`.
 
 ### Exhibition Hub
 The post-authentication ceremonial Hill: Minecraft Edition hall containing the Hill ram centerpiece, category selectors, rules, navigation, help, and archive displays.
 
 ### Pending Registration
-A development-only reservation containing a nickname and password hash. Microsoft mode uses a five-minute browser challenge bound to a fresh game connection nonce, then a browser-only confirmation code entered with `/verify`.
+A development-only reservation containing a nickname and password hash. Full Microsoft mode instead uses a single-use, five-minute browser challenge bound to a fresh game connection nonce. Only open your own link: completing school sign-in verifies the requesting connection, but does not prove the person at the browser controls that connection.
 
 ### Account Link
 The durable association between one verified game identity and one School Identity. Multiple Java/Bedrock identities may link to the same participant; a game identity cannot be automatically reassigned. Only one active game connection per participant is allowed.

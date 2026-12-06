@@ -80,13 +80,20 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
                 .filter(submission -> history || submission.status() == BlueprintRepository.Status.PENDING).limit(25).toList();
         if (visible.isEmpty()) { sender.sendMessage("No blueprint requests to show."); return; }
         boolean reviewer = service.allowedActions(sender).contains("review");
+        var bedrockForm = org.thehill.hill175.ui.BedrockChat.batch(sender, "Blueprint requests");
         for (var submission : visible) {
-            Component message = Component.text(submission.title() + " | " + submission.status() + " | " + submission.changedBlocks() + " blocks | "
-                    + submission.createdAt() + (reviewer ? " | " + submission.id() : ""));
+            String line = submission.title() + " | " + submission.status() + " | " + submission.changedBlocks() + " blocks | "
+                    + submission.createdAt() + (reviewer ? " | " + submission.id() : "");
+            Component message = Component.text(line);
             if (reviewer) message = message.clickEvent(ClickEvent.runCommand("/review"));
             sender.sendMessage(message);
-            if (!submission.reason().isBlank()) sender.sendMessage("  " + submission.reason());
+            bedrockForm.note(line);
+            if (submission.reason().isBlank()) continue;
+            sender.sendMessage("  " + submission.reason());
+            bedrockForm.note("  " + submission.reason());
         }
+        if (reviewer) bedrockForm.action("Start review", ClickEvent.runCommand("/review"));
+        bedrockForm.open();
     }
 
     private void reject(CommandSender sender, String[] arguments) throws IOException {
@@ -110,7 +117,13 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
 
     private void backup(CommandSender sender) throws IOException {
         service.requireBackupOperator(sender);
-        sender.sendMessage("Blueprint-only recovery snapshot saved: " + service.captureBackup("Manual blueprint recovery snapshot"));
+        var started = service.captureBackup("Manual blueprint recovery snapshot");
+        sender.sendMessage("Saving a blueprint recovery snapshot. The server keeps running; this can take a little while...");
+        started.whenComplete((id, error) -> {
+            if (error == null) { sender.sendMessage("Blueprint-only recovery snapshot saved: " + id); return; }
+            Throwable cause = error instanceof java.util.concurrent.CompletionException && error.getCause() != null ? error.getCause() : error;
+            sender.sendMessage("The recovery snapshot failed: " + cause.getMessage());
+        });
     }
 
     private void showBackups(CommandSender sender) throws IOException {

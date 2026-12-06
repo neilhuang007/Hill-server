@@ -57,6 +57,7 @@ public final class CampusMapPack {
     }
 
     public UUID id() { return id; }
+    public String url() { return url; }
     public String sha1Hex() { return HexFormat.of().formatHex(sha1); }
     public void offer(Player player) {
         player.addResourcePack(id, url, sha1.clone(), "Show the illustrated Hill school map. Numbered building choices also work without this pack.", false);

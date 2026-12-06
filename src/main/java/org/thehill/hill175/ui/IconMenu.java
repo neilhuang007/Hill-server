@@ -46,17 +46,36 @@ public final class IconMenu implements Listener, AutoCloseable {
     private static final int[] GRID = {10, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 28, 29, 30, 31, 32, 33, 34, 37, 38, 39, 40, 41, 42, 43};
     public static final int PAGE_SIZE = GRID.length;
     private static final int WRAP = 30;
+    private static final String defaultContent = "Choose an option.";
+    private static final String closeLabel = "Close";
+    private static final String cancelLabel = "Cancel";
+    private static final String subtitleColor = "§8";
 
-    /** One menu item. Use the {@code with...} methods to change its colour, click line or player head. */
-    public record Icon(Material material, String label, NamedTextColor color, List<String> lore, String click, Runnable action, OfflinePlayer head) {
-        public Icon(Material material, String label, String description, Runnable action) {
-            this(material, label, NamedTextColor.GREEN, wrap(description), "Click to open!", action, null);
+    /**
+     * One menu item. Use the {@code with...} methods to change its colour, click line or player head.
+     * The summary is the whole description as one sentence for Bedrock forms, or null when the lore was set by hand.
+     */
+    public record Icon(Material material, String label, NamedTextColor color, List<String> lore, String click,
+                       Runnable action, OfflinePlayer head, String summary) {
+        public Icon(Material material, String label, NamedTextColor color, List<String> lore, String click,
+                    Runnable action, OfflinePlayer head) {
+            this(material, label, color, lore, click, action, head, null);
         }
-        public Icon withClick(String text) { return new Icon(material, label, color, lore, text, action, head); }
-        public Icon withColor(NamedTextColor value) { return new Icon(material, label, value, lore, click, action, head); }
-        public Icon withHead(OfflinePlayer player) { return new Icon(material, label, color, lore, click, action, player); }
-        public Icon withLore(List<String> lines) { return new Icon(material, label, color, List.copyOf(lines), click, action, head); }
+        public Icon(Material material, String label, String description, Runnable action) {
+            this(material, label, NamedTextColor.GREEN, wrap(description), "Click to open!", action, null,
+                    description == null || description.isBlank() ? null : description.trim());
+        }
+        public Icon withClick(String text) { return new Icon(material, label, color, lore, text, action, head, summary); }
+        public Icon withColor(NamedTextColor value) { return new Icon(material, label, value, lore, click, action, head, summary); }
+        public Icon withHead(OfflinePlayer player) { return new Icon(material, label, color, lore, click, action, player, summary); }
+        public Icon withLore(List<String> lines) { return new Icon(material, label, color, List.copyOf(lines), click, action, head, null); }
     }
+
+    /** One Bedrock button and what it does. A null action only closes the form. */
+    record Choice(BedrockForms.Button button, Runnable action) { }
+
+    /** The text above the buttons and the buttons themselves, in the order a Bedrock player sees them. */
+    record BedrockLayout(String content, List<Choice> choices) { }
 
     /** A page being built: an optional header, its icons, and optional Go Back and page arrows. */
     public final class Screen {
@@ -96,10 +115,10 @@ public final class IconMenu implements Listener, AutoCloseable {
     /** A three-row "Are you sure?" chest with green Confirm and red Cancel. */
     public void confirm(Player player, String title, String question, String confirmLabel, Runnable yes, Runnable no) {
         Icon confirm = new Icon(Material.GREEN_TERRACOTTA, confirmLabel, question, yes).withClick("Click to confirm!");
-        Icon cancel = new Icon(Material.RED_TERRACOTTA, "Cancel", "Go back without changing anything.", no)
+        Icon cancel = new Icon(Material.RED_TERRACOTTA, cancelLabel, "Go back without changing anything.", no)
                 .withColor(NamedTextColor.RED).withClick("Click to cancel!");
         Page page = new Page(identity.apply(player));
-        if (bedrock(player, page, title, question, List.of(confirm, cancel))) return;
+        if (bedrockConfirm(player, page, title, question, confirmLabel, yes, no)) return;
         Inventory inventory = open(player, page, 27, title);
         place(page, 11, confirm);
         place(page, 15, cancel);
@@ -113,9 +132,9 @@ public final class IconMenu implements Listener, AutoCloseable {
         Icon next = screen.next == null ? null : new Icon(Material.ARROW, "Next Page", "", screen.next).withClick("Click to turn the page!");
         Icon back = screen.back == null ? null : new Icon(Material.ARROW, "Go Back", "To " + screen.backTo, screen.back).withClick("Click to go back!");
         Page page = new Page(identity.apply(player));
-        List<Icon> choices = new ArrayList<>(screen.icons);
-        for (Icon extra : new Icon[]{previous, next, back}) if (extra != null) choices.add(extra);
-        if (bedrock(player, page, screen.title, screen.header == null ? "Choose an option." : String.join("\n", screen.header.lore()), choices)) return;
+        List<Icon> footer = new ArrayList<>();
+        for (Icon extra : new Icon[]{previous, next, back}) if (extra != null) footer.add(extra);
+        if (bedrock(player, page, screen.title, bedrockLayout(screen.header, screen.icons, footer))) return;
         Inventory inventory = open(player, page, SIZE, screen.title);
         int count = screen.icons.size();
         int[] slots = count <= 4 ? SPACED[count] : count <= 7 ? centred(count) : GRID;
@@ -129,14 +148,62 @@ public final class IconMenu implements Listener, AutoCloseable {
         open.put(player.getUniqueId(), page);
     }
 
-    private boolean bedrock(Player player, Page page, String title, String content, List<Icon> choices) {
+    /**
+     * The same entries and order as the chest. Icons without an action are read only, so they become text above the
+     * buttons. Buttons follow in list order, then Previous Page, Next Page, Go Back and finally Close.
+     */
+    static BedrockLayout bedrockLayout(Icon header, List<Icon> icons, List<Icon> footer) {
+        List<String> blocks = new ArrayList<>();
+        List<Choice> choices = new ArrayList<>();
+        blocks.add(header == null ? defaultContent : describe(header));
+        if (header != null && header.action() != null) choices.add(choice(header));
+        for (Icon icon : icons) {
+            if (icon.action() == null) blocks.add(describe(icon));
+            else choices.add(choice(icon));
+        }
+        footer.stream().filter(icon -> icon.action() != null).map(IconMenu::choice).forEach(choices::add);
+        choices.add(new Choice(BedrockIcons.button(closeLabel, Material.BARRIER), null));
+        return new BedrockLayout(String.join("\n\n", blocks), List.copyOf(choices));
+    }
+
+    private static Choice choice(Icon icon) {
+        String hint = icon.summary() != null ? icon.summary() : icon.lore().isEmpty() ? "" : icon.lore().getFirst();
+        String text = hint.isBlank() ? icon.label() : icon.label() + "\n" + subtitleColor + hint;
+        String image = icon.head() != null ? null : BedrockIcons.path(icon.material());
+        return new Choice(new BedrockForms.Button(text, image), icon.action());
+    }
+
+    private static String describe(Icon icon) {
+        String detail = icon.summary() != null ? icon.summary() : String.join("\n", icon.lore());
+        return detail.isBlank() ? icon.label() : icon.label() + "\n" + detail;
+    }
+
+    private boolean bedrock(Player player, Page page, String title, BedrockLayout layout) {
         if (!forms.isBedrock(player)) return false;
         player.closeInventory();
         open.put(player.getUniqueId(), page);
-        if (forms.show(player, title, content, choices.stream().map(Icon::label).toList(),
-                index -> run(player, page, choices.get(index).action()), () -> open.remove(player.getUniqueId(), page))) return true;
+        List<Choice> choices = layout.choices();
+        if (forms.showButtons(player, title, layout.content(), choices.stream().map(Choice::button).toList(),
+                index -> choose(player, page, choices.get(index).action()), () -> open.remove(player.getUniqueId(), page))) return true;
         open.remove(player.getUniqueId(), page);
         return false;
+    }
+
+    /** A confirmation is a native two button form. Dismissing it changes nothing, as with the chest. */
+    private boolean bedrockConfirm(Player player, Page page, String title, String question, String confirmLabel,
+                                   Runnable yes, Runnable no) {
+        if (!forms.isBedrock(player)) return false;
+        player.closeInventory();
+        open.put(player.getUniqueId(), page);
+        if (forms.showModal(player, title, question, confirmLabel, cancelLabel,
+                confirmed -> choose(player, page, confirmed ? yes : no), () -> open.remove(player.getUniqueId(), page))) return true;
+        open.remove(player.getUniqueId(), page);
+        return false;
+    }
+
+    private void choose(Player player, Page page, Runnable action) {
+        if (action == null) open.remove(player.getUniqueId(), page);
+        else run(player, page, action);
     }
 
     private Inventory open(Player player, Page page, int size, String title) {
@@ -195,7 +262,7 @@ public final class IconMenu implements Listener, AutoCloseable {
     }
 
     private void run(Player player, Page page, Runnable action) {
-        if (!open.remove(player.getUniqueId(), page)) return;
+        if (!open.remove(player.getUniqueId(), page) || action == null) return;
         plugin.getServer().getScheduler().runTask(plugin, () -> {
             if (!player.isOnline() || plugin.getServer().getPlayer(player.getUniqueId()) != player || !allowed.test(player)
                     || !page.identity.equals(identity.apply(player))) return;
