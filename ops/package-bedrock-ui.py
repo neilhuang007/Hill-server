@@ -40,7 +40,8 @@ instructions = "Choose a number or a name to travel there."
 labelSpace = 360
 rowHeight = 9
 mapTextureSize = 1024
-maxPinPadding = 3.0
+maxPinPadding = 6.0
+listRowHeight = 32
 tooltipWidth = 180
 # Two school map numbers that share one measured catalog building (see CampusMapLabels.destinationBuilding).
 sharedComplexes = {(4, "athey-dining"), (13, "mercer-sweeney")}
@@ -252,20 +253,20 @@ def pinRectangles(labels: dict[int, MapLabel]) -> dict[int, tuple[float, float, 
                    if overlaps(rectangle(first), rectangle(second))]
         if not crowded:
             return {number: rectangle(number) for number in labels}
-        for first, second in crowded:
-            if padding[first] == 0 and padding[second] == 0:
-                raise ValueError("Cannot place non overlapping map pins.")
-            padding[first], padding[second] = max(0.0, padding[first] - 0.5), max(0.0, padding[second] - 0.5)
+        adjustable = {number for pair in crowded for number in pair if padding[number] > 0}
+        if not adjustable:
+            raise ValueError("Cannot place non overlapping map pins.")
+        for number in adjustable:
+            padding[number] = max(0.0, padding[number] - 0.5)
 
 
 def percent(value: float) -> str:
     return f"{value * 100:.5f}%"
 
 
-def mapControls(destinations: list[Destination], rectangles: dict) -> dict:
-    # keep_ratio false inside a square panel: the image fills it, so percent placed pins stay on their numbers.
-    controls = [{"chart": {"type": "image", "size": ["100%", "100%"], "keep_ratio": False,
-                            "texture": "textures/hill175/official_map", "layer": 1}}]
+def mapPinControls(destinations: list[Destination], rectangles: dict) -> dict:
+    # A collection_panel passes each fixed collection_index to its button's collection_details binding.
+    controls = []
     for index, destination in enumerate(destinations):
         left, top, right, bottom = [edge / labelSpace for edge in rectangles[destination.number]]
         pinType = "map_pin" if destination.available else "map_pin_unavailable"
@@ -276,7 +277,7 @@ def mapControls(destinations: list[Destination], rectangles: dict) -> dict:
             "$focus_override_right": f"hillList{index}",
             "size": [percent(right - left), percent(bottom - top)],
             "offset": [percent(left), percent(top)]}})
-    return {"type": "panel", "collection_name": "form_buttons", "controls": controls}
+    return {"type": "collection_panel", "size": ["100%", "100%"], "collection_name": "form_buttons", "controls": controls}
 
 
 def listControls(destinations: list[Destination]) -> dict:
@@ -284,11 +285,12 @@ def listControls(destinations: list[Destination]) -> dict:
     for index, destination in enumerate(destinations):
         controls.append({f"building{index}@hill_campus.list_button": {
             "collection_index": index, "$button_tts_header": destination.label,
+            "size": ["100% - 3px", listRowHeight], "offset": [0, index * listRowHeight],
             "$focus_id": f"hillList{index}", "$focus_override_left": f"hillPin{index}",
             "$focus_override_up": f"hillList{index - 1}" if index else "hillCloseButton",
             "$focus_override_down": f"hillList{index + 1}" if index + 1 < len(destinations) else "hillCloseButton",
             "$button_focus_precedence": 10 if index == 0 else 0}})
-    return {"type": "stack_panel", "size": ["100%", "100%c"], "orientation": "vertical",
+    return {"type": "collection_panel", "size": ["100%", len(destinations) * listRowHeight],
             "anchor_from": "top_left", "anchor_to": "top_left", "collection_name": "form_buttons",
             "controls": controls}
 
@@ -369,7 +371,7 @@ def buildFiles(destinationsPath: Path, mapAssets: Path, catalogPath: Path) -> tu
     files.update(signInTileTextures())
     texture = mapTexture(image)
     files["textures/hill175/official_map.png"] = pngBytes(texture)
-    screen["official_map"] = mapControls(destinations, rectangles)
+    screen["map_hit_targets"] = mapPinControls(destinations, rectangles)
     screen["building_list"] = listControls(destinations)
     placeCloseButton(screen, len(destinations))
     files["ui/hill_campus.json"] = jsonBytes(screen)

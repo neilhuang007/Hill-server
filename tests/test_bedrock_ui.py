@@ -64,10 +64,14 @@ class BedrockUiFixtureTest(unittest.TestCase):
         screen = json.loads(files["ui/hill_campus.json"])
         self.assertEqual([4, 5, 6, 28], [button["number"] for button in metadata["buttons"]])
         self.assertEqual(4, metadata["closeIndex"])
-        pins = [next(iter(control.values())) for control in screen["official_map"]["controls"][1:]]
+        pins = [next(iter(control.values())) for control in screen["map_hit_targets"]["controls"]]
         self.assertEqual(list(range(4)), [pin["collection_index"] for pin in pins])
         listed = [next(iter(control.values())) for control in screen["building_list"]["controls"]]
         self.assertEqual(list(range(4)), [entry["collection_index"] for entry in listed])
+        for collection in (screen["map_hit_targets"], screen["building_list"]):
+            self.assertEqual("collection_panel", collection["type"])
+            self.assertEqual("form_buttons", collection["collection_name"])
+        self.assertEqual([[0, i * packager.listRowHeight] for i in range(4)], [row["offset"] for row in listed])
         close = packager.findControl(packager.findControl(screen["map_screen"]["controls"], "close_slot")["controls"], "close_button")
         self.assertEqual(4, close["collection_index"])
         self.assertEqual("hillList3", close["$focus_override_up"])
@@ -81,7 +85,7 @@ class BedrockUiFixtureTest(unittest.TestCase):
 
     def testUnavailableDestinationsGetTheDimPinAndTheSameLabelAsTheirButton(self):
         files, _, _ = self.build()
-        controls = json.loads(files["ui/hill_campus.json"])["official_map"]["controls"][1:]
+        controls = json.loads(files["ui/hill_campus.json"])["map_hit_targets"]["controls"]
         keys = [next(iter(control)) for control in controls]
         self.assertEqual(["pin0@hill_campus.map_pin", "pin1@hill_campus.map_pin", "pin2@hill_campus.map_pin",
                           "pin3@hill_campus.map_pin_unavailable"], keys)
@@ -110,7 +114,7 @@ class BedrockUiFixtureTest(unittest.TestCase):
     def testPinPositionsArePercentagesOfTheSquareMapPanel(self):
         files, metadata, _ = self.build()
         screen = json.loads(files["ui/hill_campus.json"])
-        pin = next(iter(screen["official_map"]["controls"][3].values()))  # destination 6
+        pin = next(iter(screen["map_hit_targets"]["controls"][2].values()))  # destination 6
         row = metadata["buttons"][2]
         self.assertEqual(f"{row['pin']['left'] * 100:.5f}%", pin["offset"][0])
         self.assertEqual(f"{row['pin']['top'] * 100:.5f}%", pin["offset"][1])
@@ -275,9 +279,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 3], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 3]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.3", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 4], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 4]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.4", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)
@@ -300,7 +304,7 @@ class OfficialMapPackTest(unittest.TestCase):
         self.assertEqual(len(numbers), self.metadata["closeIndex"])
         self.assertEqual(list(range(len(numbers))), [button["index"] for button in self.metadata["buttons"]])
         screen = json.loads(self.files["ui/hill_campus.json"])
-        self.assertEqual(len(numbers), len(screen["official_map"]["controls"]) - 1)
+        self.assertEqual(len(numbers), len(screen["map_hit_targets"]["controls"]))
         self.assertEqual(len(numbers), len(screen["building_list"]["controls"]))
 
     def testButtonLabelsEqualTheJavaMenuLabels(self):

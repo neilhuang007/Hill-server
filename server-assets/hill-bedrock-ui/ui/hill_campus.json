@@ -210,7 +210,7 @@
       {"gap_copy": {"type": "panel", "size": ["100%", 6]}},
       {
         "copy_slot": {
-          "type": "panel",
+          "type": "collection_panel",
           "collection_name": "form_buttons",
           "size": ["100%", 30],
           "controls": [
@@ -232,10 +232,8 @@
     "$button_text_grid_collection_name": "form_buttons",
     "$button_text_max_size": ["100% - 6px", 24],
     "$button_tts_header": "#form_button_text",
-    "collection_name": "form_buttons",
     "bindings": [
-      {"binding_type": "collection_details", "binding_collection_name": "form_buttons"},
-      {"binding_type": "collection", "binding_collection_name": "form_buttons", "binding_name": "#form_button_text"}
+      {"binding_type": "collection_details", "binding_collection_name": "form_buttons"}
     ]
   },
   "map_pin@hill_campus.form_button": {
@@ -298,8 +296,16 @@
       }
     ]
   },
+  "official_map": {
+    "type": "panel",
+    "controls": [
+      {"chart": {"type": "image", "texture": "textures/hill175/official_map", "size": ["100%", "100%"], "keep_ratio": false, "layer": 1}},
+      {"pins@hill_campus.map_hit_targets": {"layer": 2}}
+    ]
+  },
   "list_button@hill_campus.form_button": {
-    "size": ["100% - 3px", 32],
+    "anchor_from": "top_middle",
+    "anchor_to": "top_middle",
     "$button_font_scale_factor": 0.85,
     "$button_text_max_size": ["100% - 8px", 26]
   },
@@ -366,7 +372,8 @@
               "official@hill_campus.official_map": {
                 "anchor_from": "center",
                 "anchor_to": "center",
-                "size": ["100%y", "100%"]
+                "size": ["100%y", "100%"],
+                "max_size": ["100%", "100%x"]
               }
             }
           ]
@@ -388,7 +395,7 @@
       },
       {
         "close_slot": {
-          "type": "panel",
+          "type": "collection_panel",
           "collection_name": "form_buttons",
           "anchor_from": "bottom_left",
           "anchor_to": "bottom_left",
