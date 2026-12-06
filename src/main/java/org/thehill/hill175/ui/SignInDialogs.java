@@ -216,12 +216,16 @@ final class SignInDialogs {
                     String password = cleanText(view.getText("password"), LOGIN_PASSWORD_LENGTH);
                     return () -> competition.login(player, password);
                 })));
-                buttons.add(button(prompt.linkOnlyPreview() ? "Preview Microsoft sign-in" : "Sign in with Microsoft",
-                        onClick(player, step, token, view -> () -> competition.verify(player))));
+                if (!plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
+                    buttons.add(button(prompt.linkOnlyPreview() ? "Preview Microsoft sign-in" : "Sign in with Microsoft",
+                            onClick(player, step, token, view -> () -> competition.verify(player))));
+                }
                 buttons.add(button("Forgot password", onClick(player, step, token, view -> () -> competition.resetSchoolPassword(player))));
             }
         }
-        buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
+        if (!plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
+            buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
+        }
         return buttons;
     }
 

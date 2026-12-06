@@ -8,16 +8,18 @@ import org.thehill.hill175.auth.sso.GameIdentity;
 import java.lang.reflect.Method;
 import java.util.UUID;
 
-/** Uses authenticated transport identities, never names or a Bedrock username prefix. */
+/** Resolves Xbox and online Java identities, or a reserved Java profile that must pass the password gate. */
 public final class GameIdentityResolver {
+    private final OfflineJavaProfiles offlineJava;
     private final Object floodgateApi;
     private final Method getFloodgatePlayer;
     private final Method getXuid;
 
     public GameIdentityResolver(JavaPlugin plugin) {
-        if (!plugin.getServer().getOnlineMode()) {
+        if (!plugin.getServer().getOnlineMode() && !plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
             throw new IllegalStateException("Microsoft authentication requires server.properties online-mode=true.");
         }
+        offlineJava = plugin.getServer().getOnlineMode() ? null : new OfflineJavaProfiles(plugin);
         Plugin floodgate = plugin.getServer().getPluginManager().getPlugin("floodgate");
         if (floodgate == null) {
             floodgateApi = null;
@@ -53,6 +55,9 @@ public final class GameIdentityResolver {
             } catch (ReflectiveOperationException exception) {
                 throw new IllegalStateException("Cannot verify this connection's Floodgate identity.", exception);
             }
+        }
+        if (offlineJava != null && !offlineJava.matches(player.getName(), player.getUniqueId())) {
+            throw new IllegalStateException("Unexpected offline Java profile.");
         }
         return "java:" + player.getUniqueId();
     }

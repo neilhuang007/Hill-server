@@ -98,7 +98,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         player.playerListName(null);
         try {
             String gameIdentity = identityResolver.apply(player);
-            Connection connection = new Connection(gameIdentity, service.hasPassword(gameIdentity));
+            Connection connection = new Connection(gameIdentity, service.hasPassword(gameIdentity),
+                    plugin.getConfig().getBoolean("authentication.offline-java-passwords"));
             connection.popup = new SignInPopupTimer(plugin, connection.bedrock, () -> wantsPopup(player, connection),
                     () -> openSetup.accept(player));
             connections.put(player.getUniqueId(), connection);
@@ -228,12 +229,12 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         String notice = connection.notice;
         connection.notice = null;
-        return Optional.of(new Prompt(step, url, isLinkOnlyPreview(), connection.resetPassword, notice));
+        return Optional.of(new Prompt(step, url, isLinkOnlyPreview(), connection.choosingPassword(), notice));
     }
 
     public boolean admitAssignedAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
-        if (closed || connection == null) return false;
+        if (closed || connection == null || connection.passwordRequired) return false;
         try {
             var grant = service.assignedAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
             if (grant.isEmpty()) return false;
@@ -248,6 +249,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
     public void admitAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
         if (closed || connection == null || session(player).isPresent()) return;
+        if (connection.passwordRequired) {
+            player.sendMessage(Component.text("Sign in with your own server password before using administrator access.", NamedTextColor.YELLOW));
+            return;
+        }
         admit(player, connection, service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName()));
     }
 
@@ -262,6 +267,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         Connection connection = currentConnection(player);
         if (connection == null || connection.confirming || closed) {
+            return;
+        }
+        if (!resetPassword && connection.passwordRequired && connection.enrolled) {
+            player.sendMessage(Component.text("Enter your server password. If you forgot it, use /verify reset.", NamedTextColor.YELLOW));
+            openPasswordForm(player);
             return;
         }
         if (!resetPassword && step(player) == Step.CREATE_PASSWORD) {
@@ -379,11 +389,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
             }
             return;
         }
-        String lead = connection.resetPassword ? "Verify your Hill account to set a server password: " : "Sign in with your Hill Microsoft account: ";
+        String lead = connection.choosingPassword() ? "Verify your Hill account to set a server password: " : "Sign in with your Hill Microsoft account: ";
         player.sendMessage(Component.text(lead, NamedTextColor.GOLD)
                 .append(Component.text(bedrock ? url : "[Sign in with Microsoft]", NamedTextColor.AQUA)
                         .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
-        player.sendMessage(Component.text(connection.resetPassword ? "Stay connected. Return to Minecraft after sign-in to choose your server password."
+        player.sendMessage(Component.text(connection.choosingPassword() ? "Stay connected. Return to Minecraft after sign-in to choose your server password."
                 : "Stay connected. This game will sign in automatically when you finish in your browser.", NamedTextColor.WHITE));
         if (bedrock) player.sendMessage(Component.text(BEDROCK_QR_HINT, NamedTextColor.WHITE));
         if (connection.enrolled) {
@@ -404,7 +414,12 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (closed || connection == null || !connection.awaitingBrowser || connection.confirming || connection.linkPreview
                 || connection.link == null || !service.browserVerified(connection.id)) return;
         submit(player, connection, () -> service.finishBrowserSignIn(connection.id), verified -> {
-            if (connection.resetPassword) {
+            if (connection.passwordRequired && !connection.resetPassword && service.hasPassword(connection.gameIdentity)) {
+                connection.enrolled = true;
+                openPasswordForm(player);
+                return;
+            }
+            if (connection.choosingPassword()) {
                 connection.proof = verified;
                 connection.link = null;
                 connection.awaitingBrowser = false;
@@ -438,9 +453,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
             return;
         }
         VerifiedSession proof = connection.proof;
-        boolean replace = connection.enrolled;
+        boolean replace = connection.enrolled && connection.resetPassword;
         submit(player, connection, () -> withPassword(password, secret -> service.savePassword(connection.gameIdentity, proof, secret, replace)), verified -> {
             connection.enrolled = true;
+            connection.passwordAccepted = true;
             admit(player, connection, verified);
         });
     }
@@ -458,7 +474,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
             fail(player, connection, "Enter your server password.");
             return;
         }
-        submit(player, connection, () -> withPassword(password, secret -> service.login(connection.gameIdentity, secret)), verified -> admit(player, connection, verified));
+        submit(player, connection, () -> withPassword(password, secret -> service.login(connection.gameIdentity, secret)), verified -> {
+            connection.passwordAccepted = true;
+            admit(player, connection, verified);
+        });
     }
 
     private static VerifiedSession withPassword(String password, Function<char[], VerifiedSession> action) {
@@ -507,6 +526,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     private void admit(Player player, Connection connection, VerifiedSession verified) {
+        if (connection.passwordRequired && !connection.passwordAccepted) {
+            fail(player, connection, "Enter your own server password to continue.");
+            return;
+        }
         service.cancel(connection.id);
         connection.proof = null;
         connection.link = null;
@@ -655,8 +678,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
         private final UUID id = UUID.randomUUID();
         private final String gameIdentity;
         private final boolean bedrock;
+        private final boolean passwordRequired;
         private Component displayName;
         private boolean enrolled;
+        private boolean passwordAccepted;
         private boolean awaitingBrowser;
         private boolean resetPassword;
         private boolean confirming;
@@ -671,9 +696,12 @@ public final class SsoPlayerSessions implements AutoCloseable {
         private String notice;
         private SignInPopupTimer popup;
 
-        private Connection(String gameIdentity, boolean enrolled) {
+        private boolean choosingPassword() { return resetPassword || (passwordRequired && !enrolled); }
+
+        private Connection(String gameIdentity, boolean enrolled, boolean javaPasswords) {
             this.gameIdentity = gameIdentity;
             this.bedrock = gameIdentity.startsWith(BEDROCK_PREFIX);
+            this.passwordRequired = javaPasswords && !bedrock;
             this.enrolled = enrolled;
         }
     }

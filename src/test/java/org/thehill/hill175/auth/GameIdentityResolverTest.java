@@ -52,6 +52,7 @@ class GameIdentityResolverTest {
         JavaPlugin plugin = mock(JavaPlugin.class);
         Server server = mock(Server.class);
         when(plugin.getServer()).thenReturn(server);
+        when(plugin.getConfig()).thenReturn(new org.bukkit.configuration.file.YamlConfiguration());
         when(server.getOnlineMode()).thenReturn(online);
         when(server.getPluginManager()).thenReturn(mock(PluginManager.class));
         return plugin;

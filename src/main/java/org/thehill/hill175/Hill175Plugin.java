@@ -150,7 +150,7 @@ public final class Hill175Plugin extends JavaPlugin {
             campusBackups.initialize(worlds);
         }
         if (schoolIdentity != null) {
-            // Session construction validates online-mode and Floodgate before any browser endpoint opens.
+            // Session construction validates the configured Java login mode and Floodgate before opening the endpoint.
             try {
                 schoolIdentity.start();
             } catch (IOException exception) {

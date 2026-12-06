@@ -2,7 +2,7 @@
 # Update the school LAN server (VM "mctest") in place. Run on the VM as the service user,
 # from the server source checkout, normally through ops/deploy-mctest.ps1:
 #
-#   bash ops/mctest-update.sh [--unit NAME] [--lobby DIR] [--bedrock-pack FILE] [--tests]
+#   bash ops/mctest-update.sh [--unit NAME] [--lobby DIR] [--bedrock-pack FILE] [--tests] [--java-offline-passwords]
 #   bash ops/mctest-update.sh --bedrock-only [--bedrock-pack FILE]
 #
 # --bedrock-only updates Geyser, Floodgate, ViaVersion, their configs and the Bedrock map pack,
@@ -18,6 +18,7 @@ BEDROCK_PORT=19132
 PACK_PORT=18789
 LOBBY=""
 BEDROCK_PACK=""
+JAVA_OFFLINE_PASSWORDS=0
 RUN_TESTS=0
 BEDROCK_ONLY=0
 MAP_SHA1=""
@@ -30,6 +31,7 @@ while [[ $# -gt 0 ]]; do
     --bedrock-pack) BEDROCK_PACK="$2"; shift 2 ;;
     --map-sha1) MAP_SHA1="$2"; shift 2 ;;
     --tests) RUN_TESTS=1; shift ;;
+    --java-offline-passwords) JAVA_OFFLINE_PASSWORDS=1; shift ;;
     --bedrock-only) BEDROCK_ONLY=1; shift ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
@@ -102,7 +104,10 @@ step "Production settings (only values that differ from defaults are required)"
 prop() { sed -n "s/^$1=//p" "${RUNTIME}/server.properties" | tail -n1; }
 [[ "$(prop server-ip)" == "${LAN_ADDRESS}" ]] || problem "server.properties needs server-ip=${LAN_ADDRESS} (LAN binding and the LAN HTTP map pack)."
 [[ "$(prop server-port)" == "${JAVA_PORT}" ]] || problem "server.properties server-port must be ${JAVA_PORT}."
-[[ "$(prop online-mode)" != "false" ]] || problem "server.properties online-mode must stay true (the default)."
+if [[ "${JAVA_OFFLINE_PASSWORDS}" == 1 || "$(prop online-mode)" == false ]]; then
+  JAVA_OFFLINE_PASSWORDS=1
+  python3 ops/configure-offline-java.py "${RUNTIME}" || problem "Java password enrollment preflight failed."
+fi
 [[ -z "$(prop resource-pack)" ]] || problem "server.properties resource-pack must be blank; the map pack is offered when the map opens."
 [[ "$(prop require-resource-pack)" != "true" ]] || problem "server.properties require-resource-pack must stay false (the default)."
 if ! python3 - "${RUNTIME}/spigot.yml" <<'PY'
@@ -191,6 +196,10 @@ stamp="$(date +%Y%m%d-%H%M%S)"
 if [[ "${BEDROCK_ONLY}" == 0 ]]; then
   mkdir -p "${RUNTIME}/assets/deploy-backups/${stamp}"
   cp -p "${RUNTIME}/plugins/Hill175.jar" "${RUNTIME}/assets/deploy-backups/${stamp}/" 2>/dev/null || true
+  if [[ "${JAVA_OFFLINE_PASSWORDS}" == 1 ]]; then
+    cp -p "${RUNTIME}/server.properties" "${RUNTIME}/plugins/Hill175/config.yml" "${RUNTIME}/assets/deploy-backups/${stamp}/"
+    python3 ops/configure-offline-java.py "${RUNTIME}" --apply
+  fi
   install -m 0644 "${JAR}" "${RUNTIME}/plugins/Hill175.jar"
 fi
 if [[ -n "${LOBBY}" ]]; then

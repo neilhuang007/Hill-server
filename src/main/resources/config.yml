@@ -2,6 +2,8 @@
 # protected environment configuration described in docs/operations/microsoft-sso-setup.md.
 # Never place tenant client secrets or student data in this file.
 authentication:
+  # Java usernames use a Hill verification at enrollment and a server password on each connection.
+  offline-java-passwords: false
   provider: always-approve-development-stub
   # Required acknowledgement only for the isolated development login provider.
   development-stub-acknowledged: true

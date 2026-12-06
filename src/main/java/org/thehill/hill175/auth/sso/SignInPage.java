@@ -7,7 +7,7 @@ final class SignInPage {
         return layout("Microsoft sign-in complete", """
                 <p>Signed in as <strong><bdi>%s</bdi></strong> for the Minecraft connection
                 <strong><bdi>%s</bdi></strong>.</p>
-                <p>Return to Minecraft. Your sign-in will finish there automatically.</p>
+                <p>Return to Minecraft to finish signing in. Java players enrolling for the first time will choose a server password.</p>
                 """.formatted(escape(displayName), escape(gameLabel)));
     }
 
