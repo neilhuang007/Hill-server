@@ -79,7 +79,8 @@ class CoalescingWriterTest {
     }
 
     @Test
-    void failedWritesAreLoggedAndRetriedUntilTheySucceed() {
+    void failedWritesAreLoggedAndRetriedUntilTheySucceed() throws Exception {
+        CountDownLatch persisted = new CountDownLatch(1);
         AtomicInteger attempts = new AtomicInteger();
         List<Integer> written = Collections.synchronizedList(new ArrayList<>());
         var writer = new CoalescingWriter<String, Integer>("test-writer", quiet, (key, value) -> {
@@ -87,15 +88,13 @@ class CoalescingWriterTest {
                 throw new IOException("disk unavailable");
             }
             written.add(value);
-        }, 0, 200);
+            persisted.countDown();
+        }, LONG_DELAY_MILLIS, 200);
 
         writer.submit("a", 7);
 
         assertFalse(writer.flush(5_000), "a failing write is reported to the waiter instead of hanging");
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
-        while (written.isEmpty() && System.nanoTime() < deadline) {
-            Thread.onSpinWait();
-        }
+        assertTrue(persisted.await(5, TimeUnit.SECONDS));
         assertEquals(List.of(7), written);
         assertTrue(attempts.get() >= 3);
         assertTrue(writer.flush(5_000));

@@ -143,7 +143,7 @@ final class CoalescingWriter<K, V> {
             }
             waitNanos(remaining);
         }
-        return true;
+        return failures == failuresAtStart;
     }
 
     private void waitNanos(long nanos) throws InterruptedException {
