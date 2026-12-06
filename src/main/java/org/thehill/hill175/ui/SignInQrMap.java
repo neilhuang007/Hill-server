@@ -163,7 +163,7 @@ final class SignInQrMap {
     }
 
     /** Low error correction is boosted by the encoder as far as the chosen size allows. Null when it cannot fit at all. */
-    private static QrCode tryEncode(String url) {
+    static QrCode tryEncode(String url) {
         try {
             return QrCode.encodeText(url, QrCode.Ecc.LOW);
         } catch (IllegalArgumentException exception) {

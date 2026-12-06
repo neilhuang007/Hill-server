@@ -203,37 +203,40 @@ class BedrockUiSourceTest(unittest.TestCase):
         vanilla = controls[0]["vanilla@server_form.long_form"]
         campus = controls[1]["map@hill_campus.map_screen"]
         signIn = controls[2]["sign_in@hill_campus.sign_in_link_screen"]
-        self.assertEqual("(not ((#title_text = 'Hill Campus Map') or (#title_text = 'Hill School Sign-In Link')))",
+        self.assertEqual("(not ((#title_text = 'Hill Campus Map') or ((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))))",
                          vanilla["bindings"][1]["source_property_name"])
         self.assertEqual("(#title_text = 'Hill Campus Map')", campus["bindings"][1]["source_property_name"])
-        self.assertEqual("(#title_text = 'Hill School Sign-In Link')", signIn["bindings"][1]["source_property_name"])
+        self.assertEqual("((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))", signIn["bindings"][1]["source_property_name"])
         for child in (vanilla, campus, signIn):
             self.assertEqual({"binding_name": "#title_text", "binding_type": "global"}, child["bindings"][0])
             self.assertEqual("#visible", child["bindings"][1]["target_property_name"])
         self.assertNotIn("third_party_server_screen", hook)  # Vanilla Escape / gamepad Back mappings survive.
 
-    def testSignInLinkScreenFeedsTheNativeQrFromTheGlobalFormTextAndLayersTheButtonImage(self):
-        dialog = self.screen["sign_in_link_screen@common_dialogs.main_panel_no_buttons"]
-        self.assertEqual("#title_text", dialog["$text_name"])
-        self.assertEqual(["100% - 4px", "100% - 4px"], dialog["size"])
-        self.assertEqual([480, 280], dialog["max_size"])
-        qrArea = self.screen["sign_in_link_qr_area"]
-        self.assertEqual(["48%", "100%x"], qrArea["size"])  # Square, so the native QR keeps its modules square.
-        border, native, image = [next(iter(control.values())) for control in qrArea["controls"]]
-        self.assertEqual("textures/ui/White", border["texture"])
-        self.assertEqual("qr_code_renderer", native["renderer"])
-        self.assertEqual([{"binding_name": "#form_text", "binding_name_override": "#qr_code_content"}],
-                         native["bindings"])  # Global binding, like vanilla xbl_console_qr_signin.
-        self.assertEqual([1, 2, 3], [border["layer"], native["layer"], image["layer"]])
-        self.assertEqual("form_buttons", image["collection_name"])
-        self.assertEqual(0, image["controls"][0]["qr_image"]["collection_index"])
-        self.assertTrue(image["controls"][0]["qr_image"]["keep_ratio"])
-        imageBindings = image["controls"][0]["qr_image"]["bindings"]
-        self.assertEqual({"binding_type": "collection_details", "binding_collection_name": "form_buttons"},
-                         imageBindings[0])
-        self.assertEqual(["#texture", "#texture_file_system"],
-                         [binding["binding_name_override"] for binding in imageBindings[1:3]])
-        self.assertEqual("(not ((#texture = '') or (#texture = 'loading')))", imageBindings[3]["source_property_name"])
+    def testSignInQrPanelUsesLocalTexturesForEveryTwoByTwoModuleTile(self):
+        import io
+        textures = packager.signInTileTextures()
+        for tile in range(16):
+            image = Image.open(io.BytesIO(textures[f"textures/hill175/qr/tile_{tile:x}.png"]))
+            for bit in range(4):
+                pixel = image.getpixel((4 + bit % 2 * 8, 4 + bit // 2 * 8))
+                self.assertEqual((0, 0, 0) if tile & (1 << bit) else (255, 255, 255), pixel)
+        for side in (44, 84):
+            panel = packager.signInTilePanel(side, "Example")
+            self.assertEqual((side // 2) ** 2, len(panel["controls"]))
+            for index, entry in enumerate(panel["controls"]):
+                tile = next(iter(entry.values()))
+                x, y = index % (side // 2), index // (side // 2)
+                self.assertEqual([packager.percent((4 + 2 * coord) / (side + 8)) for coord in (x, y)], tile["offset"])
+                self.assertEqual([packager.percent(2 / (side + 8))] * 2, tile["size"])
+                end = 7 + 3 * index
+                self.assertEqual(f"('textures/hill175/qr/tile_' + (('%.{end}s' * #form_text) - ('%.{end-1}s' * #form_text)))",
+                                 tile["bindings"][1]["source_property_name"])
+                self.assertEqual("#texture", tile["bindings"][1]["target_property_name"])
+        area = self.screen["sign_in_link_qr_area"]
+        self.assertEqual(["48%", "100%x"], area["size"])
+        self.assertEqual("textures/ui/White", area["controls"][0]["qr_border"]["texture"])
+        self.assertEqual(["small@hill_campus.sign_in_small_tiles", "large@hill_campus.sign_in_large_tiles"],
+                         [next(iter(entry)) for entry in area["controls"][1:]])
 
     def testSignInLinkScreenKeepsTheVanillaCopyButtonOnCollectionIndexZero(self):
         steps = self.screen["sign_in_link_steps"]["controls"]
@@ -270,9 +273,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 1], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 1]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.1", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 2], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 2]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.2", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)

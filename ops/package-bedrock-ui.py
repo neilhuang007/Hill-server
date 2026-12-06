@@ -322,6 +322,37 @@ def sourceFiles() -> dict[str, bytes]:
             for path in sourceRoot.rglob("*.json")}
 
 
+def signInTilePanel(side: int, title: str) -> dict:
+    # Four quiet modules outside the QR on every edge, independent of GUI scale.
+    span = side + 8
+    controls = []
+    for y in range(0, side, 2):
+        for x in range(0, side, 2):
+            index = (y // 2) * (side // 2) + x // 2
+            # Each UTF8 section sign takes two bytes, followed by one ASCII hex digit.
+            end = len("Scan") + (index + 1) * 3
+            digit = f"(('%.{end}s' * #form_text) - ('%.{end - 1}s' * #form_text))"
+            controls.append({f"tile_{index}@hill_campus.sign_in_tile": {
+                "size": [percent(2 / span)] * 2,
+                "offset": [percent((x + 4) / span), percent((y + 4) / span)],
+                "bindings": [{"binding_name": "#form_text"},
+                             {"binding_type": "view", "source_property_name": f"('textures/hill175/qr/tile_' + {digit})",
+                              "target_property_name": "#texture"}]}})
+    return {"type": "panel", "size": ["100%", "100%"], "layer": 2,
+            "bindings": [{"binding_name": "#title_text"},
+                         {"binding_type": "view", "source_property_name": f"(#title_text = '{title}')",
+                          "target_property_name": "#visible"}], "controls": controls}
+
+
+def signInTileTextures() -> dict[str, bytes]:
+    textures = {}
+    for tile in range(16):
+        image = Image.new("RGB", (2, 2))
+        image.putdata([(0, 0, 0) if tile & (1 << bit) else (255, 255, 255) for bit in range(4)])
+        textures[f"textures/hill175/qr/tile_{tile:x}.png"] = pngBytes(image.resize((16, 16), Image.Resampling.NEAREST))
+    return textures
+
+
 def buildFiles(destinationsPath: Path, mapAssets: Path, catalogPath: Path) -> tuple[dict[str, bytes], dict, Image.Image]:
     destinations = readDestinations(destinationsPath, readCatalog(catalogPath))
     labels, labelManifest = readLabels(mapAssets / "campus-map-labels.json")
@@ -331,6 +362,11 @@ def buildFiles(destinationsPath: Path, mapAssets: Path, catalogPath: Path) -> tu
     files = sourceFiles()
     version = packVersion(json.loads(files["manifest.json"]))
     screen = json.loads(files["ui/hill_campus.json"])
+    screen["sign_in_tile"] = {"type": "image", "keep_ratio": False, "bilinear": False,
+                              "anchor_from": "top_left", "anchor_to": "top_left"}
+    screen["sign_in_small_tiles"] = signInTilePanel(44, "Hill School Sign In QR")
+    screen["sign_in_large_tiles"] = signInTilePanel(84, "Hill School Sign In QR Code")
+    files.update(signInTileTextures())
     texture = mapTexture(image)
     files["textures/hill175/official_map.png"] = pngBytes(texture)
     screen["official_map"] = mapControls(destinations, rectangles)

@@ -18,7 +18,6 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.SsoPlayerSessions;
 import org.thehill.hill175.auth.SsoPlayerSessions.Prompt;
 import org.thehill.hill175.auth.SsoPlayerSessions.Step;
-import org.thehill.hill175.auth.sso.MicrosoftSsoService;
 import org.thehill.hill175.competition.CompetitionModule;
 
 import java.time.Duration;
@@ -39,11 +38,6 @@ import java.util.function.Predicate;
  */
 final class SignInDialogs {
     static final String TITLE = "Hill School Sign In";
-    /**
-     * The Bedrock sign-in QR form title. The Hill Bedrock pack matches this exact text to restyle the form: the content
-     * is the sign-in link only and the single button carries the server-generated QR code as its image.
-     */
-    static final String BEDROCK_LINK_TITLE = "Hill School Sign-In Link";
     private static final String COPY_LINK_LABEL = "Copy sign-in link";
     private static final int LOGIN_PASSWORD_LENGTH = 128;
     private static final int BODY_WIDTH = 320;
@@ -252,15 +246,11 @@ final class SignInDialogs {
         if (!shown) current.remove(player.getUniqueId(), token);
     }
 
-    /**
-     * The sign-in link step opens on the QR form. Its content must stay just the link, so a notice goes to chat.
-     * Its one button leads to the copyable link form.
-     */
     private boolean showBedrockQr(Player player, Prompt prompt, String notice, Object token) {
+        BedrockSignInQr.Panel panel = BedrockSignInQr.panel(prompt.url());
+        if (panel == null) return showBedrockFields(player, prompt, bedrockContent(prompt, notice), token);
         if (notice != null && !notice.isBlank()) player.sendMessage(Component.text(notice, NamedTextColor.YELLOW));
-        List<BedrockForms.Button> buttons = List.of(new BedrockForms.Button(COPY_LINK_LABEL,
-                MicrosoftSsoService.qrImageUrl(prompt.url()).orElse(null)));
-        return forms.showButtons(player, BEDROCK_LINK_TITLE, prompt.url(), buttons,
+        return forms.show(player, panel.title(), panel.content(), List.of(COPY_LINK_LABEL),
                 index -> respond(player, prompt.step(), token, () -> showBedrockCopy(player, prompt, token)),
                 () -> closed(player, prompt, token));
     }

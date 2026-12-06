@@ -10,7 +10,7 @@
             {"binding_name": "#title_text", "binding_type": "global"},
             {
               "binding_type": "view",
-              "source_property_name": "(not ((#title_text = 'Hill Campus Map') or (#title_text = 'Hill School Sign-In Link')))",
+              "source_property_name": "(not ((#title_text = 'Hill Campus Map') or ((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))))",
               "target_property_name": "#visible"
             }
           ]
@@ -34,7 +34,7 @@
             {"binding_name": "#title_text", "binding_type": "global"},
             {
               "binding_type": "view",
-              "source_property_name": "(#title_text = 'Hill School Sign-In Link')",
+              "source_property_name": "((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))",
               "target_property_name": "#visible"
             }
           ]
@@ -88,68 +88,8 @@
           "layer": 1
         }
       },
-      {
-        "qr_code": {
-          "type": "custom",
-          "renderer": "qr_code_renderer",
-          "size": ["100% - 12px", "100% - 12px"],
-          "anchor_from": "center",
-          "anchor_to": "center",
-          "layer": 2,
-          "bindings": [
-            {
-              "binding_name": "#form_text",
-              "binding_name_override": "#qr_code_content"
-            }
-          ]
-        }
-      },
-      {
-        "qr_image_slot": {
-          "type": "panel",
-          "collection_name": "form_buttons",
-          "size": ["100%", "100%"],
-          "anchor_from": "center",
-          "anchor_to": "center",
-          "layer": 3,
-          "controls": [
-            {
-              "qr_image": {
-                "type": "image",
-                "collection_index": 0,
-                "keep_ratio": true,
-                "size": ["100%", "100%"],
-                "anchor_from": "center",
-                "anchor_to": "center",
-                "layer": 3,
-                "bindings": [
-                  {
-                    "binding_type": "collection_details",
-                    "binding_collection_name": "form_buttons"
-                  },
-                  {
-                    "binding_name": "#form_button_texture",
-                    "binding_name_override": "#texture",
-                    "binding_type": "collection",
-                    "binding_collection_name": "form_buttons"
-                  },
-                  {
-                    "binding_name": "#form_button_texture_file_system",
-                    "binding_name_override": "#texture_file_system",
-                    "binding_type": "collection",
-                    "binding_collection_name": "form_buttons"
-                  },
-                  {
-                    "binding_type": "view",
-                    "source_property_name": "(not ((#texture = '') or (#texture = 'loading')))",
-                    "target_property_name": "#visible"
-                  }
-                ]
-              }
-            }
-          ]
-        }
-      }
+      {"small@hill_campus.sign_in_small_tiles": {}},
+      {"large@hill_campus.sign_in_large_tiles": {}}
     ]
   },
   "sign_in_link_step": {
