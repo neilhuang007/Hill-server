@@ -2,40 +2,126 @@
   "namespace": "hill_campus",
   "form_router": {
     "type": "panel",
-    "size": ["100%", "100%"],
+    "size": [
+      "100%",
+      "100%"
+    ],
     "controls": [
       {
-        "vanilla@server_form.long_form": {
+        "exclude_0": {
+          "type": "panel",
+          "size": [
+            "100%",
+            "100%"
+          ],
           "bindings": [
-            {"binding_name": "#title_text", "binding_type": "global"},
+            {
+              "binding_name": "#title_text",
+              "binding_type": "global"
+            },
             {
               "binding_type": "view",
-              "source_property_name": "(not ((#title_text = 'Hill Campus Map') or ((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))))",
+              "source_property_name": "(not (#title_text = 'Hill Campus Map'))",
               "target_property_name": "#visible"
+            }
+          ],
+          "controls": [
+            {
+              "exclude_1": {
+                "type": "panel",
+                "size": [
+                  "100%",
+                  "100%"
+                ],
+                "bindings": [
+                  {
+                    "binding_name": "#title_text",
+                    "binding_type": "global"
+                  },
+                  {
+                    "binding_type": "view",
+                    "source_property_name": "(not (#title_text = 'Hill School Sign In QR'))",
+                    "target_property_name": "#visible"
+                  }
+                ],
+                "controls": [
+                  {
+                    "exclude_2": {
+                      "type": "panel",
+                      "size": [
+                        "100%",
+                        "100%"
+                      ],
+                      "bindings": [
+                        {
+                          "binding_name": "#title_text",
+                          "binding_type": "global"
+                        },
+                        {
+                          "binding_type": "view",
+                          "source_property_name": "(not (#title_text = 'Hill School Sign In QR Code'))",
+                          "target_property_name": "#visible"
+                        }
+                      ],
+                      "controls": [
+                        {
+                          "vanilla@server_form.long_form": {}
+                        }
+                      ]
+                    }
+                  }
+                ]
+              }
             }
           ]
         }
       },
       {
-        "map@hill_campus.map_screen": {
+        "campus": {
+          "type": "panel",
+          "size": [
+            "100%",
+            "100%"
+          ],
           "bindings": [
-            {"binding_name": "#title_text", "binding_type": "global"},
+            {
+              "binding_name": "#title_text",
+              "binding_type": "global"
+            },
             {
               "binding_type": "view",
               "source_property_name": "(#title_text = 'Hill Campus Map')",
               "target_property_name": "#visible"
             }
+          ],
+          "controls": [
+            {
+              "map@hill_campus.map_screen": {}
+            }
           ]
         }
       },
       {
-        "sign_in@hill_campus.sign_in_link_screen": {
+        "sign_in": {
+          "type": "panel",
+          "size": [
+            "100%",
+            "100%"
+          ],
           "bindings": [
-            {"binding_name": "#title_text", "binding_type": "global"},
+            {
+              "binding_name": "#title_text",
+              "binding_type": "global"
+            },
             {
               "binding_type": "view",
               "source_property_name": "((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))",
               "target_property_name": "#visible"
+            }
+          ],
+          "controls": [
+            {
+              "sign_in@hill_campus.sign_in_link_screen": {}
             }
           ]
         }

@@ -199,17 +199,19 @@ class BedrockUiSourceTest(unittest.TestCase):
         for removed in ("custom_router", "sign_in_screen", "sign_in_body", "sign_in_qr_column"):
             self.assertNotIn(removed, self.screen)
         controls = self.screen["form_router"]["controls"]
+        titles = ["Hill Campus Map", "Hill School Sign In QR", "Hill School Sign In QR Code"]
         self.assertEqual(3, len(controls))
-        vanilla = controls[0]["vanilla@server_form.long_form"]
-        campus = controls[1]["map@hill_campus.map_screen"]
-        signIn = controls[2]["sign_in@hill_campus.sign_in_link_screen"]
-        self.assertEqual("(not ((#title_text = 'Hill Campus Map') or ((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))))",
-                         vanilla["bindings"][1]["source_property_name"])
-        self.assertEqual("(#title_text = 'Hill Campus Map')", campus["bindings"][1]["source_property_name"])
-        self.assertEqual("((#title_text = 'Hill School Sign In QR') or (#title_text = 'Hill School Sign In QR Code'))", signIn["bindings"][1]["source_property_name"])
-        for child in (vanilla, campus, signIn):
-            self.assertEqual({"binding_name": "#title_text", "binding_type": "global"}, child["bindings"][0])
-            self.assertEqual("#visible", child["bindings"][1]["target_property_name"])
+        wrapped = controls[0]
+        for i, title in enumerate(titles):
+            panel = wrapped[f"exclude_{i}"]
+            self.assertEqual(f"(not (#title_text = '{title}'))", panel["bindings"][1]["source_property_name"])
+            wrapped = panel["controls"][0]
+        self.assertEqual({"vanilla@server_form.long_form": {}}, wrapped)
+        for route, expression in zip(controls[1:], [f"(#title_text = '{titles[0]}')",
+                    f"((#title_text = '{titles[1]}') or (#title_text = '{titles[2]}'))"]):
+            panel = next(iter(route.values()))
+            self.assertEqual(expression, panel["bindings"][1]["source_property_name"])
+            self.assertEqual("#visible", panel["bindings"][1]["target_property_name"])
         self.assertNotIn("third_party_server_screen", hook)  # Vanilla Escape / gamepad Back mappings survive.
 
     def testSignInQrPanelUsesLocalTexturesForEveryTwoByTwoModuleTile(self):
@@ -273,9 +275,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 2], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 2]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.2", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 3], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 3]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.3", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)
