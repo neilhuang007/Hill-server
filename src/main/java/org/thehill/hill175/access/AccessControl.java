@@ -46,7 +46,8 @@ import java.util.function.Predicate;
 
 /** Canonical account moderation shared by Java, Bedrock, school admission, chat and recovery. */
 public final class AccessControl implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
-    private static final Component ADMIN_BADGE = Component.text("[Admin] ", NamedTextColor.RED);
+    private static final Component ADMIN_BADGE = Component.text("[ADMIN] ", NamedTextColor.RED);
+    private static final Component STAFF_BADGE = Component.text("[staff] ", NamedTextColor.AQUA);
     private BiConsumer<Player, Component> displayNameChanged = (player, name) -> { };
 
     public void displayNameChanged(BiConsumer<Player, Component> action) { displayNameChanged = action; }
@@ -196,8 +197,12 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         ServerRole role = role(player);
         Session session = sessions.get(player.getUniqueId());
         if (session != null && authenticated.test(player)) {
-            Component name = Component.text(session.displayName());
-            displayNameChanged.accept(player, role == ServerRole.ADMINISTRATOR ? Component.empty().append(ADMIN_BADGE).append(name) : name);
+            Component name = switch (role) {
+                case ADMINISTRATOR -> Component.empty().append(ADMIN_BADGE).append(Component.text(session.gameName()));
+                case STAFF, MODERATOR -> Component.empty().append(STAFF_BADGE).append(Component.text(session.displayName()));
+                case PLAYER -> Component.text(session.displayName());
+            };
+            displayNameChanged.accept(player, name);
         }
         if (role == ServerRole.PLAYER) return;
         PermissionAttachment attachment = player.addAttachment(plugin);
@@ -282,7 +287,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             }
             saveAdministratorGrant(id, session.subject, session.gameName, session.displayName);
             applyPermissions(player);
-            player.sendMessage("Permanent Administrator access saved. You can join directly next time.");
+            player.sendMessage("Administrator access saved for this account.");
         } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); }
     }
     private void saveAdministratorGrant(UUID id, String subject, String gameName, String displayName) {

@@ -296,13 +296,6 @@
       }
     ]
   },
-  "official_map": {
-    "type": "panel",
-    "controls": [
-      {"chart": {"type": "image", "texture": "textures/hill175/official_map", "size": ["100%", "100%"], "keep_ratio": false, "layer": 1}},
-      {"pins@hill_campus.map_hit_targets": {"layer": 2}}
-    ]
-  },
   "list_button@hill_campus.form_button": {
     "anchor_from": "top_middle",
     "anchor_to": "top_middle",
@@ -369,11 +362,22 @@
           "size": ["62% - 16px", "100% - 78px"],
           "controls": [
             {
-              "official@hill_campus.official_map": {
+              "chart": {
+                "type": "image",
+                "texture": "textures/hill175/official_map",
+                "keep_ratio": false,
                 "anchor_from": "center",
                 "anchor_to": "center",
                 "size": ["100%y", "100%"],
-                "max_size": ["100%", "100%x"]
+                "layer": 1
+              }
+            },
+            {
+              "pins@hill_campus.map_hit_targets": {
+                "anchor_from": "center",
+                "anchor_to": "center",
+                "size": ["100%y", "100%"],
+                "layer": 2
               }
             }
           ]

@@ -249,11 +249,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
     public void admitAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
         if (closed || connection == null || session(player).isPresent()) return;
-        if (connection.passwordRequired) {
-            player.sendMessage(Component.text("Sign in with your own server password before using administrator access.", NamedTextColor.YELLOW));
-            return;
-        }
-        admit(player, connection, service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName()));
+        VerifiedSession administrator = connection.passwordRequired
+                ? service.offlinePasswordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName())
+                : service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
+        admit(player, connection, administrator);
     }
 
     /**
@@ -526,7 +525,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     private void admit(Player player, Connection connection, VerifiedSession verified) {
-        if (connection.passwordRequired && !connection.passwordAccepted) {
+        if (connection.passwordRequired && !connection.passwordAccepted && verified.origin() != VerifiedSession.Origin.ADMIN_PASSWORD) {
             fail(player, connection, "Enter your own server password to continue.");
             return;
         }

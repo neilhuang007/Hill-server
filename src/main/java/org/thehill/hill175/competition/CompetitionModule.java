@@ -616,7 +616,7 @@ public final class CompetitionModule {
         } else {
             VerifiedSession session = VerifiedSession.administrator(player.getUniqueId(), player.getName());
             authenticatedSessions.put(player.getUniqueId(), session.participantKey());
-            authenticate(player, session, "Permanent Administrator access saved. You can join directly next time.");
+            authenticate(player, session, "Administrator access saved for this account.");
         }
     }
 
@@ -2094,7 +2094,7 @@ public final class CompetitionModule {
 
     private void authenticateSchool(Player player, VerifiedSession session) {
         authenticate(player, session, session.origin() == VerifiedSession.Origin.ADMIN_PASSWORD
-                ? "Permanent Administrator access saved. You can join directly next time." : "You’re signed in. Welcome to Hill: Minecraft Edition!");
+                ? "Administrator access saved for this account." : "You’re signed in. Welcome to Hill: Minecraft Edition!");
     }
 
     public void resetEntry(Player player, Entry entry) {

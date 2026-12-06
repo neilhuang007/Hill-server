@@ -385,6 +385,14 @@ public final class MicrosoftSsoService implements AutoCloseable {
         return administratorSession(gameIdentity, playerId, gameName, VerifiedSession.Origin.ADMIN_GRANT);
     }
 
+    public VerifiedSession offlinePasswordAdministrator(String gameIdentity, UUID playerId, String gameName) {
+        if (!gameIdentity.equals("java:" + playerId)) throw new SsoException("Administrator account could not be identified.");
+        requireGameAdmission(gameIdentity);
+        VerifiedSession session = VerifiedSession.administrator(playerId, gameName);
+        admissionGuard.accept(session.participantKey());
+        return session;
+    }
+
     public VerifiedSession passwordAdministrator(String gameIdentity, UUID playerId, String gameName) {
         return administratorSession(gameIdentity, playerId, gameName, VerifiedSession.Origin.ADMIN_PASSWORD)
                 .orElseThrow(() -> new SsoException("Your Minecraft account could not be identified for administrator access."));

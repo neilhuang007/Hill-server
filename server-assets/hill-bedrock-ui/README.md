@@ -27,7 +27,7 @@ Install `hill-campus-ui.mcpack` in the server's `plugins/Geyser-Spigot/packs/` d
 Geyser, and reconnect the Bedrock client. Geyser offers the pack during login.
 `force-resource-packs: true` in Geyser's config requires acceptance; leave it `false` to allow the
 ordinary named-button form when a player declines. In that case the same form is a plain list with the
-same labels in the same order. Bump both manifest versions (currently 1.2.4) before distributing a
+same labels in the same order. Bump both manifest versions (currently 1.2.5) before distributing a
 changed pack to clients that have cached an earlier version.
 
 The pack customizes the campus map and sign in SimpleForms.
@@ -36,8 +36,9 @@ use indexed children of a native `collection_panel` bound to `form_buttons`. The
 
 The map texture is `campus-map.png` scaled to 1024 by 1024. Pins use the click regions from
 `campus-map-labels.json`, the same regions Java makes clickable, grown by up to six label pixels for
-touch and shrunk where neighbours would overlap. The map is drawn in a square panel (`100%y` width), so
-percent placed pins stay on their numbers on every screen shape. Pins are invisible until touched or
+touch and shrunk where neighbours would overlap. The map image and the pin collection share the same
+center and square size. Both take their side length from the height of the map area, keeping each pin
+on its printed number. Pins are invisible until touched or
 focused, so the printed numbers stay readable; hover and controller focus show the destination label and
 highlight the number. Outside campus destinations are dimmed. The PNG preview checks authoring layout;
 native Bedrock touch and controller behavior must still be smoke tested in the client.

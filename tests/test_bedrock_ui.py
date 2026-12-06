@@ -118,10 +118,15 @@ class BedrockUiFixtureTest(unittest.TestCase):
         row = metadata["buttons"][2]
         self.assertEqual(f"{row['pin']['left'] * 100:.5f}%", pin["offset"][0])
         self.assertEqual(f"{row['pin']['top'] * 100:.5f}%", pin["offset"][1])
-        chart = screen["official_map"]["controls"][0]["chart"]
-        self.assertEqual("textures/hill175/official_map", chart["texture"])
         mapArea = packager.findControl(screen["map_screen"]["controls"], "map_area")
-        self.assertEqual(["100%y", "100%"], packager.findControl(mapArea["controls"], "official")["size"])
+        chart = packager.findControl(mapArea["controls"], "chart")
+        pins = packager.findControl(mapArea["controls"], "pins")
+        self.assertEqual("textures/hill175/official_map", chart["texture"])
+        for control in (chart, pins):
+            self.assertEqual(["100%y", "100%"], control["size"])
+            self.assertEqual(("center", "center"), (control["anchor_from"], control["anchor_to"]))
+            self.assertNotIn("max_size", control)
+        self.assertLess(chart["layer"], pins["layer"])
 
     def testLabelsThatDoNotMatchTheDestinationsFailLoudly(self):
         missingLabel = {number: bounds for number, bounds in fixtureBounds.items() if number != 6}
@@ -279,9 +284,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 4], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 4]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.4", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 5], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 5]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.5", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)

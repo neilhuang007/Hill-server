@@ -223,9 +223,7 @@ final class SignInDialogs {
                 buttons.add(button("Forgot password", onClick(player, step, token, view -> () -> competition.resetSchoolPassword(player))));
             }
         }
-        if (!plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
-            buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
-        }
+        buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
         return buttons;
     }
 
