@@ -71,7 +71,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
                 p -> competition.isAuthenticated(p) ? competition.participantKey(p) : "");
         staging = blueprint == null ? null : new BlueprintStaging(plugin, blueprint, competition);
         if (staging != null) blueprint.playerScreens(staging);
-        signIn = new SignInDialogs(plugin, forms, competition, access::allowed, this::admin);
+        signIn = new SignInDialogs(plugin, forms, competition, access::allowed, this::admin, this::submitAdminPassword);
         competition.bedrockCheck(forms::isBedrock);
         competition.signInPopupCloser(this::closeSignIn);
     }
@@ -224,14 +224,11 @@ public final class PlayerActions implements Listener, AutoCloseable {
     public void admin(Player player) {
         signIn.forget(player);
         fields(player, "Administrator Sign In", "Enter the administrator password.",
-                List.of(field("Password", "", 128)), values -> {
-                    access.adminPassword(player, values.getFirst());
-                    reopenSignInAfterAdminAttempt(player);
-                });
+                List.of(field("Password", "", 128)), values -> submitAdminPassword(player, values.getFirst()));
     }
 
-    /** A correct password signs the player in. Otherwise the player returns to the sign-in popup. */
-    private void reopenSignInAfterAdminAttempt(Player player) {
+    private void submitAdminPassword(Player player, String password) {
+        if (access.adminPassword(player, password)) return;
         if (!player.isOnline() || competition.isAuthenticated(player)) return;
         if (competition.usesMicrosoftAuthentication()) signIn.openWithNotice(player, "Administrator sign in did not work. Check the password, or try again later.");
         else authentication(player);

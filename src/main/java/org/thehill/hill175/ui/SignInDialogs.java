@@ -28,6 +28,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Predicate;
 
@@ -52,18 +53,20 @@ final class SignInDialogs {
     private final CompetitionModule competition;
     private final Predicate<Player> allowed;
     private final Consumer<Player> adminForm;
+    private final BiConsumer<Player, String> submitAdminPassword;
     private final SignInQrMap qrMap;
     /** The popup each player is meant to be looking at. Replies from an older popup are ignored. */
     private final Map<UUID, Object> current = new HashMap<>();
     private final Map<UUID, String> pendingNotices = new HashMap<>();
 
     SignInDialogs(JavaPlugin plugin, BedrockForms forms, CompetitionModule competition,
-                  Predicate<Player> allowed, Consumer<Player> adminForm) {
+                  Predicate<Player> allowed, Consumer<Player> adminForm, BiConsumer<Player, String> submitAdminPassword) {
         this.plugin = plugin;
         this.forms = forms;
         this.competition = competition;
         this.allowed = allowed;
         this.adminForm = adminForm;
+        this.submitAdminPassword = submitAdminPassword;
         this.qrMap = new SignInQrMap(plugin, competition);
     }
 
@@ -168,8 +171,9 @@ final class SignInDialogs {
             case CREATE_PASSWORD -> List.of("Choose a password for this Minecraft server.",
                     "Do not use your Hill or Microsoft password.",
                     "Use 8 to " + SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH + " characters with no spaces.");
-            case LOGIN -> List.of("Welcome back. Enter your server password.",
-                    "Forgot it? Choose Forgot password.");
+            case ADMIN_UNLOCK -> List.of("Enter the administrator password to start personal password setup for this account.");
+            case LOGIN -> prompt.administrator() ? List.of("Enter your personal server password to sign in as an administrator.")
+                    : List.of("Welcome back. Enter your server password.", "Forgot it? Choose Forgot password.");
         };
     }
 
@@ -190,6 +194,7 @@ final class SignInDialogs {
     private static List<DialogInput> javaInputs(Prompt prompt) {
         return switch (prompt.step()) {
             case VERIFY_SCHOOL -> List.of();
+            case ADMIN_UNLOCK -> List.of(textInput("password", "Administrator password", LOGIN_PASSWORD_LENGTH));
             case CREATE_PASSWORD -> List.of(textInput("password", "Password", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH),
                     textInput("repeat", "Repeat password", SsoPlayerSessions.MAX_NEW_PASSWORD_LENGTH));
             case LOGIN -> List.of(textInput("password", "Password", LOGIN_PASSWORD_LENGTH));
@@ -204,6 +209,10 @@ final class SignInDialogs {
         List<ActionButton> buttons = new ArrayList<>();
         Step step = prompt.step();
         switch (step) {
+            case ADMIN_UNLOCK -> buttons.add(button("Continue", onClick(player, step, token, view -> {
+                String password = cleanText(view.getText("password"), LOGIN_PASSWORD_LENGTH);
+                return () -> submitAdminPassword.accept(player, password);
+            })));
             case VERIFY_SCHOOL -> buttons.add(button("Open sign-in page",
                     DialogAction.staticAction(ClickEvent.openUrl(prompt.url()))));
             case CREATE_PASSWORD -> buttons.add(button("Save password", onClick(player, step, token, view -> {
@@ -216,14 +225,14 @@ final class SignInDialogs {
                     String password = cleanText(view.getText("password"), LOGIN_PASSWORD_LENGTH);
                     return () -> competition.login(player, password);
                 })));
-                if (!plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
+                if (!prompt.administrator() && !plugin.getConfig().getBoolean("authentication.offline-java-passwords")) {
                     buttons.add(button(prompt.linkOnlyPreview() ? "Preview Microsoft sign-in" : "Sign in with Microsoft",
                             onClick(player, step, token, view -> () -> competition.verify(player))));
                 }
-                buttons.add(button("Forgot password", onClick(player, step, token, view -> () -> competition.resetSchoolPassword(player))));
+                if (!prompt.administrator()) buttons.add(button("Forgot password", onClick(player, step, token, view -> () -> competition.resetSchoolPassword(player))));
             }
         }
-        buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
+        if (!prompt.administrator()) buttons.add(button("Administrator", onClick(player, step, token, view -> () -> adminForm.accept(player))));
         return buttons;
     }
 
@@ -281,11 +290,14 @@ final class SignInDialogs {
         if (notice != null && !notice.isBlank()) content.append(notice).append("\n\n");
         switch (prompt.step()) {
             case VERIFY_SCHOOL -> content.append(bedrockVerifySteps(prompt));
-            case CREATE_PASSWORD -> content.append(String.join("\n", instructions(prompt)));
-            case LOGIN -> content.append("Welcome back. Enter your server password.\n")
+            case ADMIN_UNLOCK, CREATE_PASSWORD -> content.append(String.join("\n", instructions(prompt)));
+            case LOGIN -> {
+                if (prompt.administrator()) content.append("Enter your personal server password to sign in as an administrator.");
+                else content.append("Welcome back. Enter your server password.\n")
                     .append(prompt.linkOnlyPreview() ? "To preview Microsoft sign-in, close this and type /verify."
                             : "To sign in with Microsoft, close this and type /verify.")
                     .append("\nForgot your server password? Type /verify reset.");
+            }
         }
         return content.toString();
     }
@@ -301,6 +313,7 @@ final class SignInDialogs {
 
     private static List<BedrockForms.Field> bedrockFields(Prompt prompt) {
         return switch (prompt.step()) {
+            case ADMIN_UNLOCK -> List.of(new BedrockForms.Field("password", "Administrator password", "", LOGIN_PASSWORD_LENGTH));
             case VERIFY_SCHOOL -> List.of(new BedrockForms.Field("link", "Sign-in link", prompt.url(),
                     prompt.url().length() + LINK_EXTRA_LENGTH));
             case CREATE_PASSWORD -> List.of(
@@ -312,6 +325,7 @@ final class SignInDialogs {
 
     private void bedrockSubmitted(Player player, Prompt prompt, Object token, List<String> values) {
         switch (prompt.step()) {
+            case ADMIN_UNLOCK -> submitAdminPassword.accept(player, values.get(0));
             case VERIFY_SCHOOL -> reopenBedrockLink(player, token);
             case CREATE_PASSWORD -> competition.register(player, values.get(0), values.get(1));
             case LOGIN -> competition.login(player, values.get(0));
@@ -329,9 +343,10 @@ final class SignInDialogs {
         if (!canRespond(player, prompt.step(), token)) return;
         current.remove(player.getUniqueId(), token);
         Component reminder = Component.text(switch (prompt.step()) {
+            case ADMIN_UNLOCK -> "Type /admin to open administrator setup.";
             case VERIFY_SCHOOL -> "Type /verify to show the sign in link again.";
             case CREATE_PASSWORD -> "Type /hillmenu to open the password setup form again.";
-            case LOGIN -> "Type /login for the password form, or /verify for Microsoft.";
+            case LOGIN -> prompt.administrator() ? "Type /login to enter your personal server password." : "Type /login for the password form, or /verify for Microsoft.";
         }, NamedTextColor.YELLOW);
         player.sendActionBar(reminder);
         player.sendMessage(reminder);

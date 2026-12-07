@@ -4,9 +4,13 @@ import java.time.Instant;
 import org.thehill.hill175.access.ServerRole;
 
 public record VerifiedSession(String participantKey, String displayName, Instant expiresAt, ServerRole role, Origin origin) {
-    public enum Origin { IDENTITY, PLAYER_PASSWORD, ADMIN_PASSWORD, ADMIN_GRANT }
+    public enum Origin { IDENTITY, PLAYER_PASSWORD, PASSWORD_SETUP, ADMIN_PASSWORD, ADMIN_GRANT }
 
     public boolean viaPassword() { return origin == Origin.PLAYER_PASSWORD; }
+
+    public VerifiedSession afterPasswordSetup() {
+        return new VerifiedSession(participantKey, displayName, expiresAt, role, Origin.PASSWORD_SETUP);
+    }
 
     public boolean renewablePlayer() { return role == ServerRole.PLAYER; }
 

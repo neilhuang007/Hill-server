@@ -293,7 +293,6 @@ public final class CompetitionModule {
         lastAuthenticationReminderAtNanosByPlayer.remove(player.getUniqueId());
         clearCameraPreview(player);
         clearSurvivalState(player);
-        if (schoolSessions != null && schoolSessions.admitAssignedAdministrator(player)) return;
         player.setGameMode(GameMode.ADVENTURE);
         player.setAllowFlight(false);
         player.setFlying(false);
@@ -639,6 +638,7 @@ public final class CompetitionModule {
     /** Describes the sign-in popup. Bedrock cannot click chat, so every instruction names the command to type. */
     private void sendSchoolInstructions(Player player, boolean bedrock) {
         switch (schoolSignInStep(player)) {
+            case ADMIN_UNLOCK -> message(player, NamedTextColor.GOLD, "Use /admin to finish setting up your personal server password.");
             case VERIFY_SCHOOL -> {
                 if (schoolSessions.isLinkOnlyPreview()) {
                     message(player, NamedTextColor.GOLD, bedrock
@@ -650,10 +650,12 @@ public final class CompetitionModule {
                         ? "Copy the link in the sign in window into a web browser, sign in with Microsoft, then return to Minecraft. Closed the window? Type /verify."
                         : "Choose Open sign-in page in the sign in window, sign in with Microsoft, then return to Minecraft. Closed the window? Type /verify.");
                 message(player, NamedTextColor.GRAY, "Minecraft verifies you automatically. Use your school password only on Microsoft's sign-in page.");
+                if (bedrock) message(player, NamedTextColor.GRAY, "For administrator setup, close the form and type /admin.");
             }
             case CREATE_PASSWORD -> message(player, NamedTextColor.GOLD, "Choose a new server password in the sign in window. Closed it? Type /hillmenu. Never use your Microsoft password.");
             case LOGIN -> {
                 message(player, NamedTextColor.GOLD, "Welcome back, " + player.getName() + ". A window opens for your server password. Closed it? Type /login.");
+                if (schoolSessions.administratorSignIn(player)) return;
                 if (bedrock) {
                     message(player, NamedTextColor.WHITE, schoolSessions.isLinkOnlyPreview()
                             ? "Type /verify to preview Microsoft sign-in."
@@ -764,11 +766,13 @@ public final class CompetitionModule {
     private String authenticationHint(Player player) {
         if (schoolSessions != null) {
             return switch (schoolSignInStep(player)) {
+                case ADMIN_UNLOCK -> "Use /admin to set up your personal server password";
                 case VERIFY_SCHOOL -> schoolSessions.isLinkOnlyPreview()
                         ? "Open the preview in the window, or type /verify"
                         : "Sign in with Microsoft, or type /verify for the link";
                 case CREATE_PASSWORD -> "Choose a server password, or type /hillmenu";
-                case LOGIN -> "Use /login for password, or /verify for Microsoft";
+                case LOGIN -> schoolSessions.administratorSignIn(player) ? "Use /login with your personal server password"
+                        : "Use /login for password, or /verify for Microsoft";
             };
         }
         if (store.account(participantKey(player)).isPresent()) {

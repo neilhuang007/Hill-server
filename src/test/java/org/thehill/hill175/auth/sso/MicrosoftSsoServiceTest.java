@@ -280,7 +280,7 @@ class MicrosoftSsoServiceTest {
             assertTrue(responseHeader(page, "content-security-policy").contains("frame-ancestors 'none'"));
             assertTrue(page.contains("&lt;Game&amp;Name&gt;"));
             assertTrue(page.contains("Microsoft sign-in complete"));
-            assertTrue(page.contains("Your sign-in will finish there automatically."));
+            assertTrue(page.contains("Return to Minecraft to finish signing in."));
             assertTrue(page.contains("/auth/assets/sign-in.css"));
             assertFalse(page.contains("/verify "));
             assertTrue(responseHeader(page, "set-cookie").contains("Max-Age=0"));

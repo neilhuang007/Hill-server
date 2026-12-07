@@ -100,15 +100,18 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
-    void permanentlyAssignedAdministratorJoinsThroughTheExistingGameConnection() {
+    void permanentlyAssignedAdministratorJoinsWithTheirPersonalPassword() {
         Fixture f = new Fixture();
         Player player = f.player("Builder");
-        f.sessions.connect(player);
         var direct = new VerifiedSession(PARTICIPANT, "Hill Name", Instant.MAX,
                 org.thehill.hill175.access.ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT);
         when(f.backend.assignedAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), "Builder"))
                 .thenReturn(java.util.Optional.of(direct));
-        assertTrue(f.sessions.admitAssignedAdministrator(player));
+        when(f.backend.hasAdministratorPassword(anyString(), eq(direct))).thenReturn(true);
+        f.sessions.connect(player);
+        assertEquals(SsoPlayerSessions.Step.LOGIN, f.sessions.step(player));
+        assertTrue(f.sessions.session(player).isEmpty());
+        f.login(player);
         assertEquals(direct, f.sessions.session(player).orElseThrow());
         assertEquals(List.of(player), f.admitted);
         assertTrue(f.setup.isEmpty());
@@ -158,16 +161,16 @@ class SsoPlayerSessionsTest {
     }
 
     @Test
-    void administratorEntersWithoutEnrollmentAndQueuedVerificationCannotReplaceTheSession() {
+    void administratorSetsAPersonalPasswordWithoutSchoolVerification() {
         Fixture f = new Fixture();
         Player player = f.player("Visitor");
         f.sessions.connect(player);
-        f.queueBrowserSignIn(player);
-        f.worker.runNext();
         VerifiedSession administrator = VerifiedSession.administrator(player.getUniqueId(), player.getName());
         when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName())).thenReturn(administrator);
         f.sessions.admitAdministrator(player);
-        f.main.remove().run();
+        assertTrue(f.sessions.session(player).isEmpty());
+        assertEquals(SsoPlayerSessions.Step.CREATE_PASSWORD, f.sessions.step(player));
+        f.register(player);
         assertEquals(administrator, f.sessions.session(player).orElseThrow());
         assertEquals(List.of(player), f.admitted);
         assertTrue(f.setup.isEmpty());
@@ -257,6 +260,7 @@ class SsoPlayerSessionsTest {
         when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
                 .thenReturn(administrator);
         f.sessions.admitAdministrator(player);
+        f.register(player);
         f.clock.now = f.clock.now.plusSeconds(86_400);
         f.sessions.expireSessions(ignored -> fail("An administrator must stay connected."));
         verify(f.backend, never()).requireParticipantAdmission(anyString());
@@ -427,6 +431,7 @@ class SsoPlayerSessionsTest {
         when(f.backend.passwordAdministrator("java:" + player.getUniqueId(), player.getUniqueId(), player.getName()))
                 .thenReturn(administrator);
         f.sessions.admitAdministrator(player);
+        f.register(player);
         assertEquals(List.of(), f.pendingDelays());
         f.runAllDelayed();
         assertTrue(f.setup.isEmpty());
@@ -571,6 +576,10 @@ class SsoPlayerSessionsTest {
             });
             when(backend.savePassword(anyString(), any(VerifiedSession.class), any(char[].class), anyBoolean()))
                     .thenAnswer(invocation -> invocation.getArgument(1));
+            when(backend.beginAdministratorSetup(any(), anyString(), any()))
+                    .thenAnswer(invocation -> invocation.getArgument(2, VerifiedSession.class).withExpiry(clock.now.plusSeconds(300)));
+            when(backend.login(anyString(), any(char[].class), any(VerifiedSession.class)))
+                    .thenAnswer(invocation -> invocation.getArgument(2));
             when(backend.login(anyString(), any(char[].class))).thenAnswer(ignored ->
                     VerifiedSession.passwordLogin(PARTICIPANT, "Student Name", clock.now.plusSeconds(1800)));
             sessions = new SsoPlayerSessions(plugin, backend,

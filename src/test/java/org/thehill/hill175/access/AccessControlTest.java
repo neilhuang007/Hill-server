@@ -340,7 +340,7 @@ class AccessControlTest {
     @Test void signedInPlayerCanElevateWithoutReplacingTheirSchoolAccount() throws Exception {
         Player player = player("Enrolled");
         try (var access = access(true)) {
-            access.authenticated(player, new VerifiedSession(SCHOOL, "Student", NOW.plusSeconds(600)));
+            access.authenticated(player, VerifiedSession.passwordLogin(SCHOOL, "Student", NOW.plusSeconds(600)));
             access.onCommand(event(player, "/admin unlock " + TOKEN));
             verify(player.addAttachment(plugin)).setPermission("hill175.roles.manage", true);
         }

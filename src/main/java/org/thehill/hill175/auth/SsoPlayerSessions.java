@@ -44,13 +44,13 @@ public final class SsoPlayerSessions implements AutoCloseable {
     private static final int MAX_LINK_RETRIES = 3;
     private static final String BEDROCK_PREFIX = "bedrock:";
     private static final String BEDROCK_QR_HINT = "You can also scan the QR code in the sign in window, or on the map in your hand.";
-    public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN }
+    public enum Step { VERIFY_SCHOOL, CREATE_PASSWORD, LOGIN, ADMIN_UNLOCK }
 
     /**
      * What the sign-in popup shows right now. The url is set only while verifying a school account,
      * linkOnlyPreview stops at Microsoft, and notice is an optional one-time message.
      */
-    public record Prompt(Step step, String url, boolean linkOnlyPreview, boolean resetting, String notice) { }
+    public record Prompt(Step step, String url, boolean linkOnlyPreview, boolean resetting, String notice, boolean administrator) { }
 
     private final JavaPlugin plugin;
     private final SchoolNameplates nameplates;
@@ -99,7 +99,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
         try {
             String gameIdentity = identityResolver.apply(player);
             Connection connection = new Connection(gameIdentity, service.hasPassword(gameIdentity),
-                    plugin.getConfig().getBoolean("authentication.offline-java-passwords"));
+                    !plugin.getServer().getOnlineMode() && plugin.getConfig().getBoolean("authentication.offline-java-passwords"));
+            service.assignedGameAdministrator(gameIdentity, player.getUniqueId(), player.getName())
+                    .or(() -> service.assignedAdministrator(gameIdentity, player.getUniqueId(), player.getName()))
+                    .ifPresent(administrator -> prepareAdministrator(connection, administrator, !connection.passwordRequired));
             connection.popup = new SignInPopupTimer(plugin, connection.bedrock, () -> wantsPopup(player, connection),
                     () -> openSetup.accept(player));
             connections.put(player.getUniqueId(), connection);
@@ -107,6 +110,10 @@ public final class SsoPlayerSessions implements AutoCloseable {
             synchronizeViewer(player);
             updateSubject(player);
             return true;
+        } catch (SsoException denied) {
+            updateSubject(player);
+            player.kick(Component.text(denied.getMessage()));
+            return false;
         } catch (RuntimeException exception) {
             updateSubject(player);
             plugin.getLogger().warning("Rejected a connection because its authenticated game identity was unavailable.");
@@ -158,7 +165,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         if (connection != null && !connection.enrolled) {
             try {
-                if (service.hasPassword(connection.gameIdentity)) {
+                if (connection.administrator == null ? service.hasPassword(connection.gameIdentity)
+                        : service.hasAdministratorPassword(connection.gameIdentity, connection.administrator)) {
                     connection.enrolled = true;
                     connection.proof = null;
                     connection.link = null;
@@ -176,7 +184,13 @@ public final class SsoPlayerSessions implements AutoCloseable {
         Connection connection = currentConnection(player);
         if (connection == null) return Step.VERIFY_SCHOOL;
         if (connection.proof != null && connection.proof.expiresAt().isAfter(clock.instant())) return Step.CREATE_PASSWORD;
+        if (connection.administrator != null && !connection.enrolled && !connection.awaitingBrowser) return Step.ADMIN_UNLOCK;
         return connection.enrolled && !connection.awaitingBrowser ? Step.LOGIN : Step.VERIFY_SCHOOL;
+    }
+
+    public boolean administratorSignIn(Player player) {
+        Connection connection = connections.get(player.getUniqueId());
+        return connection != null && connection.administrator != null;
     }
 
     public void openPasswordForm(Player player) {
@@ -229,30 +243,34 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         String notice = connection.notice;
         connection.notice = null;
-        return Optional.of(new Prompt(step, url, isLinkOnlyPreview(), connection.choosingPassword(), notice));
-    }
-
-    public boolean admitAssignedAdministrator(Player player) {
-        Connection connection = connections.get(player.getUniqueId());
-        if (closed || connection == null || connection.passwordRequired) return false;
-        try {
-            var grant = service.assignedAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
-            if (grant.isEmpty()) return false;
-            admit(player, connection, grant.get());
-            return session(player).isPresent();
-        } catch (SsoException denied) {
-            player.kick(Component.text(denied.getMessage()));
-            return true;
-        }
+        return Optional.of(new Prompt(step, url, isLinkOnlyPreview(), connection.choosingPassword(), notice, connection.administrator != null));
     }
 
     public void admitAdministrator(Player player) {
         Connection connection = connections.get(player.getUniqueId());
         if (closed || connection == null || session(player).isPresent()) return;
-        VerifiedSession administrator = connection.passwordRequired
-                ? service.offlinePasswordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName())
-                : service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
-        admit(player, connection, administrator);
+        if (connection.confirming) throw new SsoException("A sign in request is in progress. Try /admin again in a moment.");
+        VerifiedSession administrator = connection.administrator;
+        // A shared key may create a game password, but cannot claim a linked school identity by an offline Java name.
+        if (administrator == null || (connection.passwordRequired && !connection.enrolled && !administrator.participantKey().startsWith("game:"))) {
+            administrator = connection.passwordRequired && !service.hasPassword(connection.gameIdentity)
+                    ? service.offlinePasswordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName())
+                    : service.passwordAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName());
+        }
+        prepareAdministrator(connection, administrator, true);
+        connection.popup.reopen(1L);
+    }
+
+    private void prepareAdministrator(Connection connection, VerifiedSession administrator, boolean maySetPassword) {
+        service.cancel(connection.id);
+        connection.administrator = administrator;
+        connection.enrolled = service.hasAdministratorPassword(connection.gameIdentity, administrator);
+        connection.proof = !connection.enrolled && maySetPassword
+                ? service.beginAdministratorSetup(connection.id, connection.gameIdentity, administrator) : null;
+        connection.link = null;
+        connection.awaitingBrowser = false;
+        connection.resetPassword = false;
+        connection.notice = connection.proof != null ? "Choose your personal server password to finish administrator setup." : null;
     }
 
     /**
@@ -266,6 +284,11 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         Connection connection = currentConnection(player);
         if (connection == null || connection.confirming || closed) {
+            return;
+        }
+        if (connection.administrator != null && (!resetPassword || connection.administrator.participantKey().startsWith("game:"))) {
+            if (resetPassword) player.sendMessage(Component.text("Contact the server operator to recover this administrator login.", NamedTextColor.YELLOW));
+            openSetup.accept(player);
             return;
         }
         if (!resetPassword && connection.passwordRequired && connection.enrolled) {
@@ -413,12 +436,15 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (closed || connection == null || !connection.awaitingBrowser || connection.confirming || connection.linkPreview
                 || connection.link == null || !service.browserVerified(connection.id)) return;
         submit(player, connection, () -> service.finishBrowserSignIn(connection.id), verified -> {
-            if (connection.passwordRequired && !connection.resetPassword && service.hasPassword(connection.gameIdentity)) {
+            if (connection.administrator == null) {
+                connection.administrator = service.assignedAdministrator(connection.gameIdentity, player.getUniqueId(), player.getName()).orElse(null);
+            }
+            if ((connection.passwordRequired || connection.administrator != null) && !connection.resetPassword && service.hasPassword(connection.gameIdentity)) {
                 connection.enrolled = true;
                 openPasswordForm(player);
                 return;
             }
-            if (connection.choosingPassword()) {
+            if (connection.choosingPassword() || connection.administrator != null) {
                 connection.proof = verified;
                 connection.link = null;
                 connection.awaitingBrowser = false;
@@ -438,6 +464,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (step(player) != Step.CREATE_PASSWORD) {
             fail(player, connection, connection.enrolled
                     ? "This account already has a password. Use /login, or /verify reset if you forgot it."
+                    : connection.administrator != null ? "Use /admin to start personal password setup."
                     : "Verify your Hill account first. Type /verify to show your sign in link.");
             return;
         }
@@ -452,11 +479,12 @@ public final class SsoPlayerSessions implements AutoCloseable {
             return;
         }
         VerifiedSession proof = connection.proof;
+        VerifiedSession administrator = connection.administrator;
         boolean replace = connection.enrolled && connection.resetPassword;
         submit(player, connection, () -> withPassword(password, secret -> service.savePassword(connection.gameIdentity, proof, secret, replace)), verified -> {
             connection.enrolled = true;
             connection.passwordAccepted = true;
-            admit(player, connection, verified);
+            admit(player, connection, administrator == null ? verified.afterPasswordSetup() : administrator);
         });
     }
 
@@ -466,6 +494,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         if (!connection.enrolled) {
             fail(player, connection, step(player) == Step.CREATE_PASSWORD
                     ? "Set your server password first."
+                    : connection.administrator != null ? "Use /admin to start personal password setup."
                     : "Verify your Hill account first. Type /verify to show your sign in link.");
             return;
         }
@@ -473,7 +502,9 @@ public final class SsoPlayerSessions implements AutoCloseable {
             fail(player, connection, "Enter your server password.");
             return;
         }
-        submit(player, connection, () -> withPassword(password, secret -> service.login(connection.gameIdentity, secret)), verified -> {
+        VerifiedSession administrator = connection.administrator;
+        submit(player, connection, () -> withPassword(password, secret -> administrator == null
+                ? service.login(connection.gameIdentity, secret) : service.login(connection.gameIdentity, secret, administrator)), verified -> {
             connection.passwordAccepted = true;
             admit(player, connection, verified);
         });
@@ -525,7 +556,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     }
 
     private void admit(Player player, Connection connection, VerifiedSession verified) {
-        if (connection.passwordRequired && !connection.passwordAccepted && verified.origin() != VerifiedSession.Origin.ADMIN_PASSWORD) {
+        if ((connection.passwordRequired || connection.administrator != null) && !connection.passwordAccepted) {
             fail(player, connection, "Enter your own server password to continue.");
             return;
         }
@@ -685,6 +716,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         private boolean resetPassword;
         private boolean confirming;
         private VerifiedSession proof;
+        private VerifiedSession administrator;
         /** The browser link this connection can still use, so reopening the popup does not request a new one. */
         private SignInLink link;
         private Instant lastLinkShownAt;

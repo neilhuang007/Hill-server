@@ -55,7 +55,8 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
     private static final int MAX_SUGGESTIONS = 20;
     private static final List<String> DURATIONS = List.of("10m", "2h", "7d", "permanent");
 
-    private record Session(String subject, ServerRole microsoft, Instant expiresAt, String gameName, String displayName, boolean directEntry) { }
+    private record Session(String subject, ServerRole microsoft, Instant expiresAt, String gameName, String displayName,
+                           boolean directEntry, boolean personalPassword) { }
     private enum StaffAction {
         HELP(ServerRole.PLAYER, ""), WHOAMI(ServerRole.PLAYER, ""), INFO(ServerRole.STAFF, "<target>"),
         BAN(ServerRole.MODERATOR, "<target> <10m|2h|7d|permanent> <reason>"), UNBAN(ServerRole.MODERATOR, "<target>"),
@@ -150,7 +151,8 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         boolean directEntry = adminLogin || identity.origin() == VerifiedSession.Origin.ADMIN_GRANT;
         if (directEntry && !hasAdministratorGrant(subject)) throw new SecurityException("Your administrator grant has changed. Reconnect to sign in.");
         ServerRole verifiedRole = directEntry || identity.viaPassword() ? ServerRole.PLAYER : identity.role();
-        sessions.put(id, new Session(subject, verifiedRole, identity.expiresAt(), gameName, identity.displayName(), directEntry));
+        sessions.put(id, new Session(subject, verifiedRole, identity.expiresAt(), gameName, identity.displayName(),
+                directEntry, directEntry || identity.viaPassword() || identity.origin() == VerifiedSession.Origin.PASSWORD_SETUP));
         applyPermissions(player);
         if (adminLogin) return;
         submit(() -> store.remember(id, gameName, identity.displayName(), subject, directEntry || identity.viaPassword() ? null : identity.role()), () -> { });
@@ -174,7 +176,9 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         return session != null && session.expiresAt.isAfter(clock.instant());
     }
     private ServerRole effectiveRole(Session session) {
-        return higher(store.account(session.subject).assigned(), session.microsoft);
+        ServerRole assigned = store.account(session.subject).assigned();
+        if (microsoft && assigned == ServerRole.ADMINISTRATOR && !session.personalPassword) return session.microsoft;
+        return higher(assigned, session.microsoft);
     }
     private static ServerRole higher(ServerRole first, ServerRole second) {
         return first.atLeast(second) ? first : second;
@@ -261,21 +265,21 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         }
     }
 
-    public void adminPassword(Player player, String password) {
-        if (closing || !player.isOnline() || !allowed(player)) return;
+    public boolean adminPassword(Player player, String password) {
+        if (closing || !player.isOnline() || !allowed(player)) return false;
         Instant now = clock.instant();
         if (!globalUnlockReset.isAfter(now)) { globalUnlockFailures = 0; globalUnlockReset = now.plusSeconds(900); }
         String subject = subject(player);
         Attempts attempts = unlockAttempts.get(subject);
         if (globalUnlockFailures >= 20 || (attempts != null && attempts.until.isAfter(now) && attempts.failures >= 5)) {
-            player.sendMessage("Too many administrator password attempts. Try again later."); return;
+            player.sendMessage("Too many administrator password attempts. Try again later."); return false;
         }
         if (!AdminUnlockKey.matches(password, unlockHash)) {
             if (attempts == null || !attempts.until.isAfter(now)) attempts = new Attempts(now.plusSeconds(900));
             attempts.failures++; unlockAttempts.put(subject, attempts); globalUnlockFailures++;
             // Keep failed guesses bounded even during large sign-in events.
             unlockAttempts.entrySet().removeIf(entry -> !entry.getValue().until.isAfter(now));
-            player.sendMessage("Incorrect administrator password."); return;
+            player.sendMessage("Incorrect administrator password."); return false;
         }
         unlockAttempts.remove(subject);
         try {
@@ -283,12 +287,17 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             Session session = sessions.get(id);
             if (!sessionActive(session) || !authenticated.test(player)) {
                 admitAdministrator.accept(player);
-                return;
+                return true;
             }
             saveAdministratorGrant(id, session.subject, session.gameName, session.displayName);
+            if (microsoft && !session.personalPassword) {
+                player.kick(Component.text("Administrator access saved. Rejoin to set or enter your personal server password."));
+                return true;
+            }
             applyPermissions(player);
             player.sendMessage("Administrator access saved for this account.");
-        } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); }
+            return true;
+        } catch (SecurityException | SsoException denied) { player.sendMessage(denied.getMessage()); return false; }
     }
     private void saveAdministratorGrant(UUID id, String subject, String gameName, String displayName) {
         try {

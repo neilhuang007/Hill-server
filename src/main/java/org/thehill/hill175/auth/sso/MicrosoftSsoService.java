@@ -244,20 +244,63 @@ public final class MicrosoftSsoService implements AutoCloseable {
         return credential != null && inTenant(credential.participantKey());
     }
 
+    public boolean hasAdministratorPassword(String gameIdentity, VerifiedSession administrator) {
+        return credentialFor(gameIdentity, administrator) != null;
+    }
+
+    private GameCredential credentialFor(String gameIdentity, VerifiedSession administrator) {
+        if (administrator != null && administrator.participantKey().startsWith("game:")) {
+            var password = identities.localAdminPassword(gameIdentity);
+            return password == null ? null : new GameCredential(administrator.participantKey(), administrator.displayName(), password);
+        }
+        var credential = identities.credentialLookup(gameIdentity);
+        if (credential == null || !inTenant(credential.participantKey())) return null;
+        if (administrator != null && !administrator.participantKey().equals(credential.participantKey())) return null;
+        return credential;
+    }
+
+    /** Called only after the unlock key or an authenticated transport has authorized first password setup. */
+    public synchronized VerifiedSession beginAdministratorSetup(UUID connectionId, String gameIdentity, VerifiedSession administrator) {
+        ensureOpen();
+        GameIdentity.validate(gameIdentity);
+        requireAdministratorAdmission(gameIdentity, administrator);
+        if (hasAdministratorPassword(gameIdentity, administrator)) throw new SsoException("Use your existing server password.");
+        purgeExpired();
+        if (!passwordProofs.containsKey(gameIdentity) && passwordProofs.size() >= MAX_PASSWORD_PROOFS) {
+            throw new SsoException("Password setup is busy. Try again shortly.");
+        }
+        var proof = administrator.withExpiry(clock.instant().plus(CHALLENGE_LIFETIME));
+        passwordProofs.put(gameIdentity, new PasswordProof(connectionId, proof));
+        return proof;
+    }
+
+    private void requireAdministratorAdmission(String gameIdentity, VerifiedSession administrator) {
+        if (administrator.origin() != VerifiedSession.Origin.ADMIN_PASSWORD && administrator.origin() != VerifiedSession.Origin.ADMIN_GRANT) {
+            throw new SsoException("Administrator setup is unavailable.");
+        }
+        requireGameAdmission(gameIdentity);
+        admissionGuard.accept(administrator.participantKey());
+        if (administrator.origin() == VerifiedSession.Origin.ADMIN_GRANT && !administratorGrant.test(administrator.participantKey())) {
+            throw new SsoException("Your administrator grant has changed. Reconnect to sign in.");
+        }
+    }
+
     /** Worker thread only. The caller owns and clears the password array. */
     public VerifiedSession savePassword(String gameIdentity, VerifiedSession proof, char[] password, boolean replaceExisting) {
         GameIdentity.validate(gameIdentity);
         PasswordProof grant = passwordProofs.get(gameIdentity);
-        if (proof == null || proof.viaPassword() || grant == null || grant.proof != proof
-                || !inTenant(proof.participantKey())) throw new SsoException(FRESH_PROOF_REQUIRED);
+        if (proof == null || proof.viaPassword() || grant == null || grant.proof != proof) throw new SsoException(FRESH_PROOF_REQUIRED);
+        boolean administrator = proof.origin() == VerifiedSession.Origin.ADMIN_GRANT || proof.origin() == VerifiedSession.Origin.ADMIN_PASSWORD;
+        boolean local = administrator && proof.participantKey().startsWith("game:");
+        if ((!local && !inTenant(proof.participantKey())) || (administrator && replaceExisting)) throw new SsoException(FRESH_PROOF_REQUIRED);
         // Serialize reuse of the same proof without making the browser monitor wait for PBKDF2 or disk.
         synchronized (grant) {
             requireFreshProof(gameIdentity, grant);
-            if (identities.participantLookup(gameIdentity).filter(proof.participantKey()::equals).isEmpty()) {
+            if (!local && identities.participantLookup(gameIdentity).filter(proof.participantKey()::equals).isEmpty()) {
                 throw new SsoException(FRESH_PROOF_REQUIRED);
             }
             admissionGuard.accept(proof.participantKey());
-            if (!replaceExisting && identities.credentialLookup(gameIdentity) != null) {
+            if (!replaceExisting && credentialFor(gameIdentity, administrator ? proof : null) != null) {
                 throw new SsoException("A password is already set. Use the password reset option to replace it.");
             }
             if (!validPassword(password)) {
@@ -265,12 +308,17 @@ public final class MicrosoftSsoService implements AutoCloseable {
             }
             var record = passwordHasher.hash(password);
             requireFreshProof(gameIdentity, grant);
-            identities.savePassword(gameIdentity, proof.participantKey(), record, replaceExisting, () -> {
+            Runnable beforeReplace = () -> {
                 // Check again after staging/fsync and immediately before replacing the private file.
-                try { admissionGuard.accept(proof.participantKey()); }
+                try {
+                    if (administrator) requireAdministratorAdmission(gameIdentity, proof);
+                    else admissionGuard.accept(proof.participantKey());
+                }
                 catch (RuntimeException exception) { throw new SsoException("School authorization could not be confirmed."); }
                 requireFreshProof(gameIdentity, grant);
-            });
+            };
+            if (local) identities.createLocalAdminPassword(gameIdentity, record, beforeReplace);
+            else identities.savePassword(gameIdentity, proof.participantKey(), record, replaceExisting, beforeReplace);
             requireFreshProof(gameIdentity, grant);
             if (!passwordProofs.remove(gameIdentity, grant)) throw new SsoException(FRESH_PROOF_REQUIRED);
             synchronized (passwordAttempts) {
@@ -285,11 +333,15 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     /** Worker thread only. The caller owns and clears the password array. */
     public VerifiedSession login(String gameIdentity, char[] password) {
+        return login(gameIdentity, password, null);
+    }
+
+    public VerifiedSession login(String gameIdentity, char[] password, VerifiedSession administrator) {
         try {
             ensureOpen();
             GameIdentity.validate(gameIdentity);
-            GameCredential credential = identities.credentialLookup(gameIdentity);
-            if (credential == null || !inTenant(credential.participantKey())) throw passwordFailure();
+            GameCredential credential = credentialFor(gameIdentity, administrator);
+            if (credential == null) throw passwordFailure();
             String participant = credential.participantKey();
             admissionGuard.accept(participant);
             PasswordAttempt attempt = reservePasswordAttempt(gameIdentity, participant);
@@ -305,9 +357,13 @@ public final class MicrosoftSsoService implements AutoCloseable {
             admissionGuard.accept(participant);
             ensureOpen();
             // Check that the verified record is still current and the store is still usable.
-            GameCredential current = identities.credentialLookup(gameIdentity);
+            GameCredential current = credentialFor(gameIdentity, administrator);
             if (current == null || !current.participantKey().equals(participant)
                     || !current.password().equals(credential.password())) throw passwordFailure();
+            if (administrator != null) {
+                requireAdministratorAdmission(gameIdentity, administrator);
+                return administrator;
+            }
             return VerifiedSession.passwordLogin(participant, current.displayName(), clock.instant().plus(LEASE_LIFETIME));
         } catch (RuntimeException exception) {
             // Do not leak whether this alias has a password, is rate-limited, or is banned.
@@ -383,6 +439,17 @@ public final class MicrosoftSsoService implements AutoCloseable {
 
     public Optional<VerifiedSession> assignedAdministrator(String gameIdentity, UUID playerId, String gameName) {
         return administratorSession(gameIdentity, playerId, gameName, VerifiedSession.Origin.ADMIN_GRANT);
+    }
+
+    public Optional<VerifiedSession> assignedGameAdministrator(String gameIdentity, UUID playerId, String gameName) {
+        GameIdentity.validate(gameIdentity);
+        if (gameIdentity.startsWith("java:") && !gameIdentity.equals("java:" + playerId)) return Optional.empty();
+        String subject = "game:" + playerId;
+        if (!administratorGrant.test(subject)) return Optional.empty();
+        var administrator = new VerifiedSession(subject, gameName, Instant.MAX,
+                org.thehill.hill175.access.ServerRole.ADMINISTRATOR, VerifiedSession.Origin.ADMIN_GRANT);
+        requireAdministratorAdmission(gameIdentity, administrator);
+        return Optional.of(administrator);
     }
 
     public VerifiedSession offlinePasswordAdministrator(String gameIdentity, UUID playerId, String gameName) {

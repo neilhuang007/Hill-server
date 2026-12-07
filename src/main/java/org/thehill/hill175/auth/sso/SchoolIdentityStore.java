@@ -25,7 +25,7 @@ final class SchoolIdentityStore implements AutoCloseable {
     private final Path file;
     private final FileChannel lockChannel;
     private final FileLock lock;
-    private volatile Snapshot snapshot = new Snapshot(Map.of(), Map.of(), Map.of());
+    private volatile Snapshot snapshot = new Snapshot(Map.of(), Map.of(), Map.of(), Map.of());
     private volatile boolean closed;
     private volatile boolean writeFailed;
 
@@ -56,7 +56,7 @@ final class SchoolIdentityStore implements AutoCloseable {
         if (Files.size(file) > MAX_BYTES) throw new IOException("Identity store size limit exceeded.");
         Map<String, Object> data = JSONObjectUtils.parse(Files.readString(file));
         int version = integer(data.get("version"));
-        if (version != 1 && version != 2) throw new IOException("Unsupported identity format.");
+        if (version < 1 || version > 3) throw new IOException("Unsupported identity format.");
         Map<String, String> loadedNames = strings(JSONObjectUtils.getJSONObject(data, "participants"));
         Map<String, String> loadedLinks = strings(JSONObjectUtils.getJSONObject(data, "gameAccounts"));
         for (var entry : loadedNames.entrySet()) {
@@ -71,19 +71,25 @@ final class SchoolIdentityStore implements AutoCloseable {
         }
         if (loadedNames.size() > MAX_ACCOUNTS || loadedLinks.size() > MAX_ACCOUNTS) throw new IOException();
         // Version 1 grants no password access, even for an already-verified link.
-        Map<String, PasswordRecord> credentials = new HashMap<>();
-        if (version == 2) {
-            for (var entry : JSONObjectUtils.getJSONObject(data, "credentials").entrySet()) {
-                if (!loadedLinks.containsKey(entry.getKey()) || !(entry.getValue() instanceof Map<?, ?> fields)
-                        || fields.size() != 3 || !(fields.get("salt") instanceof String salt)
-                        || !(fields.get("hash") instanceof String hash)) throw new IOException();
-                var record = new PasswordRecord(salt, hash, integer(fields.get("iterations")));
-                validatePasswordRecord(record);
-                credentials.put(entry.getKey(), record);
-            }
-        }
-        snapshot = new Snapshot(Map.copyOf(loadedNames), Map.copyOf(loadedLinks), Map.copyOf(credentials));
+        var credentials = version >= 2 ? readPasswords(JSONObjectUtils.getJSONObject(data, "credentials")) : Map.<String, PasswordRecord>of();
+        if (!loadedLinks.keySet().containsAll(credentials.keySet())) throw new IOException("Unlinked school password.");
+        var local = version >= 3 ? readPasswords(JSONObjectUtils.getJSONObject(data, "localAdminPasswords")) : Map.<String, PasswordRecord>of();
+        snapshot = new Snapshot(Map.copyOf(loadedNames), Map.copyOf(loadedLinks), credentials, local);
         restrict(file);
+    }
+
+    private static Map<String, PasswordRecord> readPasswords(Map<String, Object> source) throws IOException {
+        if (source.size() > MAX_ACCOUNTS) throw new IOException("Credential limit exceeded.");
+        var records = new HashMap<String, PasswordRecord>();
+        for (var entry : source.entrySet()) {
+            GameIdentity.validate(entry.getKey());
+            if (!(entry.getValue() instanceof Map<?, ?> fields) || fields.size() != 3
+                    || !(fields.get("salt") instanceof String salt) || !(fields.get("hash") instanceof String hash)) throw new IOException();
+            var record = new PasswordRecord(salt, hash, integer(fields.get("iterations")));
+            validatePasswordRecord(record);
+            records.put(entry.getKey(), record);
+        }
+        return Map.copyOf(records);
     }
 
     void link(String gameIdentity, SchoolIdentity identity, int cap) {
@@ -111,7 +117,7 @@ final class SchoolIdentityStore implements AutoCloseable {
         Map<String, String> updatedLinks = new HashMap<>(current.links);
         updatedNames.put(identity.participantKey(), identity.displayName());
         updatedLinks.put(gameIdentity, identity.participantKey());
-        commit(new Snapshot(Map.copyOf(updatedNames), Map.copyOf(updatedLinks), current.credentials), beforeReplace);
+        commit(new Snapshot(Map.copyOf(updatedNames), Map.copyOf(updatedLinks), current.credentials, current.localAdminPasswords), beforeReplace);
     }
 
     synchronized void savePassword(String gameIdentity, String participantKey, PasswordRecord password,
@@ -127,7 +133,23 @@ final class SchoolIdentityStore implements AutoCloseable {
         validatePasswordRecord(password);
         Map<String, PasswordRecord> updated = new HashMap<>(current.credentials);
         updated.put(gameIdentity, password);
-        commit(new Snapshot(current.names, current.links, Map.copyOf(updated)), beforeReplace);
+        commit(new Snapshot(current.names, current.links, Map.copyOf(updated), current.localAdminPasswords), beforeReplace);
+    }
+
+    PasswordRecord localAdminPassword(String gameIdentity) {
+        ensureAvailable();
+        return snapshot.localAdminPasswords.get(gameIdentity);
+    }
+
+    synchronized void createLocalAdminPassword(String gameIdentity, PasswordRecord password, Runnable beforeReplace) {
+        ensureAvailable();
+        GameIdentity.validate(gameIdentity);
+        validatePasswordRecord(password);
+        Snapshot current = snapshot;
+        var updated = new HashMap<>(current.localAdminPasswords);
+        if (updated.putIfAbsent(gameIdentity, password) != null) throw new SsoException("A password is already set. Use /login.");
+        if (updated.size() > MAX_ACCOUNTS) throw new SsoException("Credential storage limit reached.");
+        commit(new Snapshot(current.names, current.links, current.credentials, Map.copyOf(updated)), beforeReplace);
     }
 
     private void commit(Snapshot updated, Runnable beforeReplace) {
@@ -164,12 +186,17 @@ final class SchoolIdentityStore implements AutoCloseable {
         return new GameCredential(participant, current.names.get(participant), password);
     }
 
-    private void persist(Snapshot updated, Runnable beforeReplace) throws IOException {
+    private static Map<String, Map<String, Object>> passwordFields(Map<String, PasswordRecord> records) {
         Map<String, Map<String, Object>> credentials = new HashMap<>();
-        updated.credentials.forEach((game, password) -> credentials.put(game, Map.of(
+        records.forEach((game, password) -> credentials.put(game, Map.of(
                 "salt", password.saltBase64(), "hash", password.hashBase64(), "iterations", password.iterations())));
-        String json = JSONObjectUtils.toJSONString(Map.of("version", 2, "participants", updated.names,
-                "gameAccounts", updated.links, "credentials", credentials));
+        return credentials;
+    }
+
+    private void persist(Snapshot updated, Runnable beforeReplace) throws IOException {
+        String json = JSONObjectUtils.toJSONString(Map.of("version", 3, "participants", updated.names,
+                "gameAccounts", updated.links, "credentials", passwordFields(updated.credentials),
+                "localAdminPasswords", passwordFields(updated.localAdminPasswords)));
         ByteBuffer bytes = java.nio.charset.StandardCharsets.UTF_8.encode(json);
         if (bytes.remaining() > MAX_BYTES) throw new IOException("Identity store size limit exceeded.");
         Path temporary = Files.createTempFile(file.getParent(), file.getFileName() + ".", ".tmp");
@@ -240,7 +267,7 @@ final class SchoolIdentityStore implements AutoCloseable {
     }
 
     private record Snapshot(Map<String, String> names, Map<String, String> links,
-                            Map<String, PasswordRecord> credentials) { }
+                            Map<String, PasswordRecord> credentials, Map<String, PasswordRecord> localAdminPasswords) { }
 
     record GameCredential(String participantKey, String displayName, PasswordRecord password) { }
 
