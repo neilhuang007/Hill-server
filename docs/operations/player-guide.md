@@ -100,7 +100,7 @@ install Geyser/Floodgate; see the [IT guide](microsoft-sso-setup.md).
 After sign-in every player arrives in the hub. Two guides stand there: **My Campus**
 takes you to your own campus with its building tools. Choose **Blueprint** or type
 `/blueprint visit` to explore the shared blueprint without creating a personal campus.
-The visit is read-only. `/hub` returns you to the hub.
+The visit is read-only. `/hub` returns you to the hub. The first time you arrive in your own campus each visit, chat privately lists your building tools and reminds you that `/hub` goes back.
 
 ## Development demo
 

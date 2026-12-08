@@ -186,6 +186,8 @@ public final class CompetitionModule {
     private final Map<UUID, UUID> pendingPeopleEntryByPlayer = new HashMap<>();
     private final Map<UUID, String> activeKitByPlayer = new HashMap<>();
     private final Map<UUID, CampusReturn> campusReturnByPlayer = new HashMap<>();
+    /** Owners who already read the full campus guide during this connection. */
+    private final Set<UUID> campusGuideShown = new HashSet<>();
     private final Map<UUID, CampusChartMap> campusChartMapsByEntry = new HashMap<>();
     private CampusChartMap campusSelectionChart;
     private java.util.function.Supplier<MapRenderer> officialMapRenderer;
@@ -282,6 +284,7 @@ public final class CompetitionModule {
         }
         store.recordConnection(participantKey(player), connectionAddress(player), "join");
         campusReturnByPlayer.remove(player.getUniqueId());
+        campusGuideShown.remove(player.getUniqueId());
         authenticatedSessions.remove(player.getUniqueId());
         pendingRegistrations.remove(player.getUniqueId());
         currentEntryByPlayer.remove(player.getUniqueId());
@@ -340,6 +343,7 @@ public final class CompetitionModule {
         }
         store.recordConnection(participantKey(player), connectionAddress(player), "quit");
         campusReturnByPlayer.remove(player.getUniqueId());
+        campusGuideShown.remove(player.getUniqueId());
         if (schoolSessions != null) {
             schoolSessions.disconnect(player);
         }
@@ -1070,9 +1074,7 @@ public final class CompetitionModule {
             else setVisitorMode(player);
             if (resume != null) player.setFlying(resume.flying());
             givePersonalCampusItems(player, entry, editable);
-            message(player, editable ? NamedTextColor.GREEN : NamedTextColor.AQUA,
-                    editable ? "Campus ready. Build together, or use /party to manage guests."
-                            : "This campus is read-only while visiting or awaiting review. /campus home returns to yours.");
+            sendCampusGuide(player, entry, editable);
             return;
         }
         if (entry.category() == Category.PEOPLE) {
@@ -3034,6 +3036,39 @@ public final class CompetitionModule {
                 "Tip: /hub returns to the lobby; use the Compass or Entry Controls to choose another build.");
     }
 
+    /**
+     * Private chat on arriving in a personal campus. Owners get the basic instructions on their first
+     * arrival each connection and a one-line reminder afterwards; everyone is told /hub leads back.
+     */
+    private void sendCampusGuide(Player player, Entry entry, boolean editable) {
+        if (!editable) {
+            message(player, Component.text("This campus is read-only while visiting or awaiting review. /campus home returns to yours, and ",
+                    NamedTextColor.AQUA).append(hubCommand()).append(Component.text(" to the lobby.")));
+            return;
+        }
+        boolean owner = parties != null ? parties.isOwner(player, entry) : entry.isMember(participantKey(player));
+        if (!owner || !campusGuideShown.add(player.getUniqueId())) {
+            message(player, Component.text(owner ? "Back in your campus. Type " : "Campus ready. Build together, and type ",
+                    NamedTextColor.GREEN).append(hubCommand()).append(Component.text(" to go back to the lobby.")));
+            return;
+        }
+        message(player, NamedTextColor.GREEN, "Welcome to your campus. You and friends you invite can build here.");
+        player.sendMessage(Component.text("  - Clock: undo your block edits from the last 15 seconds.", NamedTextColor.GRAY));
+        player.sendMessage(Component.text("  - Compass: open the Hill Menu for friends, the campus map and help.", NamedTextColor.GRAY));
+        if (blueprint != null && entry.isMember(participantKey(player))) {
+            player.sendMessage(Component.text("  - Emerald: send your build to staff for approval.", NamedTextColor.GRAY));
+        }
+        player.sendMessage(Component.text("  - /party: invite a friend to build with you.", NamedTextColor.GRAY));
+        player.sendMessage(Component.text("  - Type ", NamedTextColor.YELLOW).append(hubCommand())
+                .append(Component.text(" to go back to the lobby.")));
+    }
+
+    private static Component hubCommand() {
+        return Component.text("/hub", NamedTextColor.AQUA)
+                .clickEvent(ClickEvent.runCommand("/hub"))
+                .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(Component.text("Back to the lobby")));
+    }
+
     private void refreshCameraMarkers(Entry entry) {
         clearCameraMarkers(entry);
         if (entry.cameraPoses().isEmpty()) {
@@ -3282,8 +3317,12 @@ public final class CompetitionModule {
     }
 
     private static void message(Player player, NamedTextColor color, String text) {
+        message(player, Component.text(text, color));
+    }
+
+    private static void message(Player player, Component body) {
         player.sendMessage(Component.text("[Hill: Minecraft Edition] ", NamedTextColor.GOLD, TextDecoration.BOLD)
-                .append(Component.text(text, color).decoration(TextDecoration.BOLD, false)));
+                .append(body.decoration(TextDecoration.BOLD, false)));
     }
 
     private static String connectionAddress(Player player) {
