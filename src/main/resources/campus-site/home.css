@@ -1,0 +1,14 @@
+/* The homepage shares the sign-in and download pages' theme, served from auth/assets at /theme/. */
+@import url("/theme/download.css");
+
+.join-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .75rem 1rem;
+    margin: 1.5rem 0 3rem;
+}
+.join-actions .download-action { margin-top: 0; }
+.tour-link { font-size: .875rem; }
+.tour-link a { color: #86d562; }
+.tour-link a:hover { color: #a0e582; }
+.tour-link a:focus-visible { outline: 3px solid white; outline-offset: 3px; }

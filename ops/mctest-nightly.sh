@@ -38,6 +38,48 @@ restart_and_verify() {
   return 1
 }
 
+site_unit=campus-tour.service
+
+site_ready() {
+  local deadline=$((SECONDS + 60))
+  while (( SECONDS < deadline )); do
+    curl -fsS --max-time 2 http://127.0.0.1:8788/health >/dev/null 2>&1 && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# Rebuild the campus website from this checkout and swap it in when it changed. Players stay connected.
+sync_site() {
+  local action=$1 site_dir site_jar build
+  site_dir=$(systemctl --user show "$site_unit" -p WorkingDirectory --value 2>/dev/null) || site_dir=
+  site_jar="$site_dir/site.jar"
+  [[ -n "$site_dir" && -f "$site_jar" ]] || { echo "The campus website is not installed. Skipping it."; return 0; }
+  build=$(mktemp -d) || return 1
+  if ! bash ./ops/build-campus-tour.sh "$build/site.jar"; then
+    rm -rf -- "$build"; echo "The campus website build failed." >&2; return 1
+  fi
+  if cmp -s "$build/site.jar" "$site_jar"; then
+    rm -rf -- "$build"; echo "The campus website is current."; return 0
+  fi
+  if [[ "$action" == --check ]]; then
+    rm -rf -- "$build"; echo "A campus website update is ready for the next nightly run."; return 0
+  fi
+  # set -e is off inside this function because main ignores its status, so check each step.
+  if ! { install -m 0600 "$site_jar" "$site_jar.previous" &&
+         install -m 0600 "$build/site.jar" "$site_jar.next" && mv -fT "$site_jar.next" "$site_jar"; }; then
+    rm -rf -- "$build" "$site_jar.next"; echo "Could not install the campus website." >&2; return 1
+  fi
+  rm -rf -- "$build"
+  if systemctl --user restart "$site_unit" && site_ready; then
+    rm -f -- "$site_jar.previous"; echo "Deployed the campus website from $(git rev-parse --short HEAD)."; return 0
+  fi
+  echo "The new campus website did not start. Restoring the previous one." >&2
+  mv -fT "$site_jar.previous" "$site_jar"
+  systemctl --user restart "$site_unit" && site_ready || echo "The campus website needs attention." >&2
+  return 1
+}
+
 restore_previous() {
   echo "Restoring the previous Hill175 plugin." >&2
   replace_jar "$backup" && restart_and_verify || {
@@ -83,13 +125,15 @@ main() {
   git -c merge.autoStash=false pull --ff-only --no-rebase origin main
   revision=$(git rev-parse HEAD)
   [[ "$revision" == "$(git rev-parse FETCH_HEAD)" ]] || { echo "Local main is ahead of GitHub." >&2; return 1; }
+  export JAVA_HOME=/opt/java25 PATH="/opt/java25/bin:$PATH"
+  # A website failure keeps the previous site and never blocks the plugin update.
+  sync_site "$action" || true
 
   installed_digest=$(sha256sum < "$live_jar" | cut -d' ' -f1)
   if [[ -f "$state/verified" && "$(<"$state/verified")" == "$revision $installed_digest" ]]; then
     echo "Already deployed $revision. Paper is current."
     return 0
   fi
-  export JAVA_HOME=/opt/java25 PATH="/opt/java25/bin:$PATH"
   bash ./gradlew --no-daemon --max-workers=2 -q clean test jar
   shopt -s nullglob
   jars=(build/libs/*.jar)

@@ -7,7 +7,10 @@ On `mctest`, the `hilladmin` user timer checks GitHub `main` every night at
 The job shares the manual deployment lock, pulls the clean source checkout,
 and builds and tests the plugin while players are online. Only a changed
 `plugins/Hill175.jar` triggers a graceful Paper restart. Connected players
-can rejoin after startup. The updater leaves live settings, worlds, other
+can rejoin after startup. The same run rebuilds the campus website
+(`campus-tour.service`) from the pulled checkout and restarts only the website
+when its build changed, which leaves players connected. If the new site does not
+answer on `/health`, the previous `site.jar` is restored. The updater leaves live settings, worlds, other
 plugins and resource packs in place. An intentionally stopped server stays stopped.
 
 Install the schedule as `hilladmin` from the school VM checkout:

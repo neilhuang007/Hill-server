@@ -89,11 +89,16 @@ class CampusSiteFilesTest {
             var language = client.send(HttpRequest.newBuilder(URI.create(base + "/map/lang/en.conf")).build(), HttpResponse.BodyHandlers.ofString());
             assertEquals("map language", language.body());
             var home = client.send(HttpRequest.newBuilder(URI.create(base + "/")).build(), HttpResponse.BodyHandlers.ofString());
-            assertTrue(home.body().contains("alt=\"Hill: Minecraft Edition\""));
+            assertTrue(home.body().contains("<h1>Join the server</h1>"));
+            assertTrue(home.body().contains("href=\"https://portals.veracross.com/thehill/student/pages/Minecraft\""));
+            assertTrue(home.body().contains("href=\"https://portals.veracross.com/thehill/faculty/pages/Minecraft\""));
             assertFalse(home.body().contains("THE EXHIBITION"));
             assertFalse(home.headers().firstValue("Content-Security-Policy").orElseThrow().contains("'unsafe-eval'"));
-            assertTrue(home.body().contains("/site-assets/campus-garden.png"));
             assertTrue(home.body().contains("href=\"/visit/\""));
+            for (String theme : List.of("/home.css", "/theme/download.css", "/theme/sign-in.css", "/theme/Minecraft-Tenv2.woff2")) {
+                assertEquals(200, client.send(HttpRequest.newBuilder(URI.create(base + theme)).build(), HttpResponse.BodyHandlers.discarding()).statusCode(), theme);
+            }
+            assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + "/theme/other.css")).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
             for (String retired : List.of("/gallery.css", "/gallery.js", "/api/entries", "/preview/" + "a".repeat(32), "/api/preview/" + "a".repeat(32))) {
                 assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + retired)).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
             }

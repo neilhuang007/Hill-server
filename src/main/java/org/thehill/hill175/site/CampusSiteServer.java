@@ -22,9 +22,14 @@ public final class CampusSiteServer implements AutoCloseable {
     private static final int maxAssetBytes = 512 * 1024;
     private static final int maxImageBytes = 8 * 1024 * 1024;
     private static final Map<String, String> pageResources = Map.of(
-            "/landing.css", "text/css; charset=utf-8",
+            "/landing.css", "text/css; charset=utf-8", "/home.css", "text/css; charset=utf-8",
             "/map-preload.js", "text/javascript; charset=utf-8",
             "/visit.js", "text/javascript; charset=utf-8", "/favicon.svg", "image/svg+xml");
+    /** The sign-in and download pages' theme, shared by the homepage. */
+    private static final Map<String, String> themeResources = Map.of(
+            "download.css", "text/css; charset=utf-8", "sign-in.css", "text/css; charset=utf-8",
+            "Minecraft-Tenv2.woff2", "font/woff2", "NotoSans-Regular.woff2", "font/woff2",
+            "Minecraft-Seven_v2.woff", "font/woff");
     private static final Set<String> assetFiles = Set.of(
             "stone.png", "parchment.png", "wood.png", "button.png", "button-active.png", "button-disabled.png",
             "frame.png", "divider.png", "footer-divider.png", "crest.png", "arrow-next.png", "arrow-back.png",
@@ -97,17 +102,21 @@ public final class CampusSiteServer implements AutoCloseable {
         if (exchange.getRequestURI().getRawQuery() != null) { notFound(exchange); return; }
         if (path.equals("/health")) { respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"ok\"}"); return; }
         if (path.equals("/robots.txt")) { respond(exchange, 200, "text/plain; charset=utf-8", "User-agent: *\nDisallow: /\n"); return; }
-        if (path.equals("/")) { resource(exchange, "/landing.html", "text/html; charset=utf-8"); return; }
-        if (path.equals("/visit/")) { resource(exchange, "/visit.html", "text/html; charset=utf-8"); return; }
+        if (path.equals("/")) { resource(exchange, "/campus-site/landing.html", "text/html; charset=utf-8"); return; }
+        if (path.equals("/visit/")) { resource(exchange, "/campus-site/visit.html", "text/html; charset=utf-8"); return; }
         if (campusSite.serve(exchange, path)) return;
         if (path.equals("/campus-pack.zip") || path.equals("/campus-map.png")) { campusAsset(exchange, path); return; }
-        if (pageResources.containsKey(path)) { resource(exchange, path, pageResources.get(path)); return; }
+        if (pageResources.containsKey(path)) { resource(exchange, "/campus-site" + path, pageResources.get(path)); return; }
+        if (path.startsWith("/theme/") && themeResources.containsKey(path.substring(7))) {
+            resource(exchange, "/auth/assets/" + path.substring(7), themeResources.get(path.substring(7)));
+            return;
+        }
         if (path.startsWith("/assets/")) { asset(exchange, path.substring(8)); return; }
         notFound(exchange);
     }
 
-    private void resource(HttpExchange exchange, String path, String contentType) throws IOException {
-        try (InputStream stream = CampusSiteServer.class.getResourceAsStream("/campus-site" + path)) {
+    private void resource(HttpExchange exchange, String classpathName, String contentType) throws IOException {
+        try (InputStream stream = CampusSiteServer.class.getResourceAsStream(classpathName)) {
             if (stream == null) { notFound(exchange); return; }
             byte[] bytes = stream.readNBytes(maxAssetBytes + 1);
             if (bytes.length > maxAssetBytes) throw new IOException("Campus site resource is too large.");
