@@ -47,6 +47,9 @@ worlds:
       profile-name: HillPeople
       # Smoke skin: scientist/community planner. Replace with a Hill-owned texture before public launch.
       skin-texture: 9658c5ac64cdd7189e8db50393f27439fc9ce9177c9c5285d6f1f7b4eda9d7ec
+    minigames:
+      profile-name: HillMinigames
+      skin-texture: af41e2561a2c959f56df5dcda564397df1971d652e1ac159d8b4c74733026077
   journey: hill_journey
   place: hill_place
   survival: world

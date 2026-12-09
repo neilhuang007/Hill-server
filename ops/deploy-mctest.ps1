@@ -6,6 +6,7 @@
 #   .\ops\deploy-mctest.ps1 -SkipLobby           # keep the lobby already on the VM
 #   .\ops\deploy-mctest.ps1 -BedrockOnly         # only Geyser, Floodgate, ViaVersion, configs and the Bedrock pack
 #   .\ops\deploy-mctest.ps1 -CheckOnly           # only test the connection and the checkout
+#   .\ops\deploy-mctest.ps1 -EnableMinigames    # provision or refresh dedicated Minigame Paper
 # The Bedrock pack is built from the pushed origin/main, the same revision the VM installs.
 param(
     [string]$Lobby = (Join-Path $PSScriptRoot '..\runtime\lobby-red-spawn\hill_auth'),
@@ -13,6 +14,7 @@ param(
     [switch]$SkipLobby,
     [switch]$SkipBedrockPack,
     [switch]$BedrockOnly,
+    [switch]$EnableMinigames,
     [switch]$Tests,
     [switch]$CheckOnly
 )
@@ -29,9 +31,9 @@ function Invoke-Remote([string]$command) {
 
 # The VM pulls from GitHub, so deploy only what is pushed.
 git -C $root fetch --quiet origin main
-$local = (git -C $root rev-parse main).Trim()
+$local = (git -C $root rev-parse HEAD).Trim()
 $remote = (git -C $root rev-parse origin/main).Trim()
-if ($local -ne $remote) { throw "Local main ($local) is not the pushed origin/main ($remote). Push first." }
+if ($local -ne $remote) { throw "This checkout ($local) must match the pushed origin/main ($remote)." }
 if (-not (Test-NetConnection 10.99.47.102 -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
     throw 'mctest (10.99.47.102:22) is unreachable. Connect to the school network first.'
 }
@@ -42,6 +44,8 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stage = "hill175-staging/deploy-$stamp"
 Invoke-Remote "mkdir -p ~/$stage"
 $arguments = @()
+if ($EnableMinigames -and $BedrockOnly) { throw 'A full update is required to enable minigames.' }
+if ($EnableMinigames) { $arguments += '--enable-minigames' }
 if ($BedrockOnly) { $arguments += '--bedrock-only' }
 if (-not $SkipLobby -and -not $BedrockOnly) {
     py -3 (Join-Path $root 'ops\check-world-template.py') $Lobby

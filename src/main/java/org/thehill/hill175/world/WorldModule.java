@@ -303,6 +303,12 @@ public final class WorldModule {
         };
     }
 
+    public Location minigamesNpcLocation(boolean campusMode) {
+        Location supplied = suppliedNpcLocation("minigames");
+        if (supplied != null) return supplied;
+        return campusMode ? hubNpcLocation(Category.PEOPLE) : hubSpawn().add(8, 0, -3);
+    }
+
     public Allocation allocate(Category category, int allocationIndex, UUID entryId) {
         return allocate(category, allocationIndex, entryId, null);
     }

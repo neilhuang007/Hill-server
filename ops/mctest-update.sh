@@ -21,6 +21,7 @@ BEDROCK_PACK=""
 JAVA_OFFLINE_PASSWORDS=0
 RUN_TESTS=0
 BEDROCK_ONLY=0
+ENABLE_MINIGAMES=0
 MAP_SHA1=""
 LOCK="${HOME}/hill175-staging/lan-update.lock"
 
@@ -33,9 +34,14 @@ while [[ $# -gt 0 ]]; do
     --tests) RUN_TESTS=1; shift ;;
     --java-offline-passwords) JAVA_OFFLINE_PASSWORDS=1; shift ;;
     --bedrock-only) BEDROCK_ONLY=1; shift ;;
+    --enable-minigames) ENABLE_MINIGAMES=1; shift ;;
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
+if [[ "${ENABLE_MINIGAMES}" == 1 && "${BEDROCK_ONLY}" == 1 ]]; then
+  echo "A full update is required to enable minigames." >&2
+  exit 2
+fi
 
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${SOURCE}"
@@ -62,7 +68,7 @@ if [[ -z "${RUNTIME}" || ! -d "${RUNTIME}" || -L "${RUNTIME}" ]]; then
 fi
 echo "${UNIT} runs in ${RUNTIME} ($(systemctl --user is-active "${UNIT}" || true))"
 for other in $(systemctl --user list-units --type=service --state=active --no-legend 'hill175*' | awk '{print $1}'); do
-  if [[ "${other}" != "${UNIT}" && "${other}" != "hill175-lan-pack.service" ]]; then
+  if [[ "${other}" != "${UNIT}" && "${other}" != "hill175-lan-pack.service" && "${other}" != "hill175-minigames.service" ]]; then
     problem "Another Hill service is active: ${other}. Keep one Paper server on TCP ${JAVA_PORT}."
   fi
 done
@@ -188,6 +194,13 @@ if (( ${#problems[@]} )); then
   exit 1
 fi
 
+minigames_action=refresh
+[[ "${ENABLE_MINIGAMES}" != 1 ]] || minigames_action=enable
+[[ "${BEDROCK_ONLY}" != 1 ]] || minigames_action=bedrock
+online_mode="$(sed -n 's/^online-mode=//p' "${RUNTIME}/server.properties" | tail -n1)"
+[[ "${JAVA_OFFLINE_PASSWORDS}" != 1 ]] || online_mode=false
+bash ops/mctest-minigames.sh "${minigames_action}" "${RUNTIME}" "${UNIT}" "${online_mode:-true}" "${HILL175_MINIGAMES_PAPER:-}"
+
 step "Install"
 log="${RUNTIME}/logs/latest.log"
 previous_log="$(stat -c %i "${log}" 2>/dev/null || echo none)"
@@ -199,6 +212,20 @@ if [[ "${BEDROCK_ONLY}" == 0 ]]; then
   if [[ "${JAVA_OFFLINE_PASSWORDS}" == 1 ]]; then
     cp -p "${RUNTIME}/server.properties" "${RUNTIME}/plugins/Hill175/config.yml" "${RUNTIME}/assets/deploy-backups/${stamp}/"
     python3 ops/configure-offline-java.py "${RUNTIME}" --apply
+  fi
+  if [[ -f "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${UNIT}.d/minigames.conf" ]]; then
+    python3 - "${RUNTIME}/server.properties" <<'PY'
+import runpy
+from pathlib import Path
+import sys
+
+helpers = runpy.run_path("ops/configure-offline-java.py")
+path = Path(sys.argv[1])
+before = path.read_text(encoding="utf-8")
+after = helpers["setting"](before, "accepts-transfers", "true")
+if after != before:
+    helpers["replace_file"](path, after, path.stat().st_mode & 0o777)
+PY
   fi
   install -m 0644 "${JAR}" "${RUNTIME}/plugins/Hill175.jar"
 fi

@@ -27,6 +27,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_auth_proxy.py
           python3 -m unittest discover -s tests -p test_project_proxy.py
           python3 -m unittest discover -s tests -p test_bedrock_deployment.py
+          python3 -m unittest discover -s tests -p test_minigame_deployment.py
           python3 -m unittest discover -s tests -p test_startup_log.py
           python3 -m unittest discover -s tests -p test_deployment_assets.py
           python3 -m unittest discover -s tests -p test_world_template.py

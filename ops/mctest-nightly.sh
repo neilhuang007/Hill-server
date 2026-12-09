@@ -130,7 +130,9 @@ main() {
   sync_site "$action" || true
 
   installed_digest=$(sha256sum < "$live_jar" | cut -d' ' -f1)
-  if [[ -f "$state/verified" && "$(<"$state/verified")" == "$revision $installed_digest" ]]; then
+  local minigames_unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hill175-minigames.service"
+  if [[ -f "$state/verified" && "$(<"$state/verified")" == "$revision $installed_digest" &&
+        ( ! -f "$minigames_unit" || -f "$state/minigames-verified" ) ]]; then
     echo "Already deployed $revision. Paper is current."
     return 0
   fi
@@ -166,8 +168,17 @@ main() {
   fi
   if [[ "$action" == --apply ]]; then
     mkdir -p "$state"
+    if [[ -f "$minigames_unit" ]]; then
+      bash ops/mctest-minigames.sh nightly "$runtime" "$unit"
+      touch "$state/minigames-verified"
+    else
+      rm -f -- "$state/minigames-verified"
+    fi
     printf '%s %s\n' "$revision" "$candidate_digest" > "$state/verified.tmp"
     mv -fT "$state/verified.tmp" "$state/verified"
+  elif [[ -f "$minigames_unit" ]] &&
+       ! cmp -s build/minigames/HillMinigames.jar "$HOME/hill175-minigames/plugins/HillMinigames.jar"; then
+    echo "A minigame plugin update is ready for the next nightly run."
   fi
 }
 

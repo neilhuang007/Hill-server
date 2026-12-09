@@ -31,8 +31,28 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
+val minigamesJar by tasks.registering(Jar::class) {
+    archiveFileName.set("HillMinigames.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("minigames"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+    from(sourceSets.main.get().output.classesDirs) {
+        include("org/thehill/hill175/minigames/arena/**", "org/thehill/hill175/minigames/transport/**")
+        exclude("org/thehill/hill175/minigames/transport/HubTransport*.class")
+    }
+    from("src/minigames/resources") {
+        expand("version" to project.version)
+    }
+}
+
 tasks {
     jar {
+        finalizedBy(minigamesJar)
+        exclude(
+            "org/thehill/hill175/minigames/arena/**",
+            "org/thehill/hill175/minigames/transport/MinigameServerPlugin*.class",
+            "org/thehill/hill175/minigames/transport/Arrivals*.class"
+        )
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
         configurations.runtimeClasspath.get().filter { it.extension == "jar" }.forEach { dependency ->

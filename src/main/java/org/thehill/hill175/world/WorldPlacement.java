@@ -18,7 +18,7 @@ import java.util.Set;
 record WorldPlacement(Optional<Pose> spawn, Map<String, Pose> npcs) {
     static final String FILE_NAME = "hill-world.yml";
     static final WorldPlacement NONE = new WorldPlacement(Optional.empty(), Map.of());
-    private static final Set<String> NPC_NAMES = Set.of("journey", "place", "people", "survival");
+    private static final Set<String> NPC_NAMES = Set.of("journey", "place", "people", "survival", "minigames");
 
     record Pose(double x, double y, double z, float yaw, float pitch) {
         Location in(World world) {

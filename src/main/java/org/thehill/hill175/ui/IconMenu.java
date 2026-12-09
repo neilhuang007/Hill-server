@@ -102,7 +102,7 @@ public final class IconMenu implements Listener, AutoCloseable {
     private final Function<Player, String> identity;
     private final Map<UUID, Page> open = new HashMap<>();
 
-    IconMenu(JavaPlugin plugin, BedrockForms forms, Predicate<Player> allowed, Function<Player, String> identity) {
+    public IconMenu(JavaPlugin plugin, BedrockForms forms, Predicate<Player> allowed, Function<Player, String> identity) {
         this.plugin = plugin;
         this.forms = forms;
         this.allowed = allowed;

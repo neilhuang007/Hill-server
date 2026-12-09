@@ -93,6 +93,20 @@ class NightlyPluginUpdateTest(unittest.TestCase):
         self.assertEqual("new", self.plugin.read_text())
         self.assertEqual(["new"], self.restarts.read_text().splitlines())
 
+    def test_configured_backend_updates_only_on_apply(self):
+        unit = self.root / ".config/systemd/user/hill175-minigames.service"
+        unit.parent.mkdir(parents=True)
+        unit.touch()
+        self.publish("ops/mctest-minigames.sh",
+                     '[[ "$1" == nightly ]] && echo refreshed >> "$HOME/backend-updates"\n')
+        self.publish("source", "new")
+        update_log = self.root / "backend-updates"
+        self.update("--check")
+        self.assertFalse(update_log.exists())
+        self.update()
+        self.update()
+        self.assertEqual("refreshed\n", update_log.read_text())
+
     def test_failed_build_never_touches_live_jar_and_retries_after_pull(self):
         self.publish("source", "new")
         self.publish("fail-build", "unavailable")

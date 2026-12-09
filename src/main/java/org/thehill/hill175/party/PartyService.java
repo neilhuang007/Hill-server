@@ -180,7 +180,7 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
      * a new campus is ready); the arrival callback later learns whether the player arrived.
      */
     public boolean home(Player player, Consumer<Boolean> arrival) {
-        if (!available(player)) return false;
+        if (!available(player) || !competition.allowHubTravel(player)) return false;
         try {
             Campus campus = ensurePersonalCampus(player);
             return travel(player, campus.ownerKey(), false, arrival);
@@ -194,6 +194,11 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
 
     public void open(Player player) {
         safely(player, () -> openPage(player, Section.OVERVIEW, 0));
+    }
+
+    public void cancelPendingVisit(Player player) {
+        PendingVisit pending = pendingVisits.remove(player.getUniqueId());
+        if (pending != null) safely(player, () -> pending.arrival().accept(false));
     }
 
     public void refreshEntry(Entry entry) {
@@ -383,6 +388,7 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
      * actually arrived (it is not called when this throws or when a queued visit is abandoned).
      */
     private boolean travel(Player player, String ownerKey, boolean offerRetry, Consumer<Boolean> arrival) {
+        if (!competition.allowHubTravel(player)) return false;
         requireAvailable(player);
         Campus campus = requireCampus(ownerKey);
         String identity = competition.participantKey(player);

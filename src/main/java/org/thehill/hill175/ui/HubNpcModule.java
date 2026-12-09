@@ -49,6 +49,7 @@ public final class HubNpcModule implements Listener {
     private static final String NPC_TEAM_NAME = "hill175_npcs";
     private static final String CAMPUS_TAG = "hill175_campus_guide";
     private static final String BLUEPRINT_TAG = "hill175_blueprint_guide";
+    private static final String MINIGAMES_TAG = "hill175_minigames_guide";
     private static final Duration INTERACTION_DEBOUNCE = Duration.ofMillis(350);
     private static final Pattern PROFILE_NAME_PATTERN = Pattern.compile("^[A-Za-z0-9_]{3,16}$");
     private static final Pattern TEXTURE_HASH_PATTERN = Pattern.compile("^[0-9a-f]{64}$");
@@ -64,6 +65,7 @@ public final class HubNpcModule implements Listener {
     private final List<TextDisplay> guideNameplates = new ArrayList<>();
     private Consumer<Player> openCampus;
     private Consumer<Player> openBlueprint;
+    private Consumer<Player> openMinigames;
 
     public HubNpcModule(JavaPlugin plugin, CompetitionModule competition, MenuModule menus, WorldModule worlds) {
         this.plugin = plugin;
@@ -78,12 +80,17 @@ public final class HubNpcModule implements Listener {
         this.openBlueprint = java.util.Objects.requireNonNull(openBlueprint);
     }
 
+    public void minigamesGuide(Consumer<Player> action) {
+        openMinigames = java.util.Objects.requireNonNull(action);
+    }
+
     public void spawnCategoryNpcs() {
         removeCategoryNpcs();
         boolean campusMode = openCampus != null;
         for (Category category : Category.values()) {
             worlds.hubNpcLocation(category).getChunk().load();
         }
+        if (openMinigames != null) worlds.minigamesNpcLocation(campusMode).getChunk().load();
         // Remove guides left by an interrupted reload or the former armor-stand implementation.
         for (Entity entity : worlds.hubWorld().getEntities()) {
             if (entity.getScoreboardTags().contains(NPC_TAG)
@@ -112,6 +119,15 @@ public final class HubNpcModule implements Listener {
                 spawn(worlds.hubNpcLocation(Category.PLACE), Category.PLACE, styles.get(Category.PLACE));
                 spawn(worlds.hubNpcLocation(Category.PEOPLE), Category.PEOPLE, styles.get(Category.PEOPLE));
                 expected = 3;
+            }
+            if (openMinigames != null) {
+                GuideStyle style = configuredMinigamesStyle();
+                if (guideNpcs.values().stream().anyMatch(npc -> npc.player().getName().equalsIgnoreCase(style.profileName()))
+                        || !campusMode && profileNames.contains(style.profileName().toLowerCase(Locale.ROOT))) {
+                    throw new IllegalStateException("The minigames NPC profile name must be unique");
+                }
+                spawnGuide(worlds.minigamesNpcLocation(campusMode), style, MINIGAMES_TAG);
+                expected++;
             }
         } catch (RuntimeException exception) {
             removeCategoryNpcs();
@@ -189,7 +205,7 @@ public final class HubNpcModule implements Listener {
             return;
         }
         recentInteractions.put(player.getUniqueId(), new RecentInteraction(entity.getUniqueId(), now));
-        for (String guide : List.of(CAMPUS_TAG, BLUEPRINT_TAG)) {
+        for (String guide : List.of(CAMPUS_TAG, BLUEPRINT_TAG, MINIGAMES_TAG)) {
             if (!entity.getScoreboardTags().contains(guide)) continue;
             if (!competition.isAuthenticated(player)) {
                 competition.sendAuthenticationInstructions(player);
@@ -197,6 +213,7 @@ public final class HubNpcModule implements Listener {
             }
             if (guide.equals(CAMPUS_TAG) && openCampus != null) openCampus.accept(player);
             else if (guide.equals(BLUEPRINT_TAG) && openBlueprint != null) openBlueprint.accept(player);
+            else if (guide.equals(MINIGAMES_TAG) && openMinigames != null) openMinigames.accept(player);
             return;
         }
         for (Category category : Category.values()) {
@@ -369,6 +386,17 @@ public final class HubNpcModule implements Listener {
                 defaults.offhandItem(),
                 skinTexture
         );
+    }
+
+    private GuideStyle configuredMinigamesStyle() {
+        String path = "worlds.hub-npcs.minigames";
+        String profile = plugin.getConfig().getString(path + ".profile-name", "HillMinigames").trim();
+        String skin = plugin.getConfig().getString(path + ".skin-texture",
+                "af41e2561a2c959f56df5dcda564397df1971d652e1ac159d8b4c74733026077").trim().toLowerCase(Locale.ROOT);
+        if (!PROFILE_NAME_PATTERN.matcher(profile).matches() || !TEXTURE_HASH_PATTERN.matcher(skin).matches()) {
+            throw new IllegalStateException("Invalid minigames NPC profile or skin at " + path);
+        }
+        return new GuideStyle("MINIGAMES", profile, NamedTextColor.LIGHT_PURPLE, Material.TNT, Material.SNOWBALL, skin);
     }
 
 

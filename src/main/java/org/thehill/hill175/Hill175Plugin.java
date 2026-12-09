@@ -44,6 +44,7 @@ import org.thehill.hill175.replay.PacketReplayService;
 import org.thehill.hill175.blueprint.BlueprintService;
 import org.thehill.hill175.party.PartyService;
 import org.thehill.hill175.moderation.SchoolChatSafety;
+import org.thehill.hill175.minigames.hub.HubMinigames;
 
 import java.util.List;
 import java.util.Objects;
@@ -54,6 +55,7 @@ public final class Hill175Plugin extends JavaPlugin {
     private CompetitionStore store;
     private CompetitionModule competition;
     private HubNpcModule hubNpcs;
+    private HubMinigames minigames;
     private WorldModule worlds;
     private MicrosoftSsoService schoolIdentity;
     private CampusSiteServer campusSite;
@@ -194,6 +196,12 @@ public final class Hill175Plugin extends JavaPlugin {
         competition.hillMenu(actions::open);
         hubNpcs = new HubNpcModule(this, competition, menus, worlds);
         if (parties != null) hubNpcs.campusGuides(player -> competition.home(player), actions::visitBlueprint);
+        String minigamesDirectory = System.getenv("HILL175_MINIGAMES_DIR");
+        boolean minigamesConfigured = minigamesDirectory != null && !minigamesDirectory.isBlank();
+        minigames = new HubMinigames(this, competition, worlds, minigamesConfigured);
+        competition.hubTravelBlocked(minigames::holding);
+        competition.hubInventoryReady(minigames::restoreAfterSignIn);
+        if (minigamesConfigured) hubNpcs.minigamesGuide(minigames::open);
         ServerListener serverListener = new ServerListener(this, competition, menus, worlds);
         CommandModule commands = new CommandModule(competition, menus);
 
@@ -449,6 +457,7 @@ public final class Hill175Plugin extends JavaPlugin {
         if (hubNpcs != null) {
             hubNpcs.shutdown();
         }
+        if (minigames != null) minigames.close();
         if (store != null) {
             // Blocks (bounded) until the background writer has put the final state on disk.
             store.close();

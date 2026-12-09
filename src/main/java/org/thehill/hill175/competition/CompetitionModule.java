@@ -70,6 +70,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
 
@@ -77,6 +78,29 @@ public final class CompetitionModule {
     private org.thehill.hill175.party.PartyService parties;
     private org.thehill.hill175.blueprint.BlueprintService blueprint;
     private java.util.function.Predicate<String> textAllowed = text -> true;
+    private Predicate<Player> hubTravelBlocked = player -> false;
+    private java.util.function.Consumer<Player> hubInventoryReady = player -> { };
+
+    public void hubTravelBlocked(Predicate<Player> blocked) {
+        hubTravelBlocked = Objects.requireNonNull(blocked);
+    }
+
+    public void hubInventoryReady(java.util.function.Consumer<Player> restore) {
+        hubInventoryReady = Objects.requireNonNull(restore);
+    }
+
+    public boolean allowHubTravel(Player player) {
+        if (!hubTravelBlocked.test(player)) return true;
+        message(player, NamedTextColor.YELLOW, "Use Exit Queue before leaving the hub.");
+        return false;
+    }
+
+    public void cancelHubTravel(Player player) {
+        UUID id = player.getUniqueId();
+        travelByPlayer.remove(id);
+        pendingPeopleEntryByPlayer.remove(id);
+        if (parties != null) parties.cancelPendingVisit(player);
+    }
 
     public void personalCampuses(org.thehill.hill175.party.PartyService parties,
                                  org.thehill.hill175.blueprint.BlueprintService blueprint) {
@@ -931,7 +955,7 @@ public final class CompetitionModule {
      * mode and kit were applied, or false when they were not moved.
      */
     public void teleportToEntry(Player player, Entry entry, boolean visiting, java.util.function.Consumer<Boolean> completion) {
-        if (!isAuthenticated(player)) {
+        if (!isAuthenticated(player) || !allowHubTravel(player)) {
             completion.accept(false);
             return;
         }
@@ -1115,6 +1139,7 @@ public final class CompetitionModule {
     }
 
     public boolean teleportReadOnly(Player player, World world, Location destination) {
+        if (!allowHubTravel(player)) return false;
         if (!isAuthenticated(player)) { sendAuthenticationInstructions(player); return false; }
         if (world == null || destination == null || !world.equals(destination.getWorld())) return false;
         boolean fromSurvival = worlds.isSurvivalWorld(player.getWorld());
@@ -1132,6 +1157,7 @@ public final class CompetitionModule {
     }
 
     public void teleportHub(Player player) {
+        if (!allowHubTravel(player)) return;
         if (!isAuthenticated(player)) {
             return;
         }
@@ -1154,6 +1180,7 @@ public final class CompetitionModule {
         player.setAllowFlight(true);
         player.setFlying(false);
         giveHubItems(player);
+        hubInventoryReady.accept(player);
         sendHubTip(player);
     }
 
@@ -1189,6 +1216,7 @@ public final class CompetitionModule {
      * player arrived. It is not called when this returns false.
      */
     public boolean home(Player player, java.util.function.Consumer<Boolean> arrival) {
+        if (!allowHubTravel(player)) return false;
         if (parties != null) return parties.home(player, arrival);
         if (worlds.sharedCampusEntry().isPresent()) return enterSharedCampus(player, arrival);
         List<Entry> ownedEntries = entriesFor(participantKey(player));
@@ -1205,6 +1233,7 @@ public final class CompetitionModule {
     }
 
     public boolean travelToBuilding(Player player, String buildingId) {
+        if (!allowHubTravel(player)) return false;
         if (!isAuthenticated(player)) {
             sendAuthenticationInstructions(player);
             return false;
@@ -1273,6 +1302,7 @@ public final class CompetitionModule {
     }
 
     public boolean travelToCampusPoint(Player player, int x, int z) {
+        if (!allowHubTravel(player)) return false;
         if (!isAuthenticated(player)) {
             sendAuthenticationInstructions(player);
             return false;
@@ -1348,7 +1378,7 @@ public final class CompetitionModule {
     }
 
     public void refreshMovementMode(Player player, Location location) {
-        if (temporaryTools(player)) return;
+        if (temporaryTools(player) || hubTravelBlocked.test(player)) return;
         if (!isAuthenticated(player)) {
             return;
         }
@@ -1696,7 +1726,7 @@ public final class CompetitionModule {
     }
 
     public void previewCamera(Player player, Entry entry, int oneBasedIndex) {
-        if (!mayPreviewEntry(player, entry)) {
+        if (!allowHubTravel(player) || !mayPreviewEntry(player, entry)) {
             return;
         }
         Optional<CameraPose> pose = entry.cameraPose(oneBasedIndex);
@@ -2052,7 +2082,10 @@ public final class CompetitionModule {
         }
         String survivalProfileName = plugin.getConfig()
                 .getString("worlds.hub-npcs.survival.profile-name", "HillSurvival");
-        return nicknameKey.equals(nicknameKey(survivalProfileName));
+        String minigamesProfileName = plugin.getConfig()
+                .getString("worlds.hub-npcs.minigames.profile-name", "HillMinigames");
+        return nicknameKey.equals(nicknameKey(survivalProfileName))
+                || nicknameKey.equals(nicknameKey(minigamesProfileName));
     }
 
     private void authenticate(Player player, String participantKey, String displayName, String successMessage) {
@@ -2300,6 +2333,7 @@ public final class CompetitionModule {
 
     /** True when the trip started; the arrival callback runs on the server thread with whether the player arrived. */
     public boolean enterSharedCampus(Player player, java.util.function.Consumer<Boolean> arrival) {
+        if (!allowHubTravel(player)) return false;
         if (parties != null) return parties.home(player, arrival);
         if (!isAuthenticated(player)) { sendAuthenticationInstructions(player); return false; }
         Entry campus = worlds.sharedCampusEntry().orElse(null);
