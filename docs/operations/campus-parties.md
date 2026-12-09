@@ -44,8 +44,9 @@ guessing. Invitations require an online Minecraft name. Names matching `home`,
 `invite`, `accept`, `decline`, `join`, `visit`, `leave`, `remove` or `revoke` need the
 explicit `/invite <player>` or `/party invite <player>` form. Self-invitation also
 rejects a second game account linked to the same authenticated school identity.
-Tab completion offers actions and eligible names, never private identity keys or
-invitation tokens.
+After signing in, players see a short chat tip about Friends. Type `/party invite`
+and a space to see player name hints. On Java, Tab completes a visible, signed in
+player's Minecraft name. Running `/party invite` by itself opens the friend picker.
 
 Chat links use `/party accept <token>` and `/party decline <token>` internally.
 These opaque UUIDs identify **one particular invitation** and only resolve for
@@ -205,8 +206,8 @@ new PartyService(plugin, competition, store, worlds,
         beforeCreate, registerNewBranch, frozen);
 ```
 
-The owning plugin registers its listener and the `/party` and `/invite` command
-executor/tab completer, and closes the service on shutdown. Bukkit/player/world
+The owning plugin registers its listener and command trees for `/party` and
+`/invite` and closes the service on shutdown. Bukkit/player/world
 operations and public service entry points must run on the server thread.
 
 Public integration methods:

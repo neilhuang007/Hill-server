@@ -9,15 +9,13 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.World;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
-import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -57,10 +55,9 @@ import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 
-public final class PartyService implements Listener, CommandExecutor, TabCompleter, AutoCloseable {
+public final class PartyService implements Listener, AutoCloseable {
     public static final String PERSONAL_CAMPUS_MARKER = "personal-campus";
     private static final int PAGE_SIZE = 20;
-    private static final List<String> COMMAND_ACTIONS = List.of("home", "invite", "accept", "decline", "join", "visit", "leave", "remove", "revoke");
     private final JavaPlugin plugin;
     private final CompetitionModule competition;
     private final CompetitionStore store;
@@ -208,15 +205,14 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
         }
     }
 
-    @Override
-    public boolean onCommand(CommandSender sender, Command command, String label, String[] arguments) {
+    void execute(CommandSender sender, boolean inviteShortcut, String[] arguments) {
         if (!(sender instanceof Player player)) {
             sender.sendMessage("Personal campus parties are available in game.");
-            return true;
+            return;
         }
         safely(player, () -> {
             if (!available(player)) return;
-            if (command.getName().equalsIgnoreCase("invite") || label.equalsIgnoreCase("invite")) {
+            if (inviteShortcut) {
                 if (arguments.length != 1) throw new PartyFailure("Use /invite <online player>.");
                 invite(player, arguments[0]);
                 return;
@@ -255,28 +251,24 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
                 default -> throw new PartyFailure(usage());
             }
         });
-        return true;
     }
 
-    @Override
-    public List<String> onTabComplete(CommandSender sender, Command command, String alias, String[] arguments) {
+    @EventHandler
+    public void onCommandList(PlayerCommandSendEvent event) {
+        // Geyser can pick the namespaced alias as the displayed command. Hill only accepts the short forms.
+        event.getCommands().remove("hill175:party");
+        event.getCommands().remove("hill175:invite");
+    }
+
+    List<String> suggestedNames(CommandSender sender, String action, String prefix) {
         if (!(sender instanceof Player player) || unavailable || closed || !authenticated(player)) return List.of();
-        boolean inviteAlias = command.getName().equalsIgnoreCase("invite") || alias.equalsIgnoreCase("invite");
         String identity = competition.participantKey(player);
         Campus campus = campuses.get(identity);
         Instant now = Instant.now();
-        if (!inviteAlias && arguments.length == 1) {
-            List<String> choices = new ArrayList<>(COMMAND_ACTIONS);
-            inviteGameNames(player, identity, campus, now).stream()
-                    .filter(name -> !COMMAND_ACTIONS.contains(name.toLowerCase(Locale.ROOT))).forEach(choices::add);
-            return matching(choices, arguments[0]);
-        }
-        if (arguments.length != (inviteAlias ? 1 : 2)) return List.of();
-        String action = inviteAlias ? "invite" : arguments[0].toLowerCase(Locale.ROOT);
         Set<String> eligible = new HashSet<>();
         switch (action) {
             case "invite" -> {
-                return matching(inviteGameNames(player, identity, campus, now), arguments[arguments.length - 1]);
+                return matching(inviteGameNames(player, identity, campus, now), prefix);
             }
             case "remove" -> { if (campus != null) eligible.addAll(campus.guests().keySet()); }
             case "revoke" -> {
@@ -290,7 +282,7 @@ public final class PartyService implements Listener, CommandExecutor, TabComplet
             }
             default -> { }
         }
-        return matching(visibleGameNames(player, eligible::contains), arguments[arguments.length - 1]);
+        return matching(visibleGameNames(player, eligible::contains), prefix);
     }
 
     private List<String> inviteGameNames(Player player, String owner, Campus campus, Instant now) {

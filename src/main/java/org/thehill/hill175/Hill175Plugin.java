@@ -1,5 +1,6 @@
 package org.thehill.hill175;
 
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Mob;
@@ -42,6 +43,7 @@ import org.thehill.hill175.replay.BuildReplayViewer;
 import org.thehill.hill175.replay.IncidentReplayService;
 import org.thehill.hill175.replay.PacketReplayService;
 import org.thehill.hill175.blueprint.BlueprintService;
+import org.thehill.hill175.party.PartyCommands;
 import org.thehill.hill175.party.PartyService;
 import org.thehill.hill175.moderation.SchoolChatSafety;
 import org.thehill.hill175.minigames.hub.HubMinigames;
@@ -225,7 +227,9 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         pluginManager.registerEvents(access, this);
         pluginManager.registerEvents(chatSafety, this);
-        for (String name : List.of("party", "invite", "blueprint", "review")) {
+        getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS,
+                event -> PartyCommands.register(event.registrar(), parties));
+        for (String name : List.of("blueprint", "review")) {
             var command = Objects.requireNonNull(getCommand(name));
             command.setExecutor((sender, ignoredCommand, label, arguments) -> {
                 sender.sendMessage("Personal campuses are disabled on this server.");
@@ -235,11 +239,6 @@ public final class Hill175Plugin extends JavaPlugin {
         }
         if (parties != null) {
             pluginManager.registerEvents(parties, this);
-            for (String name : List.of("party", "invite")) {
-                var command = Objects.requireNonNull(getCommand(name));
-                command.setExecutor(parties);
-                command.setTabCompleter(parties);
-            }
             var blueprintCommand = Objects.requireNonNull(getCommand("blueprint"));
             var blueprintActions = blueprint.commands();
             blueprintCommand.setExecutor(blueprintActions);

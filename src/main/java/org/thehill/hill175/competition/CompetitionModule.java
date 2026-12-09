@@ -858,7 +858,7 @@ public final class CompetitionModule {
         }
         if (parties != null) {
             message(player, NamedTextColor.WHITE, "/campus opens the map of the campus you are building in. /campus home returns to yours.");
-            message(player, NamedTextColor.WHITE, "/party manages invitations and guests. /invite <player> invites an online friend.");
+            message(player, NamedTextColor.WHITE, "/party opens Friends. Use /party invite <player> or /invite <player> to invite an online friend.");
             message(player, NamedTextColor.WHITE, "Click Accept & Join in chat to join a friend's campus. /party opens invitations and guest controls.");
             message(player, NamedTextColor.WHITE, "/blueprint opens the Blueprint menu: Send My Build takes a snapshot for approval while you keep building.");
             message(player, NamedTextColor.WHITE, "Approved builds reach your campus automatically. If both sides changed a block, Choose What to Keep.");
@@ -2119,10 +2119,25 @@ public final class CompetitionModule {
         teleportHub(player);
         if (blueprint != null) blueprint.onAdmission(player);
         showWelcomeTitle(player, displayName);
+        message(player, NamedTextColor.GREEN, successMessage);
         player.sendMessage(Component.text("[Open Hill Menu]  You can also sneak and use an empty hand.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         sendNavigationTip(player);
-        message(player, NamedTextColor.GREEN, successMessage);
-        if (parties == null) sendRules(player);
+        if (parties != null) {
+            player.sendMessage(Component.text("Open ", NamedTextColor.GRAY)
+                    .append(chatCommand("/party")).append(Component.text(" to invite friends, or type "))
+                    .append(Component.text("/party invite", NamedTextColor.AQUA)
+                            .clickEvent(ClickEvent.suggestCommand("/party invite ")))
+                    .append(Component.text(" and a space to see player names.")));
+            player.sendMessage(Component.text("Use ", NamedTextColor.GRAY).append(chatCommand("/campus home"))
+                    .append(Component.text(" to reach your campus, ")).append(chatCommand("/hub"))
+                    .append(Component.text(" to return to the lobby, or ")).append(chatCommand("/help"))
+                    .append(Component.text(" for more commands.")));
+        } else {
+            sendRules(player);
+            player.sendMessage(Component.text("Use ", NamedTextColor.GRAY).append(chatCommand("/hub"))
+                    .append(Component.text(" to return to the lobby or ")).append(chatCommand("/help"))
+                    .append(Component.text(" to see your commands.")));
+        }
     }
 
     public void displayRoleName(Player player, Component name) {
@@ -3041,6 +3056,10 @@ public final class CompetitionModule {
         ));
     }
 
+    private static Component chatCommand(String command) {
+        return Component.text(command, NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand(command));
+    }
+
     private void sendNavigationTip(Player player) {
         if (parties != null) {
             message(player, NamedTextColor.GRAY, "The compass in your hotbar opens the Hill Menu anytime.");
@@ -3098,8 +3117,7 @@ public final class CompetitionModule {
     }
 
     private static Component hubCommand() {
-        return Component.text("/hub", NamedTextColor.AQUA)
-                .clickEvent(ClickEvent.runCommand("/hub"))
+        return chatCommand("/hub")
                 .hoverEvent(net.kyori.adventure.text.event.HoverEvent.showText(Component.text("Back to the lobby")));
     }
 

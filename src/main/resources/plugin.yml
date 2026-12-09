@@ -16,13 +16,6 @@ commands:
   review:
     description: Review student build requests on the blueprint with boxes around changes and conflicts
     usage: /review
-  party:
-    description: Open personal campus invitations and guest controls
-    usage: >-
-      /party [home|invite [online-player]|accept [owner]|decline [owner]|join [owner]|visit [owner]|leave [owner]|remove [player]|revoke [player]]
-  invite:
-    description: Invite a friend to build in your campus
-    usage: /invite <online-player>
   blueprint:
     description: Visit the shared blueprint, submit your own build, or review campus updates
     usage: >-
