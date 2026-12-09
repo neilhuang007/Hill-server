@@ -198,19 +198,25 @@ public final class Hill175Plugin extends JavaPlugin {
         competition.hillMenu(actions::open);
         hubNpcs = new HubNpcModule(this, competition, menus, worlds);
         if (parties != null) hubNpcs.campusGuides(player -> competition.home(player), actions::visitBlueprint);
-        String minigamesDirectory = System.getenv("HILL175_MINIGAMES_DIR");
-        boolean minigamesConfigured = minigamesDirectory != null && !minigamesDirectory.isBlank();
+        boolean minigamesConfigured = getConfig().getBoolean("minigames.enabled", true);
         minigames = new HubMinigames(this, competition, worlds, minigamesConfigured);
-        competition.hubTravelBlocked(minigames::holding);
+        var leaveGame = Objects.requireNonNull(getCommand("leave"));
+        leaveGame.setExecutor((sender, command, label, args) -> {
+            if (sender instanceof Player player) minigames.leaveGame(player);
+            return true;
+        });
+        leaveGame.setTabCompleter((sender, command, alias, args) -> List.of());
+        competition.hubTravelBlocked(minigames::blocksTravel);
         competition.hubInventoryReady(minigames::restoreAfterSignIn);
         if (minigamesConfigured) hubNpcs.minigamesGuide(minigames::open);
         ServerListener serverListener = new ServerListener(this, competition, menus, worlds);
+        serverListener.minigameWorld(minigames::ownsWorld);
         CommandModule commands = new CommandModule(competition, menus);
 
         PluginManager pluginManager = getServer().getPluginManager();
         if (getConfig().getBoolean("build-replay.enabled", true)) {
             String authWorld = worlds.authenticationSpawn().getWorld().getName();
-            buildRecorder = new BuildRecorder(this, competition, world -> !world.getName().equals(authWorld)
+            buildRecorder = new BuildRecorder(this, competition, world -> !minigames.ownsWorld(world) && !world.getName().equals(authWorld)
                     && !world.getName().startsWith("hill_replay_") && !world.getName().startsWith("hill_recovery_")
                     && !world.getName().startsWith("hill_bp_"));
             buildRecorder.start();
@@ -304,7 +310,7 @@ public final class Hill175Plugin extends JavaPlugin {
             pluginManager.registerEvents(blueprint.listener(), this);
             pluginManager.registerEvents(blueprint.reviewControls(), this);
         }
-        pluginManager.registerEvents(new CampusSafetyListener(world -> !worlds.isSurvivalWorld(world)), this);
+        pluginManager.registerEvents(new CampusSafetyListener(world -> !worlds.isSurvivalWorld(world) && !minigames.ownsWorld(world)), this);
         locations = new BuildingLocationService(this, worlds::campusBuildings,
                 world -> worlds.isSharedCampus(world) || world.getName().startsWith("hill_people_")
                         || world.getName().startsWith("hill_place_") || world.getName().equals("hill_blueprint"),
@@ -469,7 +475,7 @@ public final class Hill175Plugin extends JavaPlugin {
 
     private void removeForbiddenMobsAndPrimedTnt() {
         for (var world : Bukkit.getWorlds()) {
-            if (worlds.isSurvivalWorld(world) || world.getPlayers().isEmpty()) {
+            if (worlds.isSurvivalWorld(world) || minigames.ownsWorld(world) || world.getPlayers().isEmpty()) {
                 continue;
             }
             removeForbiddenEntities(world);

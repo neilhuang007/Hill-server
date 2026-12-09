@@ -1,0 +1,26 @@
+[
+  {
+    "file": "BlockParty-1.1.3.jar",
+    "url": "https://hangarcdn.papermc.io/plugins/Barras/BlockParty/versions/1.1.3/PAPER/BlockParty-1.1.3.jar",
+    "sha256": "8221afd0046d58ce9e4fdb0d44c2dcf2d8edd2eab941244198b5963b7dc8c310",
+    "name": "BlockParty"
+  },
+  {
+    "file": "MinigamesCore-1.0.0.jar",
+    "url": "https://github.com/YourS4nty/MiniGames-Core/releases/download/V1.0/MinigamesCore-1.0.0.jar",
+    "sha256": "093d1c73f898d1f86f87dfe8e32e2f1c392702fd9a8636c8114982476a8a47df",
+    "name": "MinigamesCore"
+  },
+  {
+    "file": "JumpPad-1.1.1-all.jar",
+    "url": "https://cdn.modrinth.com/data/HPCqgPPd/versions/iDZhSJe9/JumpPad-1.1.1-all.jar",
+    "sha256": "666c1045a192b740bb42958c43a167b685d73ecfd584b5ba4197999d3f2bbf5b",
+    "name": "JumpPad"
+  },
+  {
+    "file": "Parkour-7.2.8-RELEASE.jar",
+    "url": "https://cdn.modrinth.com/data/LitCivpI/versions/oh1TUeke/Parkour-7.2.8-RELEASE.jar",
+    "sha256": "bce6b53abb6bacf5c79790e122866930ab012acdb3d82b45069d243e60cbce2b",
+    "name": "Parkour"
+  }
+]

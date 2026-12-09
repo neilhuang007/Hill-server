@@ -8,6 +8,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.World;
 import org.bukkit.Material;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Directional;
@@ -96,12 +97,13 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiPredicate;
+import java.util.function.Predicate;
 
 public final class ServerListener implements Listener {
     private static final String CAMERA_MARKER_TAG = "hill175_camera_marker";
     private static final Set<String> AUTH_COMMANDS = Set.of("hillmenu", "login", "register", "verify", "rules", "help", "admin");
     private static final Set<String> COMPETITION_COMMANDS = Set.of(
-            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "staff", "download", "hillreplay", "admin"
+            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "leave", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "staff", "download", "hillreplay", "admin"
     );
     private static final Set<Material> TNT_IGNITERS = Set.of(Material.FLINT_AND_STEEL, Material.FIRE_CHARGE);
 
@@ -111,6 +113,7 @@ public final class ServerListener implements Listener {
     private final WorldModule worlds;
     private final Map<UUID, Instant> lastDenialMessage = new HashMap<>();
     private final Set<UUID> survivalDeaths = new HashSet<>();
+    private Predicate<World> minigameWorld = world -> false;
     private BiPredicate<Player, String> worldEditCommands = (player, command) -> false;
 
     @EventHandler
@@ -221,6 +224,10 @@ public final class ServerListener implements Listener {
         }
     }
 
+    public void minigameWorld(Predicate<World> predicate) {
+        minigameWorld = predicate;
+    }
+
     public void worldEditCommands(BiPredicate<Player, String> handler) {
         worldEditCommands = handler;
     }
@@ -327,7 +334,7 @@ public final class ServerListener implements Listener {
             event.setCancelled(true);
             return;
         }
-        if (worlds.isSurvivalWorld(player.getWorld())) {
+        if (minigameWorld.test(player.getWorld()) || worlds.isSurvivalWorld(player.getWorld())) {
             return;
         }
         ItemStack item = event.getItem();
@@ -534,7 +541,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
-        if (worlds.isSurvivalWorld(event.getBlock().getWorld())) {
+        if (minigameWorld.test(event.getBlock().getWorld()) || worlds.isSurvivalWorld(event.getBlock().getWorld())) {
             return;
         }
         if (!competition.mayBuild(event.getPlayer(), event.getBlock().getLocation())) {
@@ -545,7 +552,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
-        if (worlds.isSurvivalWorld(event.getBlockPlaced().getWorld())) {
+        if (minigameWorld.test(event.getBlockPlaced().getWorld()) || worlds.isSurvivalWorld(event.getBlockPlaced().getWorld())) {
             return;
         }
         if (!competition.mayBuild(event.getPlayer(), event.getBlockPlaced().getLocation())) {
@@ -692,7 +699,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onTntPrime(TNTPrimeEvent event) {
-        if (!worlds.isSurvivalWorld(event.getBlock().getWorld())) {
+        if (!minigameWorld.test(event.getBlock().getWorld()) && !worlds.isSurvivalWorld(event.getBlock().getWorld())) {
             event.setCancelled(true);
         }
     }
@@ -713,7 +720,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onEntitySpawn(EntitySpawnEvent event) {
-        if (worlds.isSurvivalWorld(event.getLocation().getWorld())) {
+        if (minigameWorld.test(event.getLocation().getWorld()) || worlds.isSurvivalWorld(event.getLocation().getWorld())) {
             return;
         }
         if (event.getEntityType() == EntityType.TNT) {

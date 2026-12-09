@@ -1,104 +1,57 @@
 #!/usr/bin/env bash
-# Invoked by the school deployers while they hold the shared LAN update lock.
+# Called after a successful full hub deployment while holding the LAN update lock.
 set -euo pipefail
-umask 077
 
 action=$1
-hub=$2
-hub_unit=$3
-unit=hill175-minigames.service
+case "$action" in
+  retire) ;;
+  nightly|refresh|enable|bedrock)
+    # A deployer already running when Git updated its checkout can still call this path.
+    exit 0 ;;
+  *) exit 2 ;;
+esac
+hub_unit=$2
+legacy_unit=hill175-minigames.service
 user_units="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-runtime="$HOME/hill175-minigames"
-live="$runtime/plugins/HillMinigames.jar"
-candidate=build/minigames/HillMinigames.jar
+fragment="$user_units/$legacy_unit"
+legacy_runtime="$HOME/hill175-minigames"
+drop_in="$user_units/$hub_unit.d/minigames.conf"
 
-if [[ "$action" != enable && ! -f "$user_units/$unit" ]]; then
+[[ "$hub_unit" == hill175-ms-link-preview.service && -f "$fragment" && ! -L "$fragment" ]] || exit 0
+[[ "$(systemctl --user show "$legacy_unit" -p FragmentPath --value)" == "$fragment" &&
+   "$(systemctl --user show "$legacy_unit" -p WorkingDirectory --value)" == "$legacy_runtime" &&
+   ! -L "$legacy_runtime" ]] || exit 0
+grep -Fxq 'ExecStartPre=/usr/bin/python3 %h/hill175-minigames/check-access.py' "$fragment" || exit 0
+
+state=$(systemctl --user is-enabled "$legacy_unit" 2>/dev/null || true)
+if [[ "$state" != enabled && "$state" != enabled-runtime && ! -f "$drop_in" ]] &&
+    ! systemctl --user is-active --quiet "$legacy_unit"; then
   exit 0
 fi
 
-install_changed() {
-  local source=$1 target=$2 mode=$3 temporary
-  cmp -s "$source" "$target" && return 0
-  temporary=$(mktemp "${target}.XXXXXX")
-  if install -m "$mode" "$source" "$temporary" && mv -fT "$temporary" "$target"; then
-    return 0
+# The invocation check keeps a matching line from an earlier release from authorizing the stop.
+invocation=$(systemctl --user show "$hub_unit" -p InvocationID --value)
+[[ -n "$invocation" ]] || exit 0
+ready=0
+for attempt in {1..10}; do
+  systemctl --user is-active --quiet "$hub_unit" || break
+  [[ "$(systemctl --user show "$hub_unit" -p InvocationID --value)" == "$invocation" ]] || break
+  logs=$(journalctl --user -u "$hub_unit" "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --no-pager)
+  if [[ "$logs" == *"[Hill175] Minigame arena ready in the hub server."* && "$logs" == *"]: Done ("* ]]; then
+    ready=1
+    break
   fi
-  rm -f -- "$temporary"
-  return 1
-}
+  [[ "$attempt" == 10 ]] || sleep 2
+done
+if [[ "$ready" == 0 ]]; then
+  echo "Legacy minigame service retained until campus minigames are verified."
+  exit 0
+fi
 
-verify() {
-  local invocation logs deadline
-  invocation=$(systemctl --user show "$unit" -p InvocationID --value) || return 1
-  [[ -n "$invocation" ]] || return 1
-  deadline=$((SECONDS + 360))
-  while (( SECONDS < deadline )); do
-    systemctl --user is-active --quiet "$unit" || return 1
-    [[ "$(systemctl --user show "$unit" -p InvocationID --value)" == "$invocation" ]] || return 1
-    logs=$(journalctl --user -u "$unit" "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --no-pager |
-      sed -n '/\[HillMinigames\].*Minigame admission ready/p; /]: Done (/p; /Started Geyser on /p') || return 1
-    if [[ "$logs" == *"[HillMinigames]"*"Minigame admission ready"* &&
-          "$logs" == *"]: Done ("* && "$logs" == *"Started Geyser on "* ]] &&
-      ss -H -lnt '( sport = :25568 )' | grep -qF '10.99.47.102:25568' &&
-      ss -H -lnu '( sport = :19134 )' | grep -qF '10.99.47.102:19134'; then
-      return 0
-    fi
-    sleep 3
-  done
-  return 1
-}
-
-start_verified() {
-  if ! systemctl --user start "$unit" || ! verify; then
-    systemctl --user stop "$unit"
-    echo "Minigame startup verification failed. Check journalctl --user -u $unit." >&2
-    return 1
-  fi
-}
-
-case "$action" in
-  enable|refresh|bedrock)
-    online_mode=$4
-    paper=${5:-"$hub/paper.jar"}
-    [[ "$action" != bedrock ]] || candidate=$live
-    [[ -f "$candidate" ]] || { echo "Missing minigame plugin: $candidate." >&2; exit 1; }
-    [[ ! -L "$runtime" ]] || { echo "The minigame runtime cannot be a symlink." >&2; exit 1; }
-    mkdir -p "$runtime" "$user_units"
-    if [[ ! -f "$user_units/$unit" && -n "$(find "$runtime" -mindepth 1 -maxdepth 1 -print -quit)" && ! -f "$runtime/endpoints.env" ]]; then
-      echo "The minigame runtime exists and is unmanaged." >&2
-      exit 1
-    fi
-    python3 ops/configure-minigames.py "$hub" "$runtime" "$candidate" "$paper" "$online_mode" --check
-    if [[ -f "$user_units/$unit" ]]; then
-      systemctl --user stop "$unit"
-    fi
-    python3 ops/configure-minigames.py "$hub" "$runtime" "$candidate" "$paper" "$online_mode"
-    install_changed ops/systemd/hill175-minigames.service "$user_units/$unit" 0644
-    systemctl --user daemon-reload
-    start_verified
-    systemctl --user enable "$unit"
-    if [[ "$action" != bedrock ]]; then
-      mkdir -p "$user_units/$hub_unit.d"
-      printf '[Service]\nEnvironmentFile=%s\n' "$runtime/endpoints.env" > "$user_units/$hub_unit.d/minigames.conf"
-      systemctl --user daemon-reload
-    fi
-    ;;
-  nightly)
-    [[ -f "$candidate" && -f "$live" && ! -L "$live" ]]
-    if cmp -s "$candidate" "$live"; then
-      start_verified
-    else
-      systemctl --user stop "$unit"
-      install_changed "$live" "$live.previous" 0600
-      install_changed "$candidate" "$live" 0644
-      if ! start_verified; then
-        install_changed "$live.previous" "$live" 0644
-        start_verified
-        exit 1
-      fi
-      rm -- "$live.previous"
-    fi
-    ;;
-  *) exit 2 ;;
-esac
-echo "Minigame Paper is ready on TCP 25568 and UDP 19134."
+systemctl --user disable --now "$legacy_unit"
+if [[ -f "$drop_in" && ! -L "$drop_in" ]] &&
+    cmp -s "$drop_in" <(printf '[Service]\nEnvironmentFile=%s\n' "$legacy_runtime/endpoints.env"); then
+  mv --backup=numbered -T -- "$drop_in" "$drop_in.retired"
+  systemctl --user daemon-reload
+fi
+echo "Retired $legacy_unit. Its worlds and data remain at $legacy_runtime."

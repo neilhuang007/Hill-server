@@ -41,29 +41,28 @@ class MatchQueuesTest {
 
         queues.join(Minigame.BLOCK_PARTY, UUID.randomUUID());
         queues.join(Minigame.TNT_JUMP, first);
-        assertNull(queues.next());
+        assertNull(queues.next(game -> true));
 
         queues.join(Minigame.TNT_JUMP, UUID.randomUUID());
         queues.join(Minigame.BLOCK_PARTY, UUID.randomUUID());
-        assertEquals(Minigame.TNT_JUMP, queues.next());
+        assertEquals(Minigame.TNT_JUMP, queues.next(game -> true));
 
         queues.leave(first);
         queues.join(Minigame.TNT_JUMP, first);
-        assertEquals(Minigame.BLOCK_PARTY, queues.next());
+        assertEquals(Minigame.BLOCK_PARTY, queues.next(game -> true));
     }
 
     @Test
-    void letsAnotherReadyGameTryAfterDispatchFails() {
+    void startsAnotherReadyGameWhileOneArenaIsOccupied() {
         MatchQueues queues = new MatchQueues();
         List<UUID> spleef = List.of(UUID.randomUUID(), UUID.randomUUID());
         spleef.forEach(player -> queues.join(Minigame.SPLEEF, player));
         queues.join(Minigame.TNT_RUN, UUID.randomUUID());
         queues.join(Minigame.TNT_RUN, UUID.randomUUID());
 
-        assertEquals(Minigame.SPLEEF, queues.next());
-        queues.defer(Minigame.SPLEEF);
+        assertEquals(Minigame.SPLEEF, queues.next(game -> true));
 
-        assertEquals(Minigame.TNT_RUN, queues.next());
+        assertEquals(Minigame.TNT_RUN, queues.next(game -> game != Minigame.SPLEEF));
         assertEquals(spleef, queues.roster(Minigame.SPLEEF));
     }
 }

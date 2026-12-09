@@ -19,7 +19,7 @@ replace_jar() {
 }
 
 restart_and_verify() {
-  local invocation logs deadline
+  local invocation logs deadline inspect_minigames=${1:-0}
   systemctl --user restart "$unit" || return 1
   invocation=$(systemctl --user show "$unit" -p InvocationID --value) || return 1
   [[ -n "$invocation" ]] || return 1
@@ -28,9 +28,13 @@ restart_and_verify() {
     systemctl --user is-active --quiet "$unit" || return 1
     [[ "$(systemctl --user show "$unit" -p InvocationID --value)" == "$invocation" ]] || return 1
     logs=$(journalctl --user -u "$unit" "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --no-pager |
-      sed -n '/\[Hill175\].*enabled with Microsoft school verification\./p; /]: Done (/p') || return 1
+      sed -n '/\[Hill175\].*enabled with Microsoft school verification\./p; /Available minigames:/p; /]: Done (/p') || return 1
     if [[ "$logs" == *"[Hill175]"*"enabled with Microsoft school verification."* &&
           "$logs" == *"]: Done ("* ]]; then
+      if [[ "$inspect_minigames" == 1 && "$logs" == *"Available minigames:"* ]]; then
+        echo "$logs" >&2
+        return 1
+      fi
       return 0
     fi
     sleep 3
@@ -91,7 +95,7 @@ restore_previous() {
 
 # Read the whole operation before git pull can replace the script.
 main() {
-  local action=${1:---apply} repo runtime revision installed_digest candidate_digest
+  local action=${1:---apply} repo runtime revision installed_digest candidate_digest installed_plugins=
   local -a jars
   [[ $# -le 1 && ( "$action" == --check || "$action" == --apply ) ]] || {
     echo "Usage: mctest-nightly.sh [--check | --apply]" >&2; return 2
@@ -130,20 +134,26 @@ main() {
   sync_site "$action" || true
 
   installed_digest=$(sha256sum < "$live_jar" | cut -d' ' -f1)
-  local minigames_unit="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/hill175-minigames.service"
-  if [[ -f "$state/verified" && "$(<"$state/verified")" == "$revision $installed_digest" &&
-        ( ! -f "$minigames_unit" || -f "$state/minigames-verified" ) ]]; then
-    echo "Already deployed $revision. Paper is current."
-    return 0
+  if [[ -f "$state/verified" && "$(<"$state/verified")" == "$revision $installed_digest" ]]; then
+    if [[ "$action" == --check ]]; then
+      echo "Already deployed $revision. Paper is current."
+      return 0
+    fi
+    if installed_plugins=$(python3 ops/install-minigame-plugins.py --offline --plugins "$runtime/plugins"); then
+      if [[ -z "$installed_plugins" ]]; then
+        bash ops/mctest-minigames.sh retire "$unit"
+        echo "Already deployed $revision. Paper is current."
+        return 0
+      fi
+      echo "$installed_plugins"
+    fi
   fi
   bash ./gradlew --no-daemon --max-workers=2 -q clean test jar
   shopt -s nullglob
   jars=(build/libs/*.jar)
   [[ ${#jars[@]} == 1 ]] || { echo "Expected one Hill175 plugin jar." >&2; return 1; }
   candidate_digest=$(sha256sum < "${jars[0]}" | cut -d' ' -f1)
-  if [[ "$installed_digest" == "$candidate_digest" ]]; then
-    echo "The installed plugin matches $revision. No restart needed."
-  elif [[ -f "$state/rejected" && "$(<"$state/rejected")" == "$candidate_digest" ]]; then
+  if [[ "$installed_digest" != "$candidate_digest" && -f "$state/rejected" && "$(<"$state/rejected")" == "$candidate_digest" ]]; then
     echo "This plugin build previously failed startup. Waiting for a changed build." >&2
     return 1
   elif [[ "$action" == --check ]]; then
@@ -151,34 +161,33 @@ main() {
     return 0
   else
     systemctl --user is-active --quiet "$unit" || { echo "Paper stopped during the build. Deferring."; return 0; }
-    mkdir -p "$state"
-    install -m 0600 "$live_jar" "$backup.tmp"
-    mv -fT "$backup.tmp" "$backup"
-    replace_jar "${jars[0]}"
-    if ! restart_and_verify; then
-      echo "Startup verification failed for $revision." >&2
-      restore_previous
-      printf '%s\n' "$candidate_digest" > "$state/rejected.tmp"
-      mv -fT "$state/rejected.tmp" "$state/rejected"
-      return 1
+    local dependency_install
+    dependency_install=$(python3 ops/install-minigame-plugins.py --offline --plugins "$runtime/plugins")
+    [[ -z "$dependency_install" ]] || echo "$dependency_install"
+    if [[ "$installed_digest" == "$candidate_digest" && -z "$installed_plugins$dependency_install" ]]; then
+      echo "The installed plugin matches $revision. No restart needed."
+    else
+      mkdir -p "$state"
+      install -m 0600 "$live_jar" "$backup.tmp"
+      mv -fT "$backup.tmp" "$backup"
+      replace_jar "${jars[0]}"
+      if ! restart_and_verify 1; then
+        echo "Startup verification failed for $revision." >&2
+        restore_previous
+        printf '%s\n' "$candidate_digest" > "$state/rejected.tmp"
+        mv -fT "$state/rejected.tmp" "$state/rejected"
+        return 1
+      fi
+      rm -- "$backup"
+      rm -f -- "$state/rejected"
+      echo "Deployed $revision. Paper and the school plugin are ready."
     fi
-    rm -- "$backup"
-    rm -f -- "$state/rejected"
-    echo "Deployed $revision. Paper and the school plugin are ready."
   fi
   if [[ "$action" == --apply ]]; then
     mkdir -p "$state"
-    if [[ -f "$minigames_unit" ]]; then
-      bash ops/mctest-minigames.sh nightly "$runtime" "$unit"
-      touch "$state/minigames-verified"
-    else
-      rm -f -- "$state/minigames-verified"
-    fi
+    bash ops/mctest-minigames.sh retire "$unit"
     printf '%s %s\n' "$revision" "$candidate_digest" > "$state/verified.tmp"
     mv -fT "$state/verified.tmp" "$state/verified"
-  elif [[ -f "$minigames_unit" ]] &&
-       ! cmp -s build/minigames/HillMinigames.jar "$HOME/hill175-minigames/plugins/HillMinigames.jar"; then
-    echo "A minigame plugin update is ready for the next nightly run."
   fi
 }
 

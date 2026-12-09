@@ -6,7 +6,7 @@
 #   .\ops\deploy-mctest.ps1 -SkipLobby           # keep the lobby already on the VM
 #   .\ops\deploy-mctest.ps1 -BedrockOnly         # only Geyser, Floodgate, ViaVersion, configs and the Bedrock pack
 #   .\ops\deploy-mctest.ps1 -CheckOnly           # only test the connection and the checkout
-#   .\ops\deploy-mctest.ps1 -EnableMinigames    # provision or refresh dedicated Minigame Paper
+# The EnableMinigames switch is accepted for compatibility. Campus minigames are enabled by default.
 # The Bedrock pack is built from the pushed origin/main, the same revision the VM installs.
 param(
     [string]$Lobby = (Join-Path $PSScriptRoot '..\runtime\lobby-red-spawn\hill_auth'),
@@ -44,8 +44,6 @@ $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $stage = "hill175-staging/deploy-$stamp"
 Invoke-Remote "mkdir -p ~/$stage"
 $arguments = @()
-if ($EnableMinigames -and $BedrockOnly) { throw 'A full update is required to enable minigames.' }
-if ($EnableMinigames) { $arguments += '--enable-minigames' }
 if ($BedrockOnly) { $arguments += '--bedrock-only' }
 if (-not $SkipLobby -and -not $BedrockOnly) {
     py -3 (Join-Path $root 'ops\check-world-template.py') $Lobby

@@ -15,6 +15,9 @@ packet-replay:
   enabled: false
   max-recorders: 32
 
+minigames:
+  enabled: true
+
 incident-replay:
   enabled: true
 

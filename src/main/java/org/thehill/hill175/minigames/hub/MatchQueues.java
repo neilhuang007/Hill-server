@@ -5,6 +5,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Predicate;
 
 final class MatchQueues {
     static final int MINIMUM = 2;
@@ -45,9 +46,7 @@ final class MatchQueues {
 
     List<UUID> players() { return queues.values().stream().flatMap(LinkedHashSet::stream).toList(); }
 
-    Minigame next() { return ready.isEmpty() ? null : ready.getFirst(); }
-
-    void defer(Minigame game) {
-        if (ready.remove(game)) ready.add(game);
+    Minigame next(Predicate<Minigame> available) {
+        return ready.stream().filter(available).findFirst().orElse(null);
     }
 }

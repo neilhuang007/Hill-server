@@ -11,7 +11,28 @@ repositories {
     }
 }
 
+val pluginCache = layout.projectDirectory.dir("runtime/minigame-libs")
+val minigamePlugins = tasks.register<Exec>("fetchMinigamePlugins") {
+    val windows = System.getProperty("os.name").startsWith("Windows")
+    commandLine(if (windows) listOf("py", "-3", "ops/install-minigame-plugins.py")
+                else listOf("python3", "ops/install-minigame-plugins.py"))
+    if (gradle.startParameter.isOffline) args("--offline")
+    inputs.files("ops/install-minigame-plugins.py", "server-assets/minigames/plugins.json")
+    outputs.dir(pluginCache)
+}
+
+// Standalone plugins bundle older Adventure classes. Only their own API belongs on Hill's compile path.
+val minigameApi by tasks.registering(Sync::class) {
+    dependsOn(minigamePlugins)
+    val manifest = providers.fileContents(layout.projectDirectory.file("server-assets/minigames/plugins.json")).asText.get()
+    val plugins = groovy.json.JsonSlurper().parseText(manifest) as List<*>
+    for (entry in plugins) from(zipTree(pluginCache.file((entry as Map<*, *>)["file"] as String)))
+    include("io/github/a5h73y/parkour/**", "dev/yours4nty/**", "net/xtb7/jumpPad/**", "de/leonhard/storage/**")
+    into(layout.buildDirectory.dir("minigame-api"))
+}
+
 dependencies {
+    val gameApis = files(minigameApi)
     implementation("net.kyori:adventure-nbt:5.2.0")
     implementation("at.yawk.lz4:lz4-java:1.11.2")
     implementation("com.nimbusds:oauth2-oidc-sdk:11.38.2")
@@ -24,6 +45,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter")
     testImplementation("org.mockito:mockito-core:5.23.0")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    compileOnly(gameApis)
+    testRuntimeOnly(gameApis)
 }
 
 java {
@@ -31,28 +54,8 @@ java {
     targetCompatibility = JavaVersion.VERSION_25
 }
 
-val minigamesJar by tasks.registering(Jar::class) {
-    archiveFileName.set("HillMinigames.jar")
-    destinationDirectory.set(layout.buildDirectory.dir("minigames"))
-    isPreserveFileTimestamps = false
-    isReproducibleFileOrder = true
-    from(sourceSets.main.get().output.classesDirs) {
-        include("org/thehill/hill175/minigames/arena/**", "org/thehill/hill175/minigames/transport/**")
-        exclude("org/thehill/hill175/minigames/transport/HubTransport*.class")
-    }
-    from("src/minigames/resources") {
-        expand("version" to project.version)
-    }
-}
-
 tasks {
     jar {
-        finalizedBy(minigamesJar)
-        exclude(
-            "org/thehill/hill175/minigames/arena/**",
-            "org/thehill/hill175/minigames/transport/MinigameServerPlugin*.class",
-            "org/thehill/hill175/minigames/transport/Arrivals*.class"
-        )
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         from(configurations.runtimeClasspath.get().map { if (it.isDirectory) it else zipTree(it) })
         configurations.runtimeClasspath.get().filter { it.extension == "jar" }.forEach { dependency ->

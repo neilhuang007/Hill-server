@@ -21,7 +21,6 @@ BEDROCK_PACK=""
 JAVA_OFFLINE_PASSWORDS=0
 RUN_TESTS=0
 BEDROCK_ONLY=0
-ENABLE_MINIGAMES=0
 MAP_SHA1=""
 LOCK="${HOME}/hill175-staging/lan-update.lock"
 
@@ -34,14 +33,10 @@ while [[ $# -gt 0 ]]; do
     --tests) RUN_TESTS=1; shift ;;
     --java-offline-passwords) JAVA_OFFLINE_PASSWORDS=1; shift ;;
     --bedrock-only) BEDROCK_ONLY=1; shift ;;
-    --enable-minigames) ENABLE_MINIGAMES=1; shift ;;
+    --enable-minigames) shift ;; # Kept for older deploy callers. The hub config controls minigames.
     *) echo "Unknown option: $1" >&2; exit 2 ;;
   esac
 done
-if [[ "${ENABLE_MINIGAMES}" == 1 && "${BEDROCK_ONLY}" == 1 ]]; then
-  echo "A full update is required to enable minigames." >&2
-  exit 2
-fi
 
 SOURCE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${SOURCE}"
@@ -194,14 +189,10 @@ if (( ${#problems[@]} )); then
   exit 1
 fi
 
-minigames_action=refresh
-[[ "${ENABLE_MINIGAMES}" != 1 ]] || minigames_action=enable
-[[ "${BEDROCK_ONLY}" != 1 ]] || minigames_action=bedrock
-online_mode="$(sed -n 's/^online-mode=//p' "${RUNTIME}/server.properties" | tail -n1)"
-[[ "${JAVA_OFFLINE_PASSWORDS}" != 1 ]] || online_mode=false
-bash ops/mctest-minigames.sh "${minigames_action}" "${RUNTIME}" "${UNIT}" "${online_mode:-true}" "${HILL175_MINIGAMES_PAPER:-}"
-
 step "Install"
+if [[ "${BEDROCK_ONLY}" == 0 ]]; then
+  python3 ops/install-minigame-plugins.py --offline --plugins "${RUNTIME}/plugins"
+fi
 log="${RUNTIME}/logs/latest.log"
 previous_log="$(stat -c %i "${log}" 2>/dev/null || echo none)"
 systemctl --user stop "${UNIT}"
@@ -212,20 +203,6 @@ if [[ "${BEDROCK_ONLY}" == 0 ]]; then
   if [[ "${JAVA_OFFLINE_PASSWORDS}" == 1 ]]; then
     cp -p "${RUNTIME}/server.properties" "${RUNTIME}/plugins/Hill175/config.yml" "${RUNTIME}/assets/deploy-backups/${stamp}/"
     python3 ops/configure-offline-java.py "${RUNTIME}" --apply
-  fi
-  if [[ -f "${XDG_CONFIG_HOME:-${HOME}/.config}/systemd/user/${UNIT}.d/minigames.conf" ]]; then
-    python3 - "${RUNTIME}/server.properties" <<'PY'
-import runpy
-from pathlib import Path
-import sys
-
-helpers = runpy.run_path("ops/configure-offline-java.py")
-path = Path(sys.argv[1])
-before = path.read_text(encoding="utf-8")
-after = helpers["setting"](before, "accepts-transfers", "true")
-if after != before:
-    helpers["replace_file"](path, after, path.stat().st_mode & 0o777)
-PY
   fi
   install -m 0644 "${JAR}" "${RUNTIME}/plugins/Hill175.jar"
 fi
@@ -268,16 +245,24 @@ for _ in $(seq 1 180); do
   systemctl --user is-active --quiet "${UNIT}" || { echo "${UNIT} stopped during startup." >&2; tail -n 40 "${log}" >&2; exit 1; }
   sleep 2
 done
-grep -q 'Done (' "${log}" || { echo "Paper did not finish starting." >&2; exit 1; }
+[[ "$(stat -c %i "${log}" 2>/dev/null || echo none)" != "${previous_log}" ]] && grep -q 'Done (' "${log}" || {
+  echo "Paper did not finish starting." >&2; exit 1;
+}
 grep -E 'Loading Geyser version|Started Geyser|to boot Floodgate|ERROR.*(Geyser|floodgate|pack)' "${log}" | tail -n 6 || true
 python3 ops/check-startup-log.py "${log}" || echo "Review the startup log lines above."
-ss -H -lnt "( sport = :${JAVA_PORT} )" | grep -q . && echo "Java TCP ${JAVA_PORT} listening." || echo "PROBLEM: Java TCP ${JAVA_PORT} is not listening." >&2
-ss -H -lnu "( sport = :${BEDROCK_PORT} )" | grep -q . && echo "Bedrock UDP ${BEDROCK_PORT} listening." || echo "PROBLEM: Bedrock UDP ${BEDROCK_PORT} is not listening." >&2
+ss -H -lnt "( sport = :${JAVA_PORT} )" | grep -q . && echo "Java TCP ${JAVA_PORT} listening." || problem "Java TCP ${JAVA_PORT} is not listening."
+ss -H -lnu "( sport = :${BEDROCK_PORT} )" | grep -q . && echo "Bedrock UDP ${BEDROCK_PORT} listening." || problem "Bedrock UDP ${BEDROCK_PORT} is not listening."
 python3 ops/install-bedrock.py verify --runtime "${RUNTIME}" --port "${BEDROCK_PORT}" \
   --lan-address "${LAN_ADDRESS}" ${BEDROCK_PACK:+--pack "${BEDROCK_PACK}"}
 grep -E 'Installed hill_auth|Campus map pack|Hill175.*(enabled|ready)' "${log}" | tail -n 5 || true
+(( ${#problems[@]} == 0 )) || exit 1
 if [[ "${BEDROCK_ONLY}" == 1 ]]; then
   echo; echo "Deployed the Bedrock layer from ${LOCAL} to ${UNIT}. Previous Bedrock files are under ${RUNTIME}/assets/bedrock-backups."
 else
+  if grep -Fq 'Available minigames:' "${log}"; then
+    grep -F 'Available minigames:' "${log}" >&2
+    exit 1
+  fi
+  bash ops/mctest-minigames.sh retire "${UNIT}"
   echo; echo "Deployed ${LOCAL} to ${UNIT}. Previous jar and lobby template: ${RUNTIME}/assets/deploy-backups/${stamp}"
 fi

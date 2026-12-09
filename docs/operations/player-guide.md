@@ -104,16 +104,17 @@ The visit is read-only. `/hub` returns you to the hub. The first time you arrive
 
 ## Play minigames
 
-Sign in and click the **Minigames** guide in the hub. Choose one of four games.
+After signing in, use the **Minigames** guide in the hub. On Java, right click the guide. On Bedrock, use your normal interact control. Choose one of five games.
 
 * **Spleef**. Use your shovel to remove snow beneath your opponents. The last player standing wins.
-* **TNT Jump**. Use the Blast Charge to jump between platforms. Land on each checkpoint in order and reach the gold finish first.
+* **TNT Jump**. Step on a pressure plate to launch yourself. Use your spare plates on bare TNT. The starting deck drops after four seconds, and each triggered TNT tile disappears without exploding. Outlast the other players.
 * **TNT Run**. The floor crumbles behind you. Keep moving across three layers and be the last player standing.
-* **Block Party**. Stand on the announced wool color before the other colors disappear. Each round gives you less time.
+* **Block Party**. Watch the changing floor and listen for the music to stop. Find the called color before the other tiles disappear. Later rounds give you less time to react.
+* **Parkour**. Race through the first ten levels of Parkour Masters by Nordic_Studios. Land on the emerald checkpoint decks in order and reach the gold finish. If you fall, you return to your last checkpoint.
 
 Each match takes two to eight players. When the arena is free and at least two players have queued for the same game, a ten second countdown begins. Your inventory switches to an **Exit Queue** barrier. Use it to leave the queue, restore your items and regain access to your personal campus.
 
-Minecraft transfers you to the game server automatically. When the match ends, both players and spectators return to the Hill server. You can also leave early with `/hub` or `/leave`. Complete the usual hub sign in to continue.
+The round takes place in an arena world on the Hill server. Players and spectators return to the hub with their items when the round ends. You can leave early with `/hub` or `/leave`.
 
 ## Development demo
 

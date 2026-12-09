@@ -17,7 +17,7 @@ repository root unless instructed otherwise.
 | `stage-world-template.ps1` | Copy a world save or exported ZIP into a designated map folder without player data |
 | `package-deployment-assets.py` | Package explicitly chosen campus, hub and optional lobby folders for IT |
 | `update-server.sh` | Check/apply GitHub changes using the existing backup and installer workflow |
-| `deploy-mctest.ps1 -EnableMinigames` | Provision the dedicated school [Minigame server](../docs/operations/minigame-server.md) |
+| `deploy-mctest.ps1` | Deploy the school hub and its [campus minigames](../docs/operations/minigame-server.md) |
 | `enable-auto-update.sh` | Enable the optional 04:00 server-time update timer after initial deployment |
 | `prepare-local-campus-template.ps1` | Validate the campus already placed in the local runtime folder |
 | `prepare-smoke-bot.ps1` | Stage the pinned Mineflayer compatibility fork |
