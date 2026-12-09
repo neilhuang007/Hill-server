@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <meta name="theme-color" content="#171615" />
+        <meta name="description" content="Daily Minecraft server connections and campus website page loads for The Hill School." />
+        <title>Campus Activity | Hill School Minecraft Edition</title>
+        <link rel="icon" href="/admin/password?asset=icon" type="image/svg+xml" />
+        <link rel="stylesheet" href="/admin/password?asset=css" />
+        <script src="/admin/password?asset=js" defer></script>
+    </head>
+    <body>
+        <a class="skip-link" href="#main">Skip to activity</a>
+        <header class="site-header">
+            <div class="wrap site-nav">
+                <span>Hill School Minecraft Edition</span>
+                <span>Staff dashboard</span>
+            </div>
+        </header>
+        <main class="wrap" id="main" tabindex="-1">
+            <header class="intro">
+                <p class="eyebrow">THE HILL SCHOOL · MINECRAFT</p>
+                <h1>Campus Activity</h1>
+                <p>See how often players connect to the Minecraft server and how often the campus website loads.</p>
+            </header>
+            <section class="controls" aria-label="Activity controls">
+                <div class="range-buttons" role="group" aria-label="Date range">
+                    <button class="block-button range-button" type="button" data-days="7" aria-pressed="false">7 days</button>
+                    <button class="block-button range-button" type="button" data-days="30" aria-pressed="true">30 days</button>
+                </div>
+                <button class="block-button" id="refresh" type="button">Refresh data</button>
+            </section>
+            <p class="load-status" id="load-status" role="status"></p>
+            <noscript><p>Enable JavaScript to load the activity dashboard.</p></noscript>
+            <div id="activity" hidden>
+                <section class="trends" aria-labelledby="trends-title">
+                    <h2 id="trends-title">Player growth &amp; activity</h2>
+                    <p id="period" class="period"></p>
+                    <div class="charts">
+                        <figure class="chart growth-chart" id="player-growth">
+                            <figcaption>
+                                <h3>Total players over time</h3>
+                                <p class="growth-total" id="growth-total"></p>
+                                <p class="growth-change" id="growth-change"></p>
+                                <p>First-time game accounts since tracking began. Returning players don’t increase the total.</p>
+                            </figcaption>
+                            <div id="growth-chart"></div>
+                        </figure>
+                        <figure class="chart">
+                            <figcaption>
+                                <h3>Player joins per day</h3>
+                                <ul class="legend">
+                                    <li><span class="key key-primary" aria-hidden="true"></span>All joins</li>
+                                    <li><span class="key key-secondary" aria-hidden="true"></span>First-time joins</li>
+                                </ul>
+                            </figcaption>
+                            <div id="game-chart"></div>
+                        </figure>
+                        <figure class="chart">
+                            <figcaption>
+                                <h3>Website views per day</h3>
+                                <ul class="legend">
+                                    <li><span class="key key-primary" aria-hidden="true"></span>Homepage</li>
+                                    <li><span class="key key-secondary" aria-hidden="true"></span>Campus tour</li>
+                                </ul>
+                            </figcaption>
+                            <div id="web-chart"></div>
+                        </figure>
+                    </div>
+                    <p class="graph-note">Each point is one UTC day. Gaps mean no data was reported. An open circle marks today’s count so far.</p>
+                </section>
+                <section class="sources" aria-labelledby="sources-title">
+                    <h2 id="sources-title" class="visually-hidden">Data availability</h2>
+                    <div class="source">
+                        <h3>Minecraft server</h3>
+                        <p id="game-source"></p>
+                    </div>
+                    <div class="source">
+                        <h3>Campus website</h3>
+                        <p id="web-source"></p>
+                    </div>
+                </section>
+                <section class="overview" aria-labelledby="overview-title">
+                    <h2 id="overview-title">Activity overview</h2>
+                    <p class="range-note">Dates use UTC. Today is in progress, and unreported days are excluded from totals.</p>
+                    <div class="summary">
+                        <div class="metric">
+                            <h3>Server joins</h3>
+                            <p class="metric-value" id="joins-total"></p>
+                            <p class="metric-coverage" id="joins-coverage"></p>
+                            <p>Connections, including rejoins. Not sign-ins.</p>
+                        </div>
+                        <div class="metric">
+                            <h3>First joins</h3>
+                            <p class="metric-value" id="firstJoins-total"></p>
+                            <p class="metric-coverage" id="firstJoins-coverage"></p>
+                            <p>First-time game accounts, as reported by Bukkit.</p>
+                        </div>
+                        <div class="metric">
+                            <h3>Homepage views</h3>
+                            <p class="metric-value" id="homeViews-total"></p>
+                            <p class="metric-coverage" id="homeViews-coverage"></p>
+                            <p>Homepage requests that reached the website origin.</p>
+                        </div>
+                        <div class="metric">
+                            <h3>Tour views</h3>
+                            <p class="metric-value" id="tourViews-total"></p>
+                            <p class="metric-coverage" id="tourViews-coverage"></p>
+                            <p>Tour page requests that reached the website origin.</p>
+                        </div>
+                    </div>
+                </section>
+                <section aria-labelledby="counts-title">
+                    <h2 id="counts-title">Daily counts</h2>
+                    <p id="counts-note">An em dash means no data was reported. Website views count GET page loads that reached the origin, not unique people. Cached page loads may not be counted.</p>
+                    <div class="table-region" tabindex="0" role="region" aria-labelledby="counts-title">
+                        <table aria-describedby="counts-note">
+                            <thead>
+                                <tr>
+                                    <th scope="col">Date (UTC)</th>
+                                    <th scope="col">Total players to date</th>
+                                    <th scope="col">Server joins</th>
+                                    <th scope="col">First joins</th>
+                                    <th scope="col">Homepage views</th>
+                                    <th scope="col">Tour views</th>
+                                </tr>
+                            </thead>
+                            <tbody id="daily-counts"></tbody>
+                        </table>
+                    </div>
+                </section>
+            </div>
+        </main>
+    </body>
+</html>

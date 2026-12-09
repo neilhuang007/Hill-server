@@ -84,6 +84,7 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.monitoring.DailyCounters;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
 
@@ -111,6 +112,7 @@ public final class ServerListener implements Listener {
     private final CompetitionModule competition;
     private final MenuModule menus;
     private final WorldModule worlds;
+    private final DailyCounters gameActivity;
     private final Map<UUID, Instant> lastDenialMessage = new HashMap<>();
     private final Set<UUID> survivalDeaths = new HashSet<>();
     private Predicate<World> minigameWorld = world -> false;
@@ -143,14 +145,22 @@ public final class ServerListener implements Listener {
     }
 
     public ServerListener(JavaPlugin plugin, CompetitionModule competition, MenuModule menus, WorldModule worlds) {
+        this(plugin, competition, menus, worlds, null);
+    }
+
+    public ServerListener(JavaPlugin plugin, CompetitionModule competition, MenuModule menus, WorldModule worlds,
+                          DailyCounters gameActivity) {
         this.plugin = plugin;
         this.competition = competition;
         this.menus = menus;
         this.worlds = worlds;
+        this.gameActivity = gameActivity;
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onJoin(PlayerJoinEvent event) {
+        // Counts join events and first-ever joins for the staff activity dashboard. No player identity is stored.
+        if (gameActivity != null) gameActivity.increment(1, event.getPlayer().hasPlayedBefore() ? 0 : 1);
         event.joinMessage(competition.usesMicrosoftAuthentication() ? null
                 : Component.text(event.getPlayer().getName() + " joined the Hill: Minecraft Edition server.", NamedTextColor.GRAY));
         competition.handleJoin(event.getPlayer());

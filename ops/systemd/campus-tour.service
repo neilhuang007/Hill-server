@@ -4,7 +4,9 @@ After=network.target
 
 [Service]
 WorkingDirectory=%h/campus-tour/current
-ExecStart=/opt/java25/bin/java -Xmx192m -jar site.jar . 8788 runtime/gallery-assets/campus-site
+# The last two paths are the website's own counters and the counters Paper writes for the staff dashboard.
+Environment=HILL175_ACTIVITY_ADMIN_ENABLED=true
+ExecStart=/opt/java25/bin/java -Xmx192m -jar site.jar . 8788 runtime/gallery-assets/campus-site %h/.local/state/hill175-activity/web.tsv %h/hill175-ms-link-preview/plugins/Hill175/activity/game.tsv
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true

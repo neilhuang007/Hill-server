@@ -35,6 +35,24 @@ On the school network, open [the campus homepage](https://minecraft.thehill.org/
 
 For a new release of the rendered assets, extract the website archive into `runtime/gallery-assets` inside a fresh release directory and verify its `SHA256SUMS`. From the pulled checkout, run `JAVA_HOME=/opt/java25 bash ops/build-campus-tour.sh /path/to/release/site.jar`. Point `~/campus-tour/current` at the verified release and restart the tour user service. After that, the [nightly update](automatic-updates.md) rebuilds `site.jar` from GitHub `main` and restarts only the tour when the pages or site code change, so homepage edits go live by the next morning without a manual deploy. The tour unit is in `ops/systemd/campus-tour.service`. The school nginx configuration is in `ops/nginx/mctest-campus.conf`.
 
+## Activity dashboard
+
+On the school network, staff open the dashboard at **`https://minecraft.thehill.org/admin/password`**. `password` is a literal part of the path, not the credential. nginx asks for a dashboard login with HTTPS Basic authentication. `/admin`, `/admin/`, `/activity/` and `/api/activity` return 404. The dashboard shows 7- and 30-day totals, trends and a daily table, styled with the bundled Minecraft fonts and the [Mojang web theme](https://github.com/Mojang/web-theme-bootstrap). It contacts no outside site.
+
+- **Server joins** counts Paper player join events, including reconnects before school sign in. **First joins** is the subset where Paper reports that the account has never played on this server. **Total players over time** adds up those first joins. It counts first-time game accounts, not distinct students or successful sign-ins.
+- **Homepage views** and **tour views** count successful `GET /` and `GET /visit/` page responses, including reloads and bots. Asset loads, `HEAD`, health checks, dashboard views, sign-in pages and downloads are not counted.
+- Counting starts when the updated software runs. Each source keeps 90 UTC days, saves about once a minute and on clean shutdown. A day with no observations from a source shows as missing, not zero. No IP addresses, names, account identifiers or cookies are stored.
+
+Paper writes `plugins/Hill175/activity/game.tsv` in its runtime. The tour keeps its own counts in `~/.local/state/hill175-activity/web.tsv` and serves the dashboard on `127.0.0.1:8793`. `ops/systemd/campus-tour.service` passes both paths and sets `HILL175_ACTIVITY_ADMIN_ENABLED=true`; without both, the dashboard listener stays off. A local preview never opens it. After installing a changed unit, run `systemctl --user daemon-reload` and restart the tour.
+
+To publish the dashboard through nginx, or to add or change a staff login, run this on the VM as an operator. It asks for the sudo password and then the new dashboard password:
+
+```sh
+sudo bash ~/hill175-staging/ms-link-source/ops/install-activity-admin.sh staff-name
+```
+
+The script adds the rate-limit zone (`ops/nginx/hill175-activity-zone.conf`) and the dashboard locations (`ops/nginx/hill175-activity-admin.conf`) to the existing site, writes the login to `/etc/nginx/hill175-activity.htpasswd`, and reloads nginx. If `nginx -t` fails, it restores the previous files. Use a separate dashboard password, not a game administrator password, and never put it in a URL or in Git.
+
 ## Browser routes and boundaries
 
 - `/` shows how to join; `/theme/` serves the shared sign in theme (stylesheets and Minecraft fonts from `auth/assets`); `/visit/` contains the interactive tour; `/map/` serves the static BlueMap viewer. Same-origin `/map/` gets the viewer's scoped browser-policy exceptions. No real player or marker files are served; the viewer's poll endpoints return empty placeholders.

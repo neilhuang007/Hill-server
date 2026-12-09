@@ -42,6 +42,8 @@ public final class CampusSiteServer implements AutoCloseable {
     private final CampusSiteFiles campusSite;
     private final int configuredPort;
     private final ThreadPoolExecutor workers;
+    private final CampusActivity activity;
+    private final boolean adminEnabled;
     private HttpServer server;
     private boolean isClosed;
 
@@ -50,6 +52,14 @@ public final class CampusSiteServer implements AutoCloseable {
     }
 
     public CampusSiteServer(int port, Path assetDirectory, Path campusDirectory) {
+        this(port, assetDirectory, campusDirectory, null, false);
+    }
+
+    /** With activity, counts page views; with adminEnabled, also opens the staff dashboard origin on loopback. */
+    public CampusSiteServer(int port, Path assetDirectory, Path campusDirectory, CampusActivity activity, boolean adminEnabled) {
+        if (adminEnabled && activity == null) throw new IllegalArgumentException("Activity is required for the admin origin.");
+        this.activity = activity;
+        this.adminEnabled = adminEnabled;
         if (port < 0 || port > 65535) throw new IllegalArgumentException("Campus site port must be 0..65535.");
         configuredPort = port;
         this.assetDirectory = Objects.requireNonNull(assetDirectory, "Campus site asset directory is required.").toAbsolutePath().normalize();
@@ -64,11 +74,19 @@ public final class CampusSiteServer implements AutoCloseable {
     public synchronized void start() throws IOException {
         if (isClosed) throw new IllegalStateException("Campus site service is closed.");
         if (server != null) throw new IllegalStateException("Campus site service is already started.");
-        HttpServer created = HttpServer.create(new InetSocketAddress("127.0.0.1", configuredPort), 32);
-        created.createContext("/", this::handle);
-        created.setExecutor(workers);
-        created.start();
-        server = created;
+        try {
+            server = HttpServer.create(new InetSocketAddress("127.0.0.1", configuredPort), 32);
+            server.createContext("/", this::handle);
+            server.setExecutor(workers);
+            if (activity != null) {
+                activity.start();
+                if (adminEnabled) activity.startAdmin(workers);
+            }
+            server.start();
+        } catch (IOException | RuntimeException exception) {
+            close();
+            throw exception;
+        }
     }
 
     public synchronized int port() {
@@ -102,8 +120,14 @@ public final class CampusSiteServer implements AutoCloseable {
         if (exchange.getRequestURI().getRawQuery() != null) { notFound(exchange); return; }
         if (path.equals("/health")) { respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"ok\"}"); return; }
         if (path.equals("/robots.txt")) { respond(exchange, 200, "text/plain; charset=utf-8", "User-agent: *\nDisallow: /\n"); return; }
-        if (path.equals("/")) { resource(exchange, "/campus-site/landing.html", "text/html; charset=utf-8"); return; }
-        if (path.equals("/visit/")) { resource(exchange, "/campus-site/visit.html", "text/html; charset=utf-8"); return; }
+        if (path.equals("/") || path.equals("/visit/")) {
+            boolean tour = path.equals("/visit/");
+            String page = tour ? "/campus-site/visit.html" : "/campus-site/landing.html";
+            if (resource(exchange, page, "text/html; charset=utf-8") && activity != null && exchange.getRequestMethod().equals("GET")) {
+                activity.pageView(tour);
+            }
+            return;
+        }
         if (campusSite.serve(exchange, path)) return;
         if (path.equals("/campus-pack.zip") || path.equals("/campus-map.png")) { campusAsset(exchange, path); return; }
         if (pageResources.containsKey(path)) { resource(exchange, "/campus-site" + path, pageResources.get(path)); return; }
@@ -115,12 +139,13 @@ public final class CampusSiteServer implements AutoCloseable {
         notFound(exchange);
     }
 
-    private void resource(HttpExchange exchange, String classpathName, String contentType) throws IOException {
+    private boolean resource(HttpExchange exchange, String classpathName, String contentType) throws IOException {
         try (InputStream stream = CampusSiteServer.class.getResourceAsStream(classpathName)) {
-            if (stream == null) { notFound(exchange); return; }
+            if (stream == null) { notFound(exchange); return false; }
             byte[] bytes = stream.readNBytes(maxAssetBytes + 1);
             if (bytes.length > maxAssetBytes) throw new IOException("Campus site resource is too large.");
             respond(exchange, 200, contentType, bytes);
+            return true;
         }
     }
 
@@ -180,6 +205,7 @@ public final class CampusSiteServer implements AutoCloseable {
         if (isClosed) return;
         isClosed = true;
         if (server != null) server.stop(0);
+        if (activity != null) activity.close();
         workers.shutdownNow();
     }
 }

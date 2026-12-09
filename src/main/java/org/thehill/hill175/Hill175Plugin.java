@@ -26,6 +26,7 @@ import org.thehill.hill175.ui.HubNpcModule;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
 import org.thehill.hill175.site.CampusSiteServer;
+import org.thehill.hill175.monitoring.DailyCounters;
 import org.thehill.hill175.backup.CampusBackupService;
 import org.thehill.hill175.backup.CampusRecoveryService;
 import org.thehill.hill175.backup.CampusRecoveryPreview;
@@ -61,6 +62,7 @@ public final class Hill175Plugin extends JavaPlugin {
     private WorldModule worlds;
     private MicrosoftSsoService schoolIdentity;
     private CampusSiteServer campusSite;
+    private DailyCounters gameActivity;
     private MenuModule menus;
     private org.thehill.hill175.ui.PlayerActions actions;
     private CampusRecoveryService campusBackups;
@@ -161,6 +163,12 @@ public final class Hill175Plugin extends JavaPlugin {
                 throw new UncheckedIOException("Cannot open Microsoft school verification safely.", exception);
             }
         }
+        try {
+            // The campus tour's staff dashboard reads this file; see docs/operations/campus-website.md.
+            gameActivity = new DailyCounters(getDataFolder().toPath().resolve("activity").resolve("game.tsv"), getLogger());
+        } catch (IOException exception) {
+            getLogger().log(java.util.logging.Level.WARNING, "Game activity tracking could not start. Player admission is unaffected.", exception);
+        }
         if (getConfig().getBoolean("campus-site.enabled", false)) {
             campusSite = new CampusSiteServer(getConfig().getInt("campus-site.port", 8788), campusAssets());
             try {
@@ -209,7 +217,7 @@ public final class Hill175Plugin extends JavaPlugin {
         competition.hubTravelBlocked(minigames::blocksTravel);
         competition.hubInventoryReady(minigames::restoreAfterSignIn);
         if (minigamesConfigured) hubNpcs.minigamesGuide(minigames::open);
-        ServerListener serverListener = new ServerListener(this, competition, menus, worlds);
+        ServerListener serverListener = new ServerListener(this, competition, menus, worlds, gameActivity);
         serverListener.minigameWorld(minigames::ownsWorld);
         CommandModule commands = new CommandModule(competition, menus);
 
@@ -452,6 +460,7 @@ public final class Hill175Plugin extends JavaPlugin {
         org.thehill.hill175.ui.BedrockChat.uninstall();
         if (menus != null) menus.shutdown();
         if (campusSite != null) campusSite.close();
+        if (gameActivity != null) gameActivity.close();
         if (schoolIdentity != null && !getServer().isStopping()) {
             // Hot-disabling admission protection must not leave an unprotected production server open.
             getServer().shutdown();
