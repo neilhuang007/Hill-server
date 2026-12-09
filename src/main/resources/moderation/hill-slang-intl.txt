@@ -1,0 +1,239 @@
+# Hill school policy: chat slang in other languages that the imported vocabularies miss,
+# mostly romanized spellings and keyboard abbreviations. Each line must match a whole
+# word or phrase exactly, with no letter stretching below three repeats. Chinese,
+# Japanese and Thai lines match inside longer text, and Korean lines match the start of
+# a word. "*term*" and "term*" work as in hill-slang-en.txt. Lines starting with # are notes.
+
+# Chinese (pinyin abbreviations and characters)
+sb
+shabi
+sha bi
+cnm
+caonima
+cao ni ma
+nmsl
+nmb
+nmd
+tmd
+tamade
+ta ma de
+mlgb
+nmlgb
+qnmd
+qnmlgb
+wcnm
+rnm
+rnmb
+wocao
+wo cao
+你妈死了
+煞笔
+沙比
+傻b
+cibai
+chibai
+chee bye
+kan ni na
+diu nei
+diu lei
+diu nei lou mou
+diu lei lo mo
+pok gai
+puk gai
+
+# Japanese
+死ね
+氏ね
+
+# Korean (initial consonants, English keyboard spellings, romanized)
+ㅅㅂ
+ㅆㅂ
+ㅂㅅ
+ㅄ
+ㅈㄹ
+ㅗ
+tlqkf
+qudtls
+rotorl
+sibal
+ssibal
+shibal
+sibbal
+ssibbal
+shibbal
+gaesaekki
+gaesaeki
+gae saekki
+byungsin
+byungshin
+byeongsin
+
+# Russian (romanized)
+blyat
+blyad
+bliat
+cyka
+pizdec
+pizdets
+pizdetz
+nahui
+nahuy
+na hui
+na huy
+poshel nahui
+ebat
+yebat
+yobany
+yobaniy
+eblan
+pidor
+pidoras
+pidaras
+mudak
+mudila
+govno
+zhopa
+dolboeb
+dolboyob
+suchka
+shluha
+shlyukha
+
+# Spanish
+hijodeputa
+hijueputa
+putamadre
+ptm
+hdp
+ctm
+csm
+chinga tu madre
+chingatumadre
+mamaguevo
+mamahuevo
+mamaguebo
+conchatumadre
+conchetumare
+
+# Portuguese
+filhodaputa
+vsf
+pqp
+fdp
+krl
+tnc
+fodase
+foda se
+vai se foder
+vai tomar no cu
+cuzao
+
+# French
+ntm
+nique ta mere
+niquetamere
+
+# German and Italian
+fick dich
+hurensohn
+porco dio
+porcodio
+dio cane
+diocane
+
+# Arabic, Persian and Hebrew (romanized)
+kos omak
+kos ommak
+kos emak
+kosomak
+kuss ummak
+kuss ukhtak
+sharmouta
+sharmuta
+sharmoota
+sharmota
+ibn el sharmouta
+ayre
+ayri
+zebbi
+kos nanat
+koskesh
+kos kesh
+jende
+jendeh
+madar jende
+ben zona
+kus emek
+
+# Hindi and Urdu (Devanagari and romanized)
+मादरचोद
+बहनचोद
+भेनचोद
+भोसड़ीके
+भोसडीके
+चूतिया
+चुतिया
+गांडू
+लौड़ा
+bsdk
+bkl
+mkc
+bhenchod
+behenchod
+bhen ke lode
+bhosdike
+bhosdiwale
+bhosda
+chutiye
+chutiyapa
+lavde
+lawde
+teri maa ki
+madarjaat
+
+# Tagalog
+putang ina
+putangina
+tangina
+tang ina
+gago
+tarantado
+ulol
+kantot
+pakyu
+pak yu
+pakshet
+kupal
+
+# Vietnamese (an accented rule also matches the same words typed without accents)
+địt mẹ
+đụ má
+địt con mẹ
+đụ mẹ
+vcl
+vkl
+dcm
+dkm
+
+# Turkish
+orospucocugu
+aminakoyim
+aminakoyayim
+amk
+aq
+amq
+amina koyim
+amina koyayim
+siktir
+siktir git
+sikerim
+sikeyim
+orospu
+orospu cocugu
+yarrak
+yarak
+
+# Greek (romanized)
+malaka
+malakas
+gamoto

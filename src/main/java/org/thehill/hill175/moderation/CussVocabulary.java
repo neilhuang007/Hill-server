@@ -1,7 +1,5 @@
 package org.thehill.hill175.moderation;
 
-import org.bukkit.plugin.java.JavaPlugin;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -21,8 +19,12 @@ final class CussVocabulary {
     private CussVocabulary() {
     }
 
-    static List<String> load(JavaPlugin plugin, int minimumRating) throws IOException {
-        byte[] source = resource(plugin, "moderation/cuss-en.js");
+    /** Cuss entries at or above the rating, and the school's own additions, which are policy. */
+    record Terms(List<String> rated, List<String> school) {
+    }
+
+    static Terms load(SchoolVocabulary.Resources resources, int minimumRating) throws IOException {
+        byte[] source = resource(resources, "moderation/cuss-en.js");
         String sourceText = new String(source, StandardCharsets.UTF_8).replace("\r\n", "\n");
         if (!digest(sourceText.getBytes(StandardCharsets.UTF_8)).equals(SHA256)) {
             throw new IOException("Bundled moderation vocabulary integrity check failed.");
@@ -56,19 +58,18 @@ final class CussVocabulary {
         if (!closedMap || entries != 1795 || terms.isEmpty()) {
             throw new IOException("Bundled moderation vocabulary is incomplete.");
         }
-        String additions = new String(resource(plugin, "moderation/school-additions.txt"), StandardCharsets.UTF_8)
+        String additions = new String(resource(resources, "moderation/school-additions.txt"), StandardCharsets.UTF_8)
                 .replace("\r\n", "\n");
         List<String> schoolTerms = additions.lines().filter(line -> !line.isBlank()).toList();
         if (!digest(additions.getBytes(StandardCharsets.UTF_8)).equals(SCHOOL_SHA256)
                 || schoolTerms.size() != 88 || schoolTerms.stream().anyMatch(line -> !line.matches("[a-z]+"))) {
             throw new IOException("Bundled school vocabulary is incomplete.");
         }
-        terms.addAll(schoolTerms);
-        return List.copyOf(terms);
+        return new Terms(List.copyOf(terms), schoolTerms);
     }
 
-    private static byte[] resource(JavaPlugin plugin, String name) throws IOException {
-        try (InputStream stream = plugin.getResource(name)) {
+    static byte[] resource(SchoolVocabulary.Resources resources, String name) throws IOException {
+        try (InputStream stream = resources.open(name)) {
             if (stream == null) {
                 throw new IOException("Bundled moderation vocabulary is missing.");
             }
@@ -80,7 +81,7 @@ final class CussVocabulary {
         }
     }
 
-    private static String digest(byte[] bytes) {
+    static String digest(byte[] bytes) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
         } catch (NoSuchAlgorithmException exception) {

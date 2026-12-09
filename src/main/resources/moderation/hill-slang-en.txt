@@ -1,0 +1,134 @@
+# Hill school policy: English roots and chat slang the imported vocabularies miss.
+# One rule per line. "*term*" matches anywhere inside a word, "term*" matches the
+# start of a word, "~term" matches a whole word whose letters may be split by spaces
+# anywhere, and anything else matches a whole word. Lines starting with # are notes.
+
+# Roots that are never part of an ordinary English word (clean exceptions are in
+# hill-clean-words.txt). These catch "fuckfuckfuck", "xxfuckxx" and "shitstorm".
+# "slut" and "porn" are whole words below, since Swedish "beslut" and "lamporna" and
+# Romanian "pornit" contain them.
+*fuck*
+*cunt*
+*nigger*
+*nigga*
+*faggot*
+*bitch*
+*whore*
+*pussy*
+*dildo*
+*asshole*
+*jizz*
+*phuck*
+shit*
+twat*
+wank*
+piss*
+
+# Strong words that stay blocked when split by spaces anywhere ("fu ck", "sh it").
+~fuck
+~fucking
+~fucker
+~motherfucker
+~shit
+~cunt
+~bitch
+~nigger
+~nigga
+~faggot
+~whore
+~slut
+~porn
+porno
+pornos
+porns
+pornhub
+pornstar
+pornstars
+pornsite
+pornography
+pornographic
+~asshole
+~dildo
+
+# Spellings that drop or swap letters.
+fck
+fcks
+fcking
+fckin
+fcked
+fcker
+fckers
+fking
+fkin
+fkn
+fkng
+fukin
+fuking
+fukn
+fukker
+fukkers
+fuq
+fuqin
+fuqing
+fucc
+fuccin
+fuccing
+fuccer
+fuccboi
+fuckboi
+mf
+mfs
+mfer
+mfers
+mfing
+stfu
+gtfo
+btch
+biatch
+biotch
+beyotch
+azz
+azzhole
+azzholes
+shyt
+kunt
+kunts
+nibba
+nibbas
+niqqa
+niqqas
+niqqer
+nigguh
+niggah
+thot
+thots
+smd
+tranny
+trannies
+beaner
+beaners
+towelhead
+towelheads
+raghead
+ragheads
+
+# Self harm encouragement and hate slogans.
+kys
+kill yourself
+kill urself
+kill ur self
+kill yo self
+kill yoself
+neck yourself
+heil hitler
+sieg heil
+
+# Pornography sites.
+xvideos
+xhamster
+xnxx
+phuk
+phuq
+jerk off
+jerking off
+jerked off

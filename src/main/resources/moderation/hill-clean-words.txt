@@ -1,0 +1,25 @@
+# Hill school policy: ordinary words that contain a root from hill-slang-en.txt.
+# Each line exempts only the span it covers. "term*" covers the word and anything
+# after it, so "snigger*" also covers "sniggered". Lines starting with # are notes.
+scunthorpe
+cum laude
+snigger*
+niggard*
+unniggard*
+shiitake*
+shitake*
+shittim*
+shittah*
+pussycat*
+pussyfoot*
+pussy willow
+pussy willows
+pussywillow*
+wankel*
+wanken*
+wankte*
+wankt
+pissarro*
+kung fu
+แม่งาน
+homosexual*

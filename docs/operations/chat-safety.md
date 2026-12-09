@@ -1,7 +1,8 @@
 # Local school chat safety
 
-Hill's moderation sidecar performs an **offline vocabulary check**, using an
-imported open-source English vocabulary rather than a small hand-written list.
+Hill's moderation sidecar performs an **offline vocabulary check**, using
+imported open-source vocabularies in English and about 50 other languages rather
+than a small hand-written list.
 It does not send chat, books, signs, entry metadata or item names to any remote
 API. It adds no private-message or party-chat feature. The same rules apply to
 students, staff, operators, every world, and both authentication modes; there is
@@ -11,16 +12,40 @@ no staff bypass permission.
 Staff supervision, reporting and the existing mute/ban tools remain necessary.
 A message passing this filter is not an assurance that it is suitable for school.
 
-## Imported source and default policy
+## Imported sources and default policy
 
-The packaged vocabulary is [cuss 2.2.0](https://github.com/words/cuss), pinned to
-commit `6bab3fef250481e34ba55bc400fac5c6d25f1429`, under the MIT license. The
-original English source, full copyright/license notice, checksums and exact
-provenance are in `src/main/resources/moderation/` and are included in the JAR.
-See [the provenance record](../../src/main/resources/moderation/PROVENANCE.md).
-No JavaScript runtime or additional Java dependency is required.
+Three established vocabularies are bundled, each pinned by SHA-256. Their
+licenses, checksums and exact provenance are in `src/main/resources/moderation/`
+and are included in the JAR. See
+[the provenance record](../../src/main/resources/moderation/PROVENANCE.md).
 
-This exact version has 1,795 rated English words and phrases, including swearing,
+| Source | Coverage | License |
+| --- | --- | --- |
+| [cuss 2.2.0](https://github.com/words/cuss) | English, rated | MIT |
+| [ModernMT profanity-filter 1.0.1](https://github.com/modernmt/profanity-filter) | 49 languages, scored | Apache 2.0 |
+| [LDNOOBW](https://github.com/LDNOOBW/List-of-Dirty-Naughty-Obscene-and-Otherwise-Bad-Words) | 26 languages | CC BY 4.0 |
+
+ModernMT is the one Java dependency; Hill reads its bundled dictionaries and
+matches them with its own matcher. No JavaScript runtime is required. Hill adds
+four reviewed policy files of its own:
+
+* `hill-slang-en.txt`: English roots that match inside other words, spaced
+  forms, chat slang (`stfu`, `kys`, `gtfo`) and evasion spellings.
+* `hill-slang-intl.txt`: slang in other languages, including romanized forms
+  such as pinyin, Korean `tlqkf`, Russian `blyat` and Vietnamese `vcl`.
+* `hill-clean-words.txt`: allowed words that contain a strong root, such as
+  `Scunthorpe`, `cum laude`, `shiitake`, `pussy willow` and `kung fu`.
+* `vocabulary-exclusions.txt`: about 2,300 imported terms dropped because they
+  are ordinary words, names, neutral terms or mild words in some common language
+  (Swedish `fick` "got", Dutch `kunt` "you can", Spanish `negro` "black", the
+  name `Willie`). Each line gives its reason.
+
+The active default is about **7,600 rules**: roughly 1,400 English words, 6,200
+words in other languages and a few strong roots.
+
+### English ratings
+
+cuss 2.2.0 has 1,795 rated English words and phrases, including swearing,
 slurs, insults, and sexual expressions. Cuss ratings measure **likelihood of
 profane use**, not severity:
 
@@ -35,11 +60,12 @@ It includes common swearing which cuss considers ambiguous, such as `shit`,
 `bitch`, `bastard` and `damn`, along with genital/sexual terminology such as
 `penis`, `vagina`, `anus`, `dick`, `cock`, `pussy`, `boobs`, `tits`, `dildo`,
 `porn`, `sex` and `orgasm`. These are additions to the 1,255-entry imported
-baseline, not the entire filter. The default activates **1,343 upstream entries**
-before local configuration additions.
+baseline, not the entire filter. They are school policy, so the exclusion list
+never removes them. A small number of rating 2 entries that are ordinary words
+(`welfare`, `slave`, `tinker`, `swallow`) are excluded.
 
-Neutral identity words such as `gay`, `queer` and `homosexual` are not promoted
-by the school supplement. Raising the rating setting to include every rating-1
+Neutral identity words such as `gay`, `queer` and `homosexual` are not blocked;
+`homosexual` is on the clean list so it is not read as two blocked words. Raising the rating setting to include every rating-1
 word also blocks many legitimate words, identities and discussions; use that
 setting cautiously. Anatomy, quotations, surnames, reclaimed language and
 historical or health discussion may produce false positives even with the
@@ -125,31 +151,68 @@ recorders, command loggers, or proxy/server logging configured elsewhere.
 
 ## Matching behavior
 
-The Java matcher applies the following bounded checks locally:
+The Java matcher applies the following bounded checks locally.
 
-- Case-insensitive Unicode NFKD normalization, removing diacritical marks,
-  format/zero-width characters and legacy section-sign formatting sequences.
-- A limited, explicit set of common Latin-looking Cyrillic/Greek substitutions,
+### Folding
+
+* Case-insensitive Unicode NFKD normalization, removing format and zero-width
+  characters and legacy section-sign formatting sequences.
+* Diacritics are dropped where they are optional (Latin, Greek, Cyrillic,
+  Arabic, Hebrew) and kept where they change the letter (Thai, Devanagari, kana
+  voicing, Hangul).
+* A limited, explicit set of common Latin-looking Cyrillic/Greek substitutions,
   plus selected Latin variants. It is not full Unicode confusable detection.
-- Literal matching plus two leetspeak variants: `0=o`, `1/!/|=i` or `l`, `2=z`,
-  `3=e`, `4/@=a`, `5/$=s`, `6/9=g`, `7/+=t`, and `8=b`.
-- Word boundaries against letters/digits, so ordinary words such as `class`,
-  `assignment`, `Scunthorpe` or `cocktail` are not rejected merely for containing
-  a shorter prohibited word. Prohibited compounds explicitly present in the
-  imported vocabulary still match. A contiguous normalized word also matches if
-  its entire span can be split into two or more blocked entries, including repeats
-  or mixed entries (for example, `fuckfuck` or `fuckshit`). A blocked substring
-  with unmatched letters before or after it is not enough.
-- Ignoring punctuation/whitespace between the letters of a candidate, to catch
-  spelling such as `f u c k` or `s.h.i.t`, and recognizing stretched letters.
-  Required doubled letters remain required, so `ass` does not become `as`.
-  Splitting a forbidden word across ordinary words can therefore also create a
-  false positive, for example `pen is`.
-- Each candidate spans at most **256 normalized characters**. Text longer than
+* Four spelling passes: literal; two leetspeak readings (`0=o`, `1/!/|=i` or
+  `l`, `2=z`, `3=e`, `4/@=a`, `5/$=s`, `6/9=g`, `7/+=t`, `8=b`, and `v=u` in the
+  second); and digits read as spaces (`f1u2c3k`). Leetspeak applies only inside
+  a word that has a real letter, so `132` and `$420` stay numbers, and `!`, `|`
+  and `+` count only between letters (`sh!t`, never `Anna!`). The English
+  readings are not applied to rules in other languages.
+* A run of `*`, `#` or `∗` between letters stands for hidden letters, one each,
+  so `f*ck` and `sh#t` match. At most three are allowed per word, with at least
+  as many real letters, and a fixed work budget rejects text built to explode
+  the search.
+
+### Rule kinds
+
+| Kind | Where it matches | Example |
+| --- | --- | --- |
+| English word (default) | A whole word. One-letter pieces may be spaced. | `f u c k`, never `pen is` or `por no` |
+| Strong root (`*term*`) | Anywhere inside a word. | `fuckfuckfuck`, `xxfuckxx`, `motherfucking` |
+| Prefix (`term*`) | The start of a word. | `shitstorm`, `wanker` |
+| Spaced root (`~term`) | A whole word split by spaces anywhere. | `fu ck`, `sh it` |
+| Word in another language | A whole word, letters exact. | `puta`, `p u t a`, never `put a` |
+| Chinese, Japanese, Thai | Anywhere, since these scripts have no spaces. | `他妈的` inside a sentence |
+| Korean | The start of a word, so attached particles still match. | `씨발아` |
+
+The strong roots are `fuck`, `cunt`, `nigger`, `nigga`, `faggot`, `bitch`,
+`whore`, `pussy`, `dildo`, `asshole`, `jizz` and `phuck`; the prefixes are
+`shit`, `twat`, `wank` and `piss`. `porn` and `slut` are whole words, because
+Swedish `lamporna` and `beslut` and Romanian `pornit` contain them.
+
+* A word also matches when its whole span splits into two or more blocked words
+  (`fuckshit`, `shitass`). English pieces need three letters and pieces in other
+  languages four, so `hoarse` is not `ho` plus `arse`.
+* A letter repeated three or more times reads as stretched (`fuuuck`, `assss`).
+  A doubled letter is not a stretch for whole-word rules, so Swedish `kyss` is
+  not `kys`. Strong roots accept any repetition.
+* A space inside a phrase rule must be a space in the text. English phrases also
+  match written together (`blowjob` for `blow job`); phrases in other languages
+  do not, so Romanian `ma ta` is never Spanish `mata`.
+* A whole-word rule written without diacritics does not match a word typed with
+  them, so Romanian `după` is not Polish `dupa` and Vietnamese `thốt` is not
+  `thot`. A rule written with diacritics matches both forms (`đụ má` and
+  `du ma`). Strong roots ignore diacritics, so `fück` still matches.
+
+### Limits
+
+* Each candidate spans at most **256 normalized characters**. Text longer than
   the configured total limit is rejected, not silently truncated. Rules are
   literal strings, never operator-supplied regexes, and each rule is at most
   256 characters. Each configured rule collection is limited to 4,096 entries
-  and the combined active terms/allowlist to 65,536 input characters.
+  and 65,536 characters.
+* A typical chat line takes about 0.1 ms and a 60,000 character book about
+  15 ms on a desktop CPU.
 
 An allowlist entry exempts **only matching spans** of its word or phrase after
 normalization; it does not exempt the whole message or the player. Another
@@ -177,8 +240,8 @@ moderation:
 | `moderation.enabled` | Defaults to `true`. Explicit `false` disables lexical, length and imported-item inspection checks, including the metadata API; it does not bypass authentication or command policy. |
 | `moderation.minimum-rating` | `2` by default; accepts only `1` or `2`. The bundled school supplement stays enabled at either value. |
 | `moderation.max-text-length` | Maximum raw and normalized UTF-16 length for one checked text; default 65,536, accepted range 256–131,072. The book limit includes its title and all joined page text, so very long legitimate books may be rejected. |
-| `moderation.additions` | Local literal blocked words/phrases, in addition to the imported vocabulary and school supplement. |
-| `moderation.allowlist` | Local literal approved words/phrases, applied only to matching spans. |
+| `moderation.additions` | Local blocked words/phrases, in addition to the imported vocabulary and school supplement. A plain entry is a whole English word; `*term*`, `term*` and `~term` use the rule kinds above. Entries in Chinese, Japanese, Thai or Korean script switch to that script's kind automatically. |
+| `moderation.allowlist` | Local approved words/phrases, applied only to matching spans. The same syntax applies, so `pussycat*` approves every word that starts with it. |
 
 Rules are read once at construction. Restart the plugin/server after config
 changes; no command or live-reload mechanism is added. Missing, unreadable,
@@ -237,8 +300,20 @@ create private communication.
 
 ## Known limits
 
-- English lexical coverage only, with a small set of obfuscation transforms.
-  It is not multilingual moderation or a semantic classifier.
+- Word lists only, with a bounded set of obfuscation transforms. It is not a
+  semantic classifier. Coverage outside English is only as good as the imported
+  lists and the Hill slang file, and varies widely by language.
+- One spelling can be harmless in one language and offensive in another. The
+  exclusions favor ordinary words in common languages, so some foreign
+  profanity passes (Polish `dupa`, Swedish `fick`, Bulgarian `кучка`), while
+  some ordinary words stay blocked because the English meaning wins (Swedish
+  `slut` "end", Romanian `cum` "how", French `retard` "delay").
+- Thai has no spaces, so short Thai words would match inside longer ones; only
+  the longer Thai entries are active. Short words in Chinese and Korean are
+  dropped for the same reason.
+- An English word decorated with diacritics (`dïck`) passes unless it is a
+  strong root or prefix. Words split by spaces into pieces longer than one
+  letter (`di ck`) are caught only for the spaced roots.
 - No reliable detection of threats, bullying, grooming, self-harm statements,
   addresses, phone numbers, advertising, links, spam or private information.
   Some such phrases happen to be in the vocabulary, but that is not coverage.

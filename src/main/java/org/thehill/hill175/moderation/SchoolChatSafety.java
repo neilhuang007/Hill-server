@@ -57,6 +57,8 @@ public final class SchoolChatSafety implements Listener {
     private static final int MAX_ITEM_POSITIONS = 256;
     private static final int MAX_ITEM_TEXT_FIELDS = 1024;
     private static final int MAX_ITEM_COMPONENTS = 4096;
+    private static final int MAX_OPERATOR_RULES = 4096;
+    private static final int MAX_OPERATOR_CHARACTERS = 65536;
     private static final ComponentFlattener ITEM_FLATTENER = ComponentFlattener.builder()
             .mapper(TextComponent.class, TextComponent::content)
             .nestingLimit(32)
@@ -85,9 +87,12 @@ public final class SchoolChatSafety implements Listener {
                 if (minimumRating < 1 || minimumRating > 2 || maxTextLength < 256 || maxTextLength > 131072) {
                     throw new IllegalArgumentException("Moderation configuration limits are invalid.");
                 }
-                List<String> terms = new ArrayList<>(CussVocabulary.load(plugin, minimumRating));
-                terms.addAll(config.getStringList("moderation.additions"));
-                loaded = new ProfanityMatcher(terms, config.getStringList("moderation.allowlist"), maxTextLength);
+                SchoolVocabulary.Rules vocabulary = SchoolVocabulary.load(plugin::getResource, minimumRating);
+                List<ProfanityMatcher.Rule> blocked = new ArrayList<>(vocabulary.blocked());
+                List<ProfanityMatcher.Rule> allowed = new ArrayList<>(vocabulary.allowed());
+                blocked.addAll(operatorRules(config.getStringList("moderation.additions")));
+                allowed.addAll(operatorRules(config.getStringList("moderation.allowlist")));
+                loaded = new ProfanityMatcher(blocked, allowed, maxTextLength);
             } catch (IOException | IllegalArgumentException | IllegalStateException exception) {
                 plugin.getLogger().severe("School chat safety could not load its local rules. Public text is blocked until configuration/resources are repaired and the plugin restarts.");
             }
@@ -95,6 +100,19 @@ public final class SchoolChatSafety implements Listener {
             plugin.getLogger().warning("School chat safety is explicitly disabled. Public text is not profanity-filtered.");
         }
         matcher = loaded;
+    }
+
+    /** Operator rules: "*term*" matches inside words, "term*" matches word starts, anything else whole words. */
+    private static List<ProfanityMatcher.Rule> operatorRules(List<String> specs) {
+        if (specs.size() > MAX_OPERATOR_RULES
+                || specs.stream().filter(Objects::nonNull).mapToLong(String::length).sum() > MAX_OPERATOR_CHARACTERS) {
+            throw new IllegalArgumentException("Too many local moderation rules.");
+        }
+        List<ProfanityMatcher.Rule> rules = new ArrayList<>(specs.size());
+        for (String spec : specs) {
+            rules.add(ProfanityMatcher.Rule.parse(spec, ProfanityMatcher.Anchor.WORD));
+        }
+        return rules;
     }
 
     public boolean allows(String text) {

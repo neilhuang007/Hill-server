@@ -1,0 +1,2309 @@
+# Hill school policy: imported cuss, ModernMT and LDNOOBW terms that are dropped because they
+# block ordinary words, names or school discussion in English or another language.
+# Matching ignores case and accents, so each line removes every imported term with the
+# same folded spelling. Format: term, a tab, the reason. Lines starting with # are notes.
+ma ta	joined it is Spanish and Portuguese "mata"
+hard	English "hard"
+papa	"papa" in many languages
+con	English, Spanish and Italian "con"
+vai	Portuguese and Italian "vai" (goes)
+got	English "got"
+gotten	English "gotten"
+cho	English and Vietnamese "cho"
+fan	English "fan"
+ami	French "ami" (friend)
+mama	"mama" in many languages
+del	Spanish "del"
+anita	first name
+madonna	name and Italian "Madonna"
+karin	first name
+bobo	Spanish and French "bobo"
+kar	Turkish "kar" (snow), surname
+pitt	surname
+lon	Vietnamese "lớn" (big) once accents are removed
+peter	first name
+mona	first name
+regina	first name
+trio	English "trio"
+caca	Portuguese "caça" (hunt)
+sra	Spanish "Sra." (Mrs.)
+fica	Portuguese "fica" (stays)
+nicht	German "nicht" (not)
+satan	religion discussion
+pot	English "pot"
+lolita	novel title
+amador	surname
+shun	English "shun"
+pele	Portuguese "pele" (skin), Pelé
+hora	Spanish and Portuguese "hora" (hour)
+mora	Spanish "mora" (blackberry), surname
+pico	Spanish "pico" (peak)
+negra	Spanish "negra" (black)
+negri	Italian plural, ambiguous
+balle	French "balle" (ball)
+franc	French currency
+nazi	history lessons
+pipi	children's word
+bibi	first name
+inferno	English "inferno"
+bimbo	mild English slang
+suk	English "suk" (market)
+pinto	Spanish "pinto"
+bok	Afrikaans and Korean names
+mongol	history lessons
+lund	surname, Swedish city
+pasa	Spanish "pasa" (passes)
+pasas	Spanish "pasas" (raisins)
+pasad	Spanish "pasad"
+pina	Spanish "piña"
+pisa	Italian city
+dupe	English "dupe"
+mose	Italian "Mosè"
+burro	Spanish "burro" (donkey)
+burros	Spanish "burros"
+burra	Portuguese "burra"
+gol	Spanish and Portuguese "gol" (goal)
+tonta	Spanish "tonta" (silly), mild
+tontos	Spanish "tontos", mild
+debil	Spanish "débil" (weak)
+debiles	Spanish "débiles" (weak)
+debile	French "débile", mild
+inutil	Spanish "inútil" (useless)
+curva	Spanish, Italian and Portuguese "curva" (curve)
+monta	Spanish "monta" (rides)
+pica	Spanish "pica" (stings)
+tanga	clothing
+pede	Portuguese "pede" (asks)
+pedes	Portuguese "pedes", Latin
+bitte	German "bitte" (please)
+hol	German "hol" (fetch)
+gerber	brand name
+douche	French "douche" (shower)
+imbecile	mild
+imbecil	mild
+imbecilli	mild
+heterosexual	identity term
+homosexual	identity term
+homos	identity term
+queers	identity term
+lesbica	identity term
+sas	acronym
+suki	Japanese "suki" (like)
+pippa	first name
+comer	Spanish "comer" (to eat)
+mores	English "mores"
+concha	Spanish "concha" (shell)
+panna	Italian "panna" (cream)
+seres	Spanish "seres" (beings)
+seri	Italian "seri" (serious)
+serem	Portuguese "serem"
+saco	Spanish "saco" (bag)
+cocaina	drug name
+cretino	mild
+cretin	mild
+aborto	health discussion
+porche	Spanish "porche" (porch)
+histerica	mild
+pano	Portuguese "pano" (cloth)
+suda	Spanish "suda" (sweats)
+transe	French "transe" (trance)
+tomba	Italian "tomba" (tomb)
+travesti	identity term
+perse	Italian "perse" (lost)
+calice	Italian "calice" (chalice)
+sadico	mild
+focar	Portuguese "focar" (to focus)
+hore	German "höre" (hear)
+horer	German "Hörer" (listener)
+mut	German "Mut" (courage)
+fing	German "fing" (caught)
+dritten	German "dritten" (third)
+dritt	German "dritt"
+bogen	German "Bogen" (bow)
+kurve	German "Kurve" (curve)
+bander	German "Bänder" (ribbons)
+luder	mild
+kuken	German "Küken" (chick)
+kraut	German "Kraut" (herb)
+kur	German "Kur" (spa cure)
+knuller	German "Knüller" (hit)
+pik	German "Pik" (spades)
+kuli	German "Kuli" (pen)
+bite	English "bite"
+bites	English "bites"
+jerk	English "jerk", mild
+puts	English "puts"
+stake	English "stake"
+piranha	animal
+pickin	English "pickin'"
+cur	English "cur"
+eskimo s	dated ethnonym
+palle	Italian "palle", mild
+lope	English "lope"
+morita	surname
+amma	Indian "amma" (mother)
+chie	Japanese first name
+gat	English slang, Afrikaans
+sik	English gamer slang "sik"
+pau	Portuguese "pau" (stick)
+fitter	English "fitter"
+amina	first name
+cul	French "cul-de-sac"
+fecal	medical term
+pok	romanized names
+suds	English "suds"
+rosette	English "rosette"
+reva	first name
+bordello	English "bordello"
+bordel	French "bordel" (mess), mild
+burdel	mild
+peder	Scandinavian first name
+criss	first name
+foxx	surname
+f oxx	surname
+gomer	surname
+titti	first name
+amman	city
+goi	Vietnamese and Japanese "goi"
+asu	Japanese "asu" (tomorrow)
+bur	English "bur"
+cabra	Spanish "cabra" (goat)
+cona	Spanish "coña" (joke)
+olla	Spanish "olla" (pot)
+desgraciada	mild
+retos	Spanish "retos" (challenges)
+tirare	Italian "tirare" (to pull)
+moros	history lessons
+gozar	Spanish "gozar" (to enjoy)
+cepa	Spanish "cepa" (strain)
+vibrador	device
+vagabunda	mild
+coito	clinical term
+pise	Spanish "pisé"
+chut	French "chut" (hush)
+pis	French "pis" (worse)
+pape	French "pape" (pope)
+lits	French "lits" (beds)
+troie	French "Troie" (Troy)
+troia	Portuguese "Tróia" (Troy)
+javel	French "javel" (bleach)
+javla	mild ("damn")
+idiota	mild
+brutta	Italian "brutta" (ugly)
+folle	Italian "folle" (crazy)
+molo	Italian "molo" (pier)
+corno	Italian "corno" (horn)
+pedina	Italian "pedina" (pawn)
+pedale	Italian "pedale" (pedal)
+pito	Spanish "pito" (whistle)
+ceto	Italian "ceto" (class)
+drogas	drug discussion
+maldito	mild
+porco	Italian and Portuguese "porco" (pig)
+porca	Italian "porca"
+papai	Portuguese "papai" (dad)
+fadas	Portuguese "fadas" (fairies)
+fada	Portuguese "fada" (fairy)
+tarado	mild
+pervertido	mild
+suar	Portuguese "suar" (to sweat)
+racista	discussion word
+golo	Portuguese "golo" (goal)
+brinca	Portuguese "brinca" (plays)
+pinga	Portuguese "pinga" (drop)
+asno	Spanish "asno" (donkey)
+topa	Portuguese "topa"
+pula	Portuguese "pula" (jumps)
+boches	dated
+randi	first name
+boku	Japanese "boku" (I)
+sita	first name
+munni	first name
+pic	English "pic"
+sudo	computing command
+pox	English "pox"
+miz	surname
+媽的	inside 媽媽的 (mom's)
+妈的	inside 妈妈的 (mom's)
+welfare	cuss: English "welfare"
+slave	cuss: history lessons
+tinker	cuss: English "tinker", Tinker Bell
+ho	cuss: "ho ho ho", the surname Ho
+dix	cuss: French "dix" (ten)
+whop	cuss: English "whop", "whoop"
+cooly	cuss: English "coolly"
+welcher	cuss: German "welcher" (which)
+armo	cuss: Spanish "armo" (I arm)
+gora	cuss: Spanish "gorra" (cap)
+negro	cuss and others: Spanish and Portuguese "negro" (black)
+horas	Spanish and Portuguese "horas" (hours)
+trap	English "trap"
+pompa	Spanish "pompa" (bubble)
+consolo	Spanish "consoló" (consoled)
+baiser	French "un baiser" (a kiss)
+bogar	Spanish "bogar" (to row)
+gorra	Spanish "gorra" (cap)
+suka	Indonesian and Malay "suka" (to like)
+
+brea5t	cuss: leetspeak for "breast", which cuss rates harmless
+peni5	cuss: leetspeak for "penis", which cuss rates mild
+puss	cuss: Puss in Boots, a cat
+gables	cuss: Anne of Green Gables, house gables
+geni	cuss: "genii", plural of genie
+swalow	cuss: "swallow" (the bird, to swallow)
+cocky	cuss: overconfident
+robt	abbreviation of Robert
+
+willie	cuss: the name Willie
+dong	cuss: the surname Dong, Vietnamese "đồng" and "động"
+bong	cuss: Vietnamese "bóng" (ball), Indonesian "bong"
+tang	cuss: the surname Tang, Vietnamese "tăng" (increase)
+bung	cuss: Indonesian "bung" (brother), Vietnamese "bụng" (belly)
+fu	cuss: kung fu, the surname Fu, Vietnamese "phụ"
+tard	cuss: French "plus tard" (later)
+dope	cuss: slang for "cool"
+kunt	cuss: Dutch "kunt" (you can)
+teste	Portuguese "teste" (test), Italian "teste" (heads)
+tette	Hungarian "tette" (did)
+huren	Dutch "huren" (to rent)
+bulle	French "bulle" (bubble)
+pasal	Indonesian "pasal" (article)
+horor	Indonesian "horor" (horror)
+poppen	Dutch "poppen" (dolls)
+fik	Dutch "fik" (fire)
+lodu	Polish "lodu" (ice)
+petera	Czech and Polish "Petera" (Peter's)
+golfa	Polish "golfa" (golf)
+dupa	Romanian "dupa" (after)
+boka	Swedish "boka" (to book)
+fick	Swedish "fick" (got); German "fick dich" stays blocked
+jäkla	Swedish "jäkla" (darn)
+sráč	Hungarian "srác" (kid)
+barom	Hungarian mild "dummy"; also "cattle"
+
+hóru	Czech "horu" (mountain)
+vitte	Hungarian "vitte" (carried)
+vitt	Swedish "vitt" (white), Hungarian "vitt" (carried)
+pasast	Hungarian mild slang for "guy"
+negeren	Dutch "negeren" (to ignore)
+äpärä	Romanian "apăra" (to defend)
+mīza	Romanian "miza" (the stake)
+кучка	Russian "кучка" (a small heap)
+sikte	Swedish "sikte" (aim)
+ayri	Turkish "ayrı" (separate)
+# Reviewed by language: everyday words, names, neutral or clinical terms and mild words.
+粉腸	zh: food word (猪粉肠 pork intestine in congee); only a mild Cantonese "idiot"
+不要臉	zh: everyday mild "shameless"
+他奶奶的	zh: literal "his grandma's" (他奶奶的家, 他奶奶的生日); mild minced oath
+l樣	zh: Latin letter junk; matches html樣式, girl樣
+去死吧	zh: everyday game banter "go die" (said to mobs); not profane
+啥小	zh: mild Taiwanese; matches 有啥小技巧, 啥小事
+扯旗	zh: ordinary "hoist a flag"
+廢柴	zh: mild "loser/useless"
+你大爷	zh: mild taunt; matches 你大爷爷 (your great-uncle)
+蝗蟲	zh: ordinary word "locust"
+下地獄	zh: mild "go to hell"
+茂利	zh: ordinary name/brand; not recognizable profanity
+十三点	zh: ordinary "13 points / 13 o'clock"; only mild Shanghainese "silly"
+差仔	zh: everyday Cantonese slang for policeman
+娘们儿	zh: mild dialect word for women
+崽子	zh: mild "brat"; also animal cubs (狼崽子)
+髒鬼	zh: mild "dirty person"
+我操	zh: matches 我操作, 我操心, 我操控 (I operate / worry / control)
+髒東西	zh: ordinary "dirty thing"
+尼玛	zh: mild euphemism; common Tibetan given name Nyima
+敗類	zh: ordinary word "scum/degenerate", not profane
+绿绿	zh: matches 绿绿的 (green, 绿绿的草地)
+放屁	zh: everyday "fart / nonsense", mild
+小兔崽子	zh: mild "little brat", often affectionate
+13点	zh: digits; ordinary "13 points"
+下三烂	zh: idiom "despicable", not profane
+下贱	zh: ordinary word "lowly/base"
+个老子的	zh: matches 这个老子的 (this Laozi's / 老子 "I")
+九游	zh: game platform name (9Game)
+乳头	zh: anatomy "nipple"
+乳房	zh: anatomy "breast" (breast cancer, health class)
+交配	zh: biology "mating"; Minecraft animal breeding
+他奶奶	zh: literal "his grandma"
+他妈	zh: matches 他妈妈 (his mother)
+他娘	zh: literal dialect "his mother"; matches 他娘家
+他马的	zh: matches 其他马的 (other horses') in horse talk
+你全家	zh: ordinary "your whole family"
+你奶奶的	zh: literal "your grandma's"
+你妈	zh: matches 你妈妈 (your mother)
+你娘	zh: dialect "your mother"; matches 你娘家, 你娘舅
+你是鸡	zh: literal "you are a chicken"; 鸡你太美 meme
+你是鸭	zh: literal "you are a duck"
+你马的	zh: literal "your horse's" (Minecraft horses)
+做爱	zh: matches 做爱心 (charity, 做爱心活动, 爱心便当)
+册那	zh: matches 注册那个, 手册那页 (register that one)
+几巴	zh: matches 几巴掌 (a few slaps)
+刚度	zh: ordinary engineering word "stiffness"
+刚瘪三	zh: mild Shanghainese "bum"
+包皮	zh: medical "foreskin"; matches 面包皮 (bread crust)
+卵子	zh: biology "ovum / egg cell"
+口肯	zh: matches 门口肯定, 胃口肯定
+后庭	zh: ordinary "back courtyard" (后庭花)
+吹箫	zh: ordinary "play the xiao flute"
+处女	zh: matches 处女座 (Virgo), 处女作 (debut work), 处女地
+外阴	zh: anatomy "vulva"; matches 窗外阴天
+奶奶的熊	zh: mild minced oath; matches 奶奶的熊猫
+妈妈的	zh: literal "mother's"
+妈比	zh: matches 妈妈比, 我妈比我高 (mom than me)
+妈逼	zh: matches 我妈逼我学习 (my mom forces me to study)
+你妈逼	zh: matches 你妈(妈)逼你学习 (your mom forces you)
+妳马的	zh: literal "your horse's"
+她马的	zh: literal "her horse's"
+姘头	zh: mild "paramour", not profane
+娘的	zh: matches 姑娘的, 新娘的 (girl's, bride's)
+密洞	zh: ordinary "secret cave"; matches 隐密洞穴
+射你	zh: Minecraft PvP "我用弓射你" (shoot you with a bow)
+射精	zh: clinical; matches 射精准 (shoot accurately)
+小乳头	zh: anatomy "nipple"
+小瘪三	zh: mild Shanghainese "little bum"
+小肉粒	zh: ordinary food words "little meat bits"
+小鸡鸡	zh: childish; matches 小鸡鸡蛋 (chick eggs)
+屁股	zh: everyday "butt"
+干七八	zh: matches 干七八个小时, 干七八年 (work 7-8 hours/years)
+干你	zh: matches 干你的活, 干你什么事, 你干你的 (do your own thing)
+干死CS	zh: game junk (Latin letters, "kill in CS")
+干死GM	zh: game junk ("kill the GM")
+干死客服	zh: game-site junk ("kill customer service")
+性交	zh: clinical; matches 理性交流, 女性交友
+性器	zh: clinical; matches 一次性器具 (disposable utensils)
+性无能	zh: medical "impotence"
+性爱	zh: matches 天性爱玩, 女性爱美, 理性爱国
+情色	zh: matches 感情色彩, 表情色
+想上你	zh: matches 想上你家, 想上你们服务器 (want to join your server)
+成人	zh: ordinary "adult"
+扒光	zh: ordinary verb "strip bare / peel off"
+打炮	zh: ordinary "fire a cannon" (TNT cannons)
+打飞机	zh: ordinary "shoot down planes" (shooter game)
+插你	zh: ordinary verb (插你的旗, 插你一刀 in PvP)
+撒尿	zh: everyday "pee"
+操比	zh: matches 体操比赛 (gymnastics competition)
+放荡	zh: ordinary word (放荡不羁 idiom)
+日你	zh: matches 生日你, 周日你, 今日你 (birthday/Sunday you)
+月经	zh: health class "menstruation"; matches 每月经费, 岁月经历
+机八	zh: matches 飞机八点, 手机八折
+机机歪歪	zh: mild "whining"
+淫秽	zh: neutral legal term "obscene"
+激情	zh: ordinary "passion"
+狗屁	zh: mild "crap"; matches 狗屁股 (dog's butt)
+狗日	zh: matches 狗日记, 养狗日常 (dog diary, daily dog care)
+玉杵	zh: ordinary "jade pestle" (玉兔捣药)
+瓜娃子	zh: mild Sichuanese "silly kid"
+瓜婆娘	zh: mild Sichuanese "silly woman"
+瘪三	zh: mild Shanghainese "bum"
+白烂	zh: mild Taiwanese "silly"
+白痴	zh: mild "idiot"
+白癡	zh: mild "idiot"
+祖宗	zh: ordinary "ancestors"
+私服	zh: "private server" (Minecraft) / casual clothes
+笨蛋	zh: mild "dummy"
+精子	zh: biology "sperm"
+老二	zh: ordinary "second child"
+老味	zh: matches 老味道 (old flavor)
+老母	zh: ordinary Cantonese "mother" (我老母)
+老瘪三	zh: mild Shanghainese "old bum"
+肥西	zh: place name (Feixi County, Anhui)
+色情	zh: matches 角色情节, 角色情感 (character plot/feelings)
+花柳	zh: literary "flowers and willows" (桃花柳树); archaic medical
+贝肉	zh: food "shellfish meat" (扇贝肉 scallop)
+迷药	zh: drug/potion name
+野鸡	zh: ordinary "pheasant"; 野鸡大学
+阳具	zh: clinical "phallus"
+阳萎	zh: medical "impotence"
+阴唇	zh: anatomy "labia"
+阴户	zh: anatomy "vulva"
+阴核	zh: anatomy "clitoris"
+阴毛	zh: anatomy "pubic hair"
+阴茎	zh: anatomy "penis"
+阴道	zh: anatomy "vagina"; matches 林阴道 (tree-lined path)
+阴部	zh: anatomy "genitals"
+陰莖	zh: anatomy "penis"
+靠北	zh: matches 靠北边, 靠北走 (keep to the north side)
+靠母	zh: matches 依靠母亲 (rely on mother)
+靠爸	zh: ordinary "rely on dad" (靠爸族)
+靠背	zh: ordinary "chair back"
+鬼公	zh: matches 吸血鬼公爵, 鬼公主
+鸡吧	zh: matches 吃鸡吧 (let's play PUBG / eat chicken)
+鸡鸡	zh: childish; matches 炸鸡鸡翅, 烤鸡鸡腿
+龟头	zh: anatomy; also "turtle head" (乌龟头, Minecraft turtles)
+笨實	zh: mild Cantonese "stupid"
+屎忽	zh: everyday Cantonese "butt"
+躝癱	zh: mild Cantonese "scram / bum"
+你老闆	zh: ordinary "your boss"
+你老母	zh: ordinary Cantonese "your mother" (你老母叫你返屋企)
+硬膠	zh: ordinary "hard plastic"; only mild Cantonese "stupid"
+畜生	ja: mild "damn it"/"beast"; matches 家畜生病, 家畜生産
+めくら	ja: matches めくらない (not turning a page, from めくる)
+クソ	ja: mild "crap"; matches ジャクソン, サクソフォン, ニクソン
+オッサン	ja: mild "old guy"
+ガイジン	ja: identity term "foreigner"
+g スポット	ja: anatomy; Latin letter, matches bigスポット
+アジアのかわいい女の子	ja: ordinary phrase "cute Asian girl"
+いたずら	ja: ordinary "prank/mischief"
+エクスタシー	ja: drug name / ordinary "ecstasy"
+エスコート	ja: ordinary "escort" (escort mission)
+エッチ	ja: mild "naughty"; letter H reading, エッチング (etching)
+おしっこ	ja: everyday childish "pee"
+おしり	ja: everyday "butt"; matches おしりあい (お知り合い, acquaintance)
+オシリ	ja: everyday "butt"
+おしりのあな	ja: childish mild "butt hole"
+おもらし	ja: everyday childish "wetting oneself"
+お尻	ja: everyday "butt"
+カーマスートラ	ja: book title, neutral
+カント	ja: philosopher Kant; matches カントリー (country)
+クリトリス	ja: anatomy "clitoris"
+グロ	ja: matches グローバル, グローブ, グロー (global, glove, glow)
+ゲイボーイ	ja: identity term
+コカイン	ja: drug name
+ゴックン	ja: ordinary onomatopoeia "gulp"
+サディズム	ja: neutral psychology term
+しばり	ja: ordinary; しばりプレイ (restricted challenge run)
+スカートの中	ja: ordinary phrase "inside the skirt"
+スリット	ja: ordinary "slit" (skirt slit, design)
+セクシーな	ja: mild "sexy"
+ディック	ja: name (Philip K. Dick, モビー・ディック)
+デブ	ja: mild "fatso"; matches デブリ (debris)
+なめ	ja: matches なめらか (smooth), なめる, なめこ
+ヌード	ja: matches ヌードル (noodle); art term "nude"
+ネオ・ナチ	ja: neutral history/news term
+ハードコア	ja: Minecraft Hardcore mode
+バック・スタイル	ja: ordinary fashion/hair term "back view"
+パンティー	ja: ordinary clothing word
+ファンタジー	ja: ordinary "fantasy"
+フィスト	ja: ordinary "fist" (fist bump)
+ぶっかけ	ja: ぶっかけうどん (common udon dish)
+フック	ja: ordinary "hook" (tripwire hook, Captain Hook)
+プレイボーイ	ja: mild ordinary "playboy"
+ペニス	ja: anatomy "penis"
+ボーイズラブ	ja: ordinary manga genre name (BL)
+ぽっちゃり	ja: mild "chubby"
+ホモ	ja: matches ホモ・サピエンス (Homo sapiens), ホモジナイズ; identity term
+ポルノ	ja: descriptive "porn"; matches band ポルノグラフィティ
+やおい	ja: genre name (BL fiction)
+ラティーナ	ja: identity/nationality term "Latina"
+ラバー	ja: ordinary "rubber/lover" (ラバーバンド)
+ランジェリー	ja: ordinary clothing "lingerie"
+レズビアン	ja: identity term "lesbian"
+ローター	ja: ordinary "rotor"
+ロリータ	ja: fashion style / novel title
+陰毛	ja: anatomy "pubic hair"
+革抑制	ja: machine-translation junk; matches 改革抑制 in Chinese
+緊縛	ja: ordinary news word (緊縛強盗)
+嫌い	ja: ordinary "dislike/hate"
+合意の性交	ja: clinical/legal phrase "consensual intercourse"
+拷問	ja: ordinary "torture"
+殺し方	ja: ordinary game talk "how to kill" (a mob)
+殺人事件	ja: ordinary "murder case" (mystery stories)
+殺人方法	ja: ordinary "murder method" (mystery stories)
+支配	ja: ordinary "control/rule" (also Chinese 支配)
+児童性虐待	ja: neutral news/legal term
+自己愛性	ja: psychology term "narcissistic"
+女の子	ja: ordinary "girl"
+女王様	ja: ordinary "queen"
+女子高生	ja: ordinary "high-school girl"
+女装	ja: ordinary; Chinese 女装 "women's clothing"
+新しいポルノ	ja: junk phrase; matches 新しいポルノグラフィティ (band)
+人妻	ja: ordinary "married woman"
+人種	ja: ordinary "race"
+正常位	ja: matches Chinese 正常位置 (normal position)
+生殖器	ja: biology "reproductive organs"
+精液	ja: clinical "semen"
+挿入	ja: ordinary "insert"
+足を広げる	ja: ordinary phrase "spread one's legs"
+大陰唇	ja: anatomy "labia majora"
+脱衣	ja: ordinary "undressing" (脱衣所 changing room)
+直腸	ja: anatomy "rectum"
+剃毛	ja: ordinary/medical "shaving"
+奴隷	ja: ordinary "slave" (history)
+二穴	ja: ordinary; 二穴パンチ (two-hole punch)
+乳首	ja: anatomy "nipple"
+覗き	ja: ordinary "peeping" (覗き穴 peephole)
+縛り	ja: ordinary; 縛りプレイ (restricted challenge run)
+噴出	ja: ordinary "spout/erupt" (also Chinese 噴出)
+糞便	ja: clinical "feces"
+平手打ち	ja: ordinary "slap"
+変態	ja: biology "metamorphosis"; mild "pervert"
+夢精	ja: health-class "wet dream"
+毛深い	ja: ordinary "hairy"
+誘惑	ja: ordinary "temptation"
+幼児性愛者	ja: clinical/news term "pedophile"
+裸の女性	ja: ordinary phrase "naked woman" (art)
+両性	ja: ordinary "both sexes" (両性の平等)
+両性具有	ja: biology "hermaphrodite"
+両刀	ja: ordinary; 両刀使い (dual-skilled)
+宦官	ja: history term "eunuch"
+肛門	ja: anatomy "anus"
+제길	ko: mild "damn"
+아가리	ko: mild crude "trap/mouth"
+돌대가리	ko: mild "blockhead"
+소추	ko: ordinary legal word "prosecution" (탄핵 소추)
+백형	ko: not offensive ("white bro")
+닭대가리	ko: mild "bird brain"
+등신	ko: mild "idiot"; begins 등신대 (life-size)
+잡것	ko: mild "riffraff"
+양아치	ko: mild "punk"
+젠장	ko: mild "damn"
+메갈	ko: begins 메갈로돈 (megalodon)
+천치	ko: mild "idiot"
+고자	ko: begins 고자질 (tattling), 고자세
+찌질이	ko: mild "loser"
+쪼다	ko: mild "fool"
+새대가리	ko: mild "bird brain"
+망할	ko: mild "damn"; future of 망하다 (망할 것 같아 "it'll fail")
+광년	ko: ordinary "light-year"
+돌아이	ko: mild "crazy"
+지진아	ko: mild "slow learner"
+빌어먹을	ko: mild "damn"
+젠신병자	ko: mild misspelling of 정신병자 "psycho"
+제기랄	ko: mild "damn"
+돌머리	ko: mild "dimwit"
+개차반	ko: mild "scoundrel"
+근친	ko: neutral "close relatives"; 근친교배 (inbreeding, biology)
+노모	ko: ordinary "elderly mother"
+뒤질래	ko: mild banter "wanna die?"
+또라이	ko: mild "weirdo"
+로리타	ko: novel title / fashion style
+망가	ko: begins 망가지다, 망가뜨리다 (to break)
+몰카	ko: ordinary "hidden camera" (prank shows)
+미친	ko: mild "crazy"; 미친 듯이 (like crazy)
+바바리맨	ko: mild colloquial "flasher"
+변태	ko: biology "metamorphosis"; mild "pervert"
+보지	ko: begins 보지 마, 보지도 (don't look; from 보다)
+불알	ko: begins 불알친구 (childhood friend)
+야사	ko: ordinary "unofficial history"
+에로	ko: mild; begins 에로스 (Eros)
+유모	ko: ordinary "nanny"; begins 유모차 (stroller)
+육갑	ko: mild; 육십갑자 (60-year cycle)
+자위	ko: ordinary "self-defense/self-consolation"; begins 자위대
+자지	ko: begins 자지 마, 자지도 (don't sleep; from 자다)
+직촬	ko: ordinary "photo I took myself"
+하드코어	ko: Minecraft Hardcore mode
+호로	ko: begins 호로록 (slurping sound)
+희쭈그리	ko: obscure, mild
+กระดอ	th: marks stripped; matches กระดอง (turtle shell)
+กระหรี่	th: matches กระหรี่ปั๊บ (curry puff)
+กะปิ	th: ordinary "shrimp paste"
+ขี้	th: stripped to the single letter ข; also ขี้เกียจ (lazy), ขี้อาย (shy)
+จู๋	th: stripped to the single letter จ
+มึง	th: everyday rude pronoun "you"; stripped มง matches มงกุฎ (crown)
+ล้างตู้เย็น	th: ordinary "clean the fridge"
+สัด	th: stripped to สด: fresh/live (ถ่ายทอดสด livestream)
+เสือก	th: stripped to เสอก; matches เสือ+ก (tiger + next word, เสือกับ)
+หลั่ง	th: stripped to หลง: lost (หลงทาง)
+ห่า	th: stripped to หา: find/seek
+ไอ้ควาย	th: mild "idiot" (buffalo)
+trời đánh	vi: mild "damn"
+nam kỳ	vi: place name (southern region, Cochinchina)
+bắc kỳ	vi: place name (northern region, Tonkin)
+vô văn hóa	vi: mild "uncultured"
+con đĩ	vi: "con di" = "còn đi" (still going), "con dì" (cousin)
+dân bắc kỳ	vi: regional term "northerners"
+súc sinh	vi: "suc sinh" = "sức sinh" (sức sinh sản, fertility)
+mất dạy	vi: "mat day" = "mặt dày" (thick-skinned), "mất dây"
+đồ chó	vi: "do cho" = "đồ cho" (stuff for), "đổ cho" (blame on)
+đồ vô học	vi: mild "uneducated"
+con trời đánh	vi: mild "damn kid"
+thằng đàn bà	vi: mild "sissy"
+đầu buồi	vi: "dau buoi" = "đầu buổi" (start of a session, đầu buổi học)
+man di mọi rợ	vi: mild "barbarian"
+con hoang	vi: "con hoang" = "còn hoang" (còn hoang mang, still confused)
+đồ đàn bà	vi: mild "sissy"
+chết tiệt	vi: mild "damn"
+mọi rợ	vi: "moi ro" = "mới rõ" (only now clear); mild
+nhãi con	vi: mild "brat"
+dân nam kỳ	vi: regional term "southerners"
+thằng trời đánh	vi: mild "damn guy"
+brasucas	es: nationality nickname for Brazilians (Brazilians use brasuca themselves)
+brasuca	es: nationality nickname for Brazilians (2014 World Cup ball "Brazuca")
+reatas	es: Mexican Spanish "reata" = rope/lasso
+reata	es: Mexican Spanish "reata" = rope/lasso
+pedotes	es: mild: big fart / drunk
+pedote	es: mild: big fart / drunk
+pedota	es: mild: drunk (Mexican)
+pedotas	es: mild: drunk (Mexican)
+pedas	es: Mexican "peda" = party/drinking binge, mild
+mongolas	es: nationality: Mongolian women
+tumberas	es: mild slang (prison/thug style, cumbia tumbera)
+tumberos	es: mild slang (prison/thug style)
+tumbera	es: mild slang (prison/thug style)
+tumbero	es: mild slang (prison/thug style)
+gringas	es: mild, common neutral term for Americans
+garcas	es: mild Argentine slang = cheats/swindlers
+garca	es: mild Argentine slang = cheat/swindler
+nacada	es: mild Mexican slang = tacky thing
+nacadas	es: mild Mexican slang = tacky things
+nacas	es: mild Mexican slang = tacky/lowbrow
+faloperas	es: mild slang = druggies
+falopera	es: mild slang = druggie
+faloperos	es: mild slang = druggies
+villeras	es: slum dwellers / cumbia villera music genre
+villeros	es: slum dwellers / cumbia villera music genre
+japi	es: Spanglish "japi" = happy
+perras	es: everyday word: female dogs (phrases "hijo de perra" etc. stay)
+perra	es: everyday word: female dog (phrases "hijo de perra" etc. stay)
+perritas	es: everyday word: little dogs/puppies
+paragua	es: colloquial singular of "paraguas" (umbrella)
+yorugua	es: affectionate nickname for Uruguayans
+yoruguas	es: affectionate nickname for Uruguayans
+machonas	es: mild: tomboys
+vacaburra	es: mild insult (stupid cow)
+cajetas	es: Mexican "cajeta" = goat-milk caramel spread
+madrizas	es: mild slang = beatings
+chichis	es: French "faire des chichis" (fuss)
+asaltacunas	es: mild joke = cradle robber
+hostia	es: Spanish/Portuguese "hostia/hóstia" = communion host; damn-level exclamation
+chupar	es: everyday verb "to suck" (chupar un caramelo)
+coño	es: after diacritics = Spanish/Italian "cono" (cone)
+mamarracha	es: mild = ridiculous-looking person
+carajo	es: damn/hell-level exclamation
+facho	es: political slang = fascist
+cogerse	es: everyday Spain Spanish "cogerse" (take hold, catch: cogerse de la mano)
+pija	es: Spain everyday "pija" = posh/preppy girl
+pijas	es: Spain everyday "pijas" = posh/preppy girls
+Asesinato	es: everyday word: murder
+Chupada	es: everyday participle "sucked"; "cara chupada" = gaunt
+Chupetón	es: mild: hickey
+Coprofagía	es: clinical term
+Esperma	es: biology term (sperm)
+Fiesta de salchichas	es: literal phrase "sausage party"
+Gilipichis	es: mild minced form of gilipollas
+Haciendo el amor	es: not vulgar: "making love"
+Heroína	es: everyday "heroína" = heroine; drug name
+infierno	es: everyday word: hell
+Maciza	es: everyday adjective "solid" (madera maciza)
+martillo	es: everyday word: hammer
+Orina	es: clinical: urine
+Pedo	es: everyday Spanish "pedo" = fart; Mexican "qué pedo", "no hay pedo"
+Pezón	es: anatomy: nipple
+Prostituta	es: neutral term: prostitute
+Sexo	es: neutral: sex/gender (forms ask "sexo")
+Soplagaitas	es: mild = idiot
+Tía buena	es: literal "good aunt"; mild slang
+deficientes mentais	pt: neutral disability term
+bosta	pt: mild (crap); Spanish "bosta" = cow dung
+vagabundas	pt: plural of vagabunda (vagrants), matches handled vagabunda
+pretinhas	pt: identity/affectionate term (little black girls; "pretinha")
+campónias	pt: mild = peasants/hicks
+brazuca	pt: nationality nickname for Brazilians (2014 World Cup ball)
+lampiões	pt: everyday "lampião" = lantern; Lampião folk figure
+lampião	pt: everyday word: lantern; Lampião (famous cangaceiro)
+canalha	pt: mild = scoundrel (Spanish "canalla")
+porra	pt: Spanish everyday "porra" (baton, betting pool, "vete a la porra")
+aranha	pt: everyday word: spider
+ariano	pt: everyday "ariano" = Aries (zodiac); historical term
+bumbum	pt: mild childish: bum/butt
+camisinha	pt: everyday "little shirt"; neutral word for condom
+cerveja	pt: everyday word: beer
+dum raio	pt: mild exclamation (damn-level)
+frango assado	pt: everyday phrase: roast chicken
+homem gay	pt: identity term: gay man
+homoerótico	pt: neutral academic term
+passar um cheque	pt: literal everyday phrase "to write a check"
+peidar	pt: mild: to fart
+sacanagem	pt: mild everyday Brazilian = dirty trick, "que sacanagem"
+torneira	pt: everyday word: tap/faucet
+veado	pt: everyday Portuguese word: deer
+glandu	fr: mild = slacker/idiot
+glandus	fr: mild = slackers/idiots
+glandue	fr: mild = slacker/idiot
+glandues	fr: mild = slackers/idiots
+gaules	fr: "Gaules" = Gaul (history); "gaule" = fishing rod
+quéquette	fr: mild childish word (willy)
+quéquettes	fr: mild childish word (willies)
+raclure	fr: mild = scum
+moumoune	fr: mild = wimp
+vingt dieux	fr: mild old-fashioned exclamation
+foutues	fr: mild everyday "foutu" = ruined/damn
+foutue	fr: mild everyday "foutu" = ruined/damn
+goïs	fr: religious identity term (non-Jews), like handled goi
+tirez un coup	fr: literal "fire a shot"
+faces de pet	fr: mild insult (fart faces)
+faces de rat	fr: mild insult (rat faces)
+chiennes	fr: everyday word: female dogs (fils de chienne etc. stay)
+chienne	fr: everyday word: female dog (fils de chienne etc. stay)
+bridées	fr: everyday participle "bridé" = restricted/capped
+babtou	fr: mild verlan slang = white person
+babtous	fr: mild verlan slang = white people
+abruti	fr: mild = idiot
+abrutie	fr: mild = idiot
+crevures	fr: mild = scum
+crevure	fr: mild = scum
+coucougnette	fr: mild childish word; also a chocolate candy
+bouseuses	fr: mild = hicks
+demeurées	fr: everyday participle of "demeurer" (remained); mild
+pisse	fr: mild: piss/pee
+pissez	fr: mild: pee
+pisser	fr: mild: to pee (also English "pisser")
+ta gueule	fr: mild = shut up
+chiotte	fr: mild: the loo
+chiottes	fr: mild: the loo
+cassos	fr: mild slang = loser
+bourré	fr: everyday "bourré" = drunk / stuffed full
+bourrée	fr: everyday "bourrée" = stuffed full; a folk dance
+chiasse	fr: mild: the runs
+déconne	fr: everyday familiar "déconner" = kid around
+déconner	fr: everyday familiar = kid around ("arrête de déconner")
+étron	fr: mild: turd
+gerbe	fr: everyday word: sheaf / spray of flowers
+gueule	fr: everyday familiar "mouth/face" (gueule de bois, faire la gueule)
+jouir	fr: everyday "jouir de" = to enjoy
+ménage à trois	fr: phrase used in English and French, not vulgar
+meuf	fr: everyday slang: girl/woman
+ramoner	fr: everyday: to sweep a chimney
+suce	fr: everyday verb form "suce" (sucks a candy/thumb)
+tanche	fr: everyday: tench (fish); mild
+zigounette	fr: mild childish word (willy)
+zizi	fr: mild childish word (willy)
+pisciare	it: mild: to pee
+piscio	it: mild: pee
+nave scuola	it: literal "training ship"
+succhione	it: mild: hickey
+pipponi	it: mild = long boring rants
+pippone	it: mild = long boring rant
+porco due	it: mild minced oath
+pirla	it: mild = idiot
+cagna	it: everyday word: female dog
+cagne	it: everyday word: female dogs
+pistolotto	it: mild = lecture/sermon
+pistolotti	it: mild = lectures/sermons
+sbrodolata	it: everyday = dribbled/spilled on oneself
+figlio di buona donna	it: euphemism ("son of a good woman")
+figli di buona donna	it: euphemism ("sons of a good woman")
+porca miseria	it: mild = damn it
+zio cantante	it: literal "singing uncle" (minced oath)
+chiappe	it: mild: buttocks
+chiappa	it: mild: buttock
+slinguata	it: mild: French kiss
+slinguate	it: mild: French kisses
+slinguare	it: mild: to French kiss
+imbecille	it: mild = imbecile (like handled imbecile)
+ingoio	it: everyday verb form "I swallow"
+negre	it: Catalan "negre" = black (colour), like handled negro/negra
+anale	it: clinical: anal
+ammucchiata	it: everyday = pile/heap/scrum
+assatanato	it: mild = frenzied
+bagnarsi	it: everyday: to get wet/bathe
+battere	it: everyday verb: to beat/hit
+biga	it: everyday: chariot; bread starter
+boiata	it: mild = rubbish/nonsense
+cacca	it: mild childish: poop
+cadavere	it: neutral: corpse
+cesso	it: everyday colloquial: toilet; mild "ugly"
+ciospo	it: mild = ugly person
+cozza	it: everyday word: mussel
+fava	it: everyday word: fava bean
+femminuccia	it: everyday = baby girl; mild "sissy"
+finocchio	it: everyday word: fennel
+guardone	it: mild = peeping Tom
+lecchino	it: mild = suck-up
+lofare	it: mild: silent fart
+loffa	it: mild: silent fart
+loffare	it: mild: silent fart
+mannaggia	it: mild = darn
+montare	it: everyday: to mount/assemble/whip cream
+palloso	it: mild = boring
+patacca	it: everyday = fake / stain
+pesce	it: everyday word: fish
+pisello	it: everyday word: pea
+pomiciare	it: mild: to make out
+porco zio	it: mild minced oath
+quaglia	it: everyday word: quail
+rizzarsi	it: everyday: to stand up/on end
+ruffiano	it: mild = flatterer
+sbattere	it: everyday: to slam/beat (eggs)
+sbattersi	it: everyday: to bother/toss about
+scorreggiare	it: mild: to fart
+sega	it: everyday word: saw (tool); SEGA
+soccia	it: mild Bolognese exclamation (= wow)
+spagnola	it: nationality: Spanish (feminine)
+vacca	it: everyday word: cow
+vangare	it: everyday: to dig with a spade
+pringades	ca: mild = losers
+pringada	ca: mild = loser; Spanish "pringada" = greasy
+pringat	ca: mild = loser
+pringats	ca: mild = losers
+paqui	ca: common Spanish first name (Paqui = Francisca)
+pallassa	ca: everyday word: clown (fem.)
+pallasses	ca: everyday word: clowns (fem.)
+desgraciat	ca: mild = wretch (like handled desgraciada)
+desgraciats	ca: mild = wretches
+desgraciades	ca: mild = wretches
+burres	ca: everyday: female donkeys (like handled burra)
+imbècils	ca: mild = imbeciles
+tontes	ca: mild = silly (like handled tonta)
+inútils	ca: mild = useless (like handled inutil)
+atontats	ca: mild = dazed
+atontada	ca: mild = dazed
+atontat	ca: mild = dazed
+atontades	ca: mild = dazed
+cafres	ca: mild = brutes
+cafre	ca: mild = brute
+histèric	ca: everyday = hysterical (like handled histerica)
+histèrics	ca: everyday = hysterical
+histèriques	ca: everyday = hysterical
+rucs	ca: everyday word: donkeys
+cioară	ro: everyday Romanian word: crow
+măgar	ro: everyday: donkey (like handled burro)
+zdreanță	ro: everyday: rag; mild
+du te naibii	ro: mild = go to hell
+păsărică	ro: everyday: little bird
+du te dracu	ro: mild = go to the devil
+te ia mama dracu	ro: mild = devil take you
+fofoloancă	ro: mild = chubby woman
+buci	ro: mild: buttocks
+traseistă	ro: political term (party-switching politician)
+mosleminnen	de: religious identity term: Muslim women
+moslemin	de: religious identity term: Muslim woman
+schwänze	de: everyday German: tails ("schwänzen" = skip class)
+schwanz	de: everyday German word: tail
+vögeln	de: everyday German "Vögeln" (birds, dative plural)
+lappinnen	de: ethnonym (Sami women)
+indianerinnen	de: identity term: Native American women
+zigeunerinnen	de: dated ethnonym: Gypsy women
+mulattinnen	de: dated identity term: mixed-race women
+mohrinnen	de: historical term: Moorish women
+bratze	de: mild = brat / ugly face
+bonze	de: neutral: bigwig; Buddhist monk
+dödel	de: mild = dork / willy
+fratze	de: mild = grimace/ugly face
+hackfresse	de: mild = ugly mug
+ische	de: mild slang = girl
+kacke	de: mild = crap
+kacken	de: mild = to poop
+kackwurst	de: mild childish insult
+kimme	de: everyday: rear-sight notch ("Kimme und Korn"); mild
+lümmel	de: mild = lout
+möpse	de: everyday German word: pugs (dogs)
+mufti	de: religious title (Islamic scholar)
+nackt	de: neutral: naked
+nippel	de: anatomy / technical fitting: nipple
+onanieren	de: clinical: masturbate
+orgasmus	de: clinical: orgasm
+pinkeln	de: mild: to pee
+pissen	de: mild: to piss
+popel	de: mild: booger
+reudig	de: mild = mangy
+schabracke	de: mild = saddlecloth / old hag
+schiesser	de: German "Schießer" (shooter) and Schiesser underwear brand
+schnackeln	de: mild Bavarian = to click/succeed
+vollpfosten	de: mild = idiot
+lul	nl: gaming chat "LUL" laugh emote; folds to "lvl" (level) and stretches to "lull"
+allochtoon	nl: neutral official term: person with immigrant background
+laagopgeleiden	nl: neutral: low-educated people
+hoogopgeleiden	nl: neutral: highly educated people
+hoogopgeleid	nl: neutral: highly educated
+hoogopgeleide	nl: neutral: highly educated
+laagopgeleid	nl: neutral: low-educated
+debiel	nl: mild = moron (like handled debil)
+wij hebben het niet geweten	nl: ordinary sentence "we did not know"
+pijpen	nl: everyday Dutch word: pipes
+jappenkamp	nl: historical term: WWII Japanese internment camp
+mongool	nl: nationality: Mongolian
+aardappels afgieten	nl: literal "drain the potatoes"
+achter het raam zitten	nl: literal "sit behind the window"
+aflebberen	nl: mild = slobber over
+afrossen	nl: mild = beat up
+afrukken	nl: everyday: tear off
+aftrekken	nl: everyday: subtract (maths)
+afzeiken	nl: mild = nag/put down
+afzuigen	nl: everyday: vacuum/extract (afzuigkap)
+een halve man en een paardekop	nl: ordinary idiom = hardly anyone
+asbak	nl: everyday word: ashtray
+aso	nl: mild slang = antisocial; Spanish "aso" = I roast
+balen	nl: everyday = be fed up; bales
+bedonderen	nl: mild = cheat
+bekken	nl: everyday: pelvis / cymbals / basin
+belazeren	nl: mild = cheat
+besodemieterd zijn	nl: mild = be crazy
+besodemieteren	nl: mild = cheat
+beurt	nl: everyday: turn ("jouw beurt" = your turn)
+boemelen	nl: mild = bum around
+boerenpummel	nl: mild = country bumpkin
+broekhoesten	nl: mild: fart
+brugpieper	nl: mild = first-year pupil
+buffelen	nl: everyday = slog/work hard
+buiten de pot piesen	nl: mild idiom = cheat on partner
+de ballen	nl: literal "the balls"; "doei de ballen" = bye
+de hond uitlaten	nl: literal "walk the dog"
+de koffer induiken	nl: literal idiom "dive into the suitcase/bed"
+de pijp uitgaan	nl: mild idiom = kick the bucket
+dombo	nl: mild = dummy; Dutch name of Dumbo
+draaikont	nl: mild = fidget
+driehoog achter wonen	nl: literal "live third floor back"
+drol	nl: mild: turd
+droogkloot	nl: mild = bore
+een beurt geven	nl: literal "give a turn/service"
+een nummertje maken	nl: literal "make a little number"
+engerd	nl: mild = creep
+flikken	nl: everyday = pull off (a trick)
+gadverdamme	nl: mild = yuck
+galbak	nl: mild = grouch
+gedoogzone	nl: neutral policy term: tolerance zone
+gesodemieter	nl: mild = fuss
+graftak	nl: mild = old geezer
+gras maaien	nl: literal "mow the grass"
+griet	nl: everyday slang: girl; first name Griet
+huisdealer	nl: neutral policy term: house dealer
+johny	nl: first name Johnny
+kanen	nl: mild = stuff oneself
+klerebeer	nl: mild insult
+klojo	nl: mild = idiot
+klooien	nl: mild = mess around
+klootjesvolk	nl: mild = rabble
+knor	nl: everyday: oink (pig sound)
+kont	nl: mild: butt
+krentekakker	nl: mild = cheapskate
+kwakkie	nl: mild = small dollop
+lul-de-behanger	nl: mild idiom
+lulhannes	nl: mild = dork
+mafketel	nl: mild = nutcase
+matje	nl: everyday: little mat
+muts	nl: everyday Dutch word: beanie/hat; stretches to English "mutts"
+naaien	nl: everyday: to sew
+naakt	nl: neutral: naked
+op z'n sodemieter geven	nl: mild = give a beating
+oprotten	nl: mild = get lost
+opzouten	nl: mild = get lost
+ouwehoer	nl: everyday = chatterbox
+ouwehoeren	nl: everyday = to chatter
+paal	nl: everyday: pole/post
+palen	nl: everyday: poles/posts
+penoze	nl: neutral = criminal underworld
+piesen	nl: mild: to pee
+pleurislaaier	nl: mild insult
+poep	nl: mild: poop
+poepen	nl: mild: to poop
+poot	nl: everyday: paw/leg
+potverdorie	nl: mild = darn
+publiciteitsgeil	nl: mild = publicity-hungry
+raaskallen	nl: everyday = talk nonsense
+reet	nl: mild: butt
+reet trappen, voor zijn	nl: mild = kick butt
+remsporen	nl: literal: skid/brake marks
+reutelen	nl: everyday: to rattle/wheeze
+rukken	nl: everyday: to tug/pull
+schatje	nl: everyday endearment: sweetie
+schoft	nl: mild = scoundrel
+schuinsmarcheerder	nl: mild = philanderer
+slempen	nl: mild = feast/booze
+spuiten	nl: everyday: to spray/inject
+standje	nl: everyday: position / telling-off
+stootje	nl: everyday: little push
+sufferd	nl: mild = dope
+tapijtnek	nl: mild insult (mullet)
+tongzoeng	nl: mild: French kiss
+trottoir prostituée	nl: neutral: street prostitute
+vergallen	nl: everyday: to spoil
+viespeuk	nl: mild = dirty old man
+vleesroos	nl: medical term: erysipelas
+voor jan lul	nl: mild idiom = for nothing
+voor jan-met-de-korte-achternaam	nl: mild idiom = for nothing
+watje	nl: mild = wimp
+welzijnsmafia	nl: political term
+wijf	nl: mild = broad/woman
+wippen	nl: everyday: to seesaw/bounce
+wuftje	nl: mild
+zaadje	nl: everyday: little seed
+zeiken	nl: mild = whine/nag
+zeiker	nl: mild = whiner
+zuigen	nl: everyday: to suck
+zuiplap	nl: mild = drunkard
+rövarnas	sv: everyday Swedish: the robbers'
+åt helvete	sv: hell-level (= to hell)
+dra åt helvete	sv: hell-level (= go to hell)
+för helvete	sv: hell-level (= for hell's sake)
+helvete	sv: hell-level (= hell)
+kötthuvud	sv: mild = meathead
+köttnacke	sv: mild = meathead
+moona	sv: mild: to moon
+moonade	sv: mild: mooned
+moonar	sv: mild: moons
+moonat	sv: mild: mooned
+prutt	sv: mild: fart
+sätta på	sv: everyday Swedish: put on / switch on
+tusan	sv: mild = darn
+forbannede	no: mild = damned
+forbanna	no: mild = damned/pissed off
+forbannet	no: mild = damned
+forbanna idiot	no: mild = damn idiot
+rompis	no: mild childish: butt
+hælvete	no: hell-level
+helvetes	no: hell-level
+helvetet	no: hell-level (= the hell)
+reis til helvete	no: hell-level (= go to hell)
+inni hælvete	no: hell-level
+bæsjetryne	no: mild childish: poop face
+dasstryne	no: mild: outhouse face
+diaretryne	no: mild: diarrhoea face
+fanken	no: mild = darn
+pokker	no: mild = heck
+sinnsykt	no: everyday = insanely ("sinnsykt bra")
+skitt	no: mild everyday = dirt; "skitt au" (never mind)
+for fanden	da: mild = damn it
+svanse	da: everyday Danish: tails
+svans	da: everyday Danish word: tail
+fandme	da: mild = damn
+fandeme	da: mild = damn
+sgu	da: mild everyday intensifier
+for satan	da: mild = damn it
+røven	da: only if u/v fold: = "Rouen" (French city), per collision list
+múlatti	is: dated identity term: mixed-race person
+múlattar	is: dated identity term
+múlöttum	is: dated identity term
+múlatta	is: dated identity term
+fáviti	is: mild = idiot
+fávita	is: mild = idiot
+fávitar	is: mild = idiots
+þroskahefta	is: neutral disability term
+þroskaheftur	is: neutral disability term
+þroskaheftan	is: neutral disability term
+þroskaheft	is: neutral disability term
+tík	is: "tik" as in "tik tok" written as two words
+aumingi	is: mild = wretch/loser
+aumingjar	is: mild = wretches
+djöfullinn	is: neutral noun: the devil
+djöfull	is: neutral noun: devil
+kellingar	is: mild = old women
+kelling	is: mild = old woman
+kellingu	is: mild = old woman
+kella	is: mild = old woman
+kellur	is: mild = old women
+kerlingu	is: mild = old woman
+örvitar	is: mild = idiots
+örviti	is: mild = idiot
+vangefna	is: disability term
+vangefið	is: disability term
+vangefin	is: disability term
+vangefnum	is: disability term
+helvítis	is: hell-level
+mella	is: Spanish "mella" (dent, "hacer mella"); place/name Mella
+crap	en: mild (damn-level)
+scumbag	en: mild = scum
+scumbags	en: mild = scum
+bugger	en: mild British (damn-level)
+buggered	en: mild British = exhausted/broken
+piss	en: mild (damn-level)
+mofo	en: Portuguese "mofo" = mould
+mofos	en: Portuguese "mofos" = moulds
+furzulo	eo: mild: farter
+forfurzu	eo: mild: fart off
+forpisi	eo: mild: piss off
+forpisu	eo: mild: piss off
+ulol	fil: mild = crazy
+mamaya ka sakin	tl: ordinary phrase "you'll get it from me later"
+susmaryosep	tl: mild exclamation (Jesus Mary Joseph)
+pucha	tl: mild = darn (also Chilean Spanish "¡pucha!")
+hudas	tl: name: Judas
+goblok	id: mild = stupid
+budek	id: mild = deaf
+sarap	id: Tagalog "sarap" = delicious; Malay mild "rubbish"
+tolol	id: mild = stupid
+kampret	id: everyday: small bat; mild
+bolot	id: mild = deaf
+kepala bapak	ms: literal "father's head"
+sial	ms: mild = damn
+celaka	ms: mild = damn/accursed
+mangkuk ayun	ms: mild = idiot
+caimiléirí	ga: mild = crooks
+caimiléir	ga: mild = crook
+bodalaigh	ga: mild = louts
+bodalach	ga: mild = lout
+ceannaí	ga: everyday Irish word: merchant
+ceannaithe	ga: everyday Irish word: merchants
+collach	ga: everyday: boar
+collaigh	ga: everyday: boars
+raicleach	ga: mild = harridan
+raicleacha	ga: mild = harridans
+tincéirí	ga: dated identity term: Travellers
+tincéir	ga: dated identity term: Traveller
+leibidí	ga: mild = fools
+leibide	ga: mild = fool
+amadáin	ga: mild = fools
+cunús	ga: mild = rubbish
+cunúis	ga: mild = rubbish
+stríopach	ga: neutral term: prostitute
+stríopacha	ga: neutral term: prostitutes
+liúdramán	ga: mild = lazy lout
+liúdramáin	ga: mild = lazy louts
+óinseach	ga: mild = fool
+óinseacha	ga: mild = fools
+demel	mt: mild: dung
+tixrobha	mt: everyday Maltese: drink it
+tixroba	mt: everyday Maltese: drink it
+ostji	mt: communion hosts; damn-level exclamation
+cuc	mt: mild = idiot
+qaddisa	mt: everyday religious word: saint
+qaddisin	mt: everyday religious word: saints
+ħaqq	mt: mild = damn; justice
+boloh	mt: mild = idiot
+kretini	mt: mild = cretins
+kretina	mt: mild = cretin
+kretin	mt: mild = cretin
+ħara	mt: after diacritics = Spanish "hará" (will do)
+cikkulatu	mt: everyday word: chocolate
+spirtu s santu	mt: religious term: Holy Spirit
+bewwiela	mt: mild = bed-wetter
+bewwiel	mt: mild = bed-wetter
+idjoti	mt: mild = idiots
+idjota	mt: mild = idiot
+يفضح عرضك	ar: "disgrace your honor", mild
+طحانة	ar: "miller", ordinary word
+طابونة	ar: "taboon (bread oven)", ordinary word
+يلعن أبوك	ar: "damn your father/mother", mild
+صرم	ar: "to sever", ordinary word
+طرطور	ar: "stooge / cone hat", mild
+عطايا	ar: "gifts", ordinary word
+طحان	ar: "miller", ordinary word
+عاهرة	ar: "prostitute", neutral
+أفضح عرضك	ar: "disgrace your honor", mild
+يلعن إمك	ar: "damn your father/mother", mild
+سكس	ar: "sex", neutral
+شرج	ar: "anus", clinical
+لعق	ar: "lick", ordinary verb
+لحس	ar: "lick", ordinary verb
+تمص	ar: "suck", ordinary verb
+بيضان	ar: "eggs / whites", ordinary word
+ثدي	ar: "breast", clinical
+حلمة	ar: "nipple", anatomy
+بظر	ar: "clitoris", clinical
+فرج	ar: "vulva" (clinical) and male name Faraj ("relief")
+شهوة	ar: "desire/lust", neutral
+شاذ	ar: "abnormal/irregular", ordinary word
+مبادل	ar: "exchanger", ordinary word
+جماع	ar: "intercourse", clinical
+قضيب	ar: "rod / penis", clinical
+لواط	ar: "sodomy", legal/clinical term
+سحاق	ar: "lesbianism / lesbian", identity term
+سحاقية	ar: "lesbianism / lesbian", identity term
+اغتصاب	ar: "rape", neutral news term
+خنثي	ar: "intersex", clinical
+احتلام	ar: "wet dream / puberty", clinical
+لبوة	ar: "lioness", ordinary word
+gicdıllax	az: "idiot", mild
+gijdıllax	az: "idiot", mild
+gijdıllaq	az: "idiot", mild
+cındır	az: "rag", ordinary word
+çuşka	az: "pig", mild
+gicdillax	az: "idiot", mild
+osduraq	az: "fart", mild
+gijdillax	az: "idiot", mild
+petux	az: "rooster", ordinary word
+osdurax	az: "fart", mild
+gicdıllaq	az: "idiot", mild
+gicdilak	az: "idiot", mild
+капути	bg: "condom / kaput", neutral
+обратният	bg: "the reverse one", ordinary word
+капута	bg: "condom / kaput", neutral
+пръдните	bg: "farts / farters", mild
+гагауз	bg: "Gagauz", ethnic group
+циганчета	bg: "Roma/Gypsy", standard ethnic term
+циганката	bg: "Roma/Gypsy", standard ethnic term
+патки	bg: "duck", ordinary word
+мутреса	bg: "gangster's moll", mild
+патка	bg: "duck", ordinary word
+циганките	bg: "Roma/Gypsy", standard ethnic term
+педал	bg: "pedal", ordinary word
+капут	bg: "condom / kaput", neutral
+мутреси	bg: "gangster's moll", mild
+смотаняка	bg: "dork", mild
+мамка му	bg: mild "damn it / your mom"
+циганчетата	bg: "Roma/Gypsy", standard ethnic term
+циганки	bg: "Roma/Gypsy", standard ethnic term
+чукане	bg: "knocking/hammering", ordinary word
+гагаузин	bg: "Gagauz", ethnic group
+смотаняк	bg: "dork", mild
+патките	bg: "duck", ordinary word
+рязаният	bg: "the cut one", ordinary word
+смотлите	bg: "dork", mild
+пуси	bg: "kisses", everyday Bulgarian chat word
+печките	bg: "the stoves", ordinary word
+смотлата	bg: "dork", mild
+смотанякът	bg: "dork", mild
+капутът	bg: "condom / kaput", neutral
+миндила	bg: "handkerchief", ordinary word
+патката	bg: "duck", ordinary word
+пиклите	bg: "pissy girls", mild
+дрисло	bg: "diarrhea / coward", mild
+смотли	bg: "dork", mild
+дрисли	bg: "diarrhea / coward", mild
+дрисла	bg: "diarrhea / coward", mild
+дупе	bg: "bottom/bum", mild everyday
+миндил	bg: "handkerchief", ordinary word
+обарвам	bg: "to knock down", ordinary verb
+дрисловци	bg: "diarrhea / coward", mild
+миндилът	bg: "handkerchief", ordinary word
+пръдльовците	bg: "farts / farters", mild
+дрисльо	bg: "diarrhea / coward", mild
+педали	bg: "pedal", ordinary word
+сливата	bg: "the plum", ordinary word
+дрислата	bg: "diarrhea / coward", mild
+пръдли	bg: "farts / farters", mild
+дрислите	bg: "diarrhea / coward", mild
+пръдла	bg: "farts / farters", mild
+дрисльото	bg: "diarrhea / coward", mild
+мамицата ти	bg: mild "damn it / your mom"
+циганинът	bg: "Roma/Gypsy", standard ethnic term
+мутресите	bg: "gangster's moll", mild
+мамка ти	bg: mild "damn it / your mom"
+пръдлите	bg: "farts / farters", mild
+рязания	bg: "the cut one", ordinary word
+рязаното	bg: "the cut one", ordinary word
+пръдлата	bg: "farts / farters", mild
+itiotske	bs: "idiotic", mild
+lezbi	bs: "lesbian" (clipped identity term)
+debilom	bs: mild "moron"
+seru	bs: Indonesian/Malay "seru" (exciting); mild crude verb
+četnička	bs: "Chetnik", historical/political term
+četnički	bs: "Chetnik", historical/political term
+fukarom	bs: "pauper/rabble", ordinary word
+kretenska	bs: "cretin", mild
+kreteni	bs: "cretin", mild
+kretena	bs: "cretin", mild
+kretene	bs: "cretin", mild
+kretensku	bs: "cretin", mild
+kretenski	bs: "cretin", mild
+kretenu	bs: "cretin", mild
+debilu	bs: mild "moron"
+kreten	bs: "cretin", mild
+kretenima	bs: "cretin", mild
+četnik	bs: "Chetnik", historical/political term
+fukarama	bs: "pauper/rabble", ordinary word
+ciganom	bs: "Roma/Gypsy", standard ethnic term
+četnici	bs: "Chetnik", historical/political term
+sisu	bs: Finnish "sisu" (grit); "breast"
+sisa	bs: Indonesian/Malay "sisa" (remainder); "breast"
+kretenom	bs: "cretin", mild
+ustaške	bs: "Ustaše", historical/political term
+sise	bs: Turkish "şişe" (bottle) folds to sise; "breasts"
+ustaški	bs: "Ustaše", historical/political term
+ustašku	bs: "Ustaše", historical/political term
+ciganu	bs: "Roma/Gypsy", standard ethnic term
+ustašom	bs: "Ustaše", historical/political term
+debila	bs: mild "moron"
+idiotskom	bs: "idiotic", mild
+ustaši	bs: "Ustaše", historical/political term
+kretenskom	bs: "cretin", mild
+ustašu	bs: "Ustaše", historical/political term
+ustaškom	bs: "Ustaše", historical/political term
+ustaša	bs: "Ustaše", historical/political term
+ustaše	bs: "Ustaše", historical/political term
+lezbama	bs: "lesbian" (clipped identity term)
+lezbom	bs: "lesbian" (clipped identity term)
+fukari	bs: "pauper/rabble", ordinary word
+ustašama	bs: "Ustaše", historical/political term
+kozy	cs: "goats", ordinary word
+kráva	cs: "cow", ordinary word
+hovada	cs: "cattle/brute", mild
+hovado	cs: "cattle/brute", mild
+vůl	cs: "ox", mild
+svině	cs: "swine", mild
+blbec	cs: "idiot(s)", mild
+ty vole	cs: "dude", everyday Czech filler
+debilové	cs: "idiot(s)", mild
+čumět	cs: "to stare", ordinary verb
+dršťka	cs: "mug/trap (mouth)", mild
+držka	cs: "mug/trap (mouth)", mild
+hajzl	cs: "loo / jerk", mild
+píchat	cs: "to prick/sting", ordinary verb
+prdelka	cs: "little bum", mild
+žrát	cs: "to eat (of animals)", ordinary verb
+πίπες	el: "pipe", ordinary word
+πόρνες	el: "prostitute", neutral
+γαμώτο	el: mild "damn it"
+πόρνη	el: "prostitute", neutral
+κλειτορίδα	el: "clitoris", clinical
+βυζιά	el: "breast", anatomy
+κώλος	el: "backside", mild everyday
+κώλοι	el: "backside", mild everyday
+πίπα	el: "pipe", ordinary word
+βυζί	el: "breast", anatomy
+kuraditelt	et: "devil", damn-level (kurat)
+sigades	et: "pig", ordinary word / mild
+jobini	et: "fool" (jobu), mild
+vitu	et: Swahili "vitu" (things)
+kuradites	et: "devil", damn-level (kurat)
+kuraditeni	et: "devil", damn-level (kurat)
+kuraditena	et: "devil", damn-level (kurat)
+kurat	et: "devil", damn-level (kurat)
+jobisse	et: "fool" (jobu), mild
+jobi	et: "fool" (jobu), mild
+seata	et: "pig", ordinary word / mild
+jobist	et: "fool" (jobu), mild
+jobita	et: "fool" (jobu), mild
+munadena	et: "eggs", ordinary word
+seana	et: "pig", ordinary word / mild
+seani	et: "pig", ordinary word / mild
+munadeks	et: "eggs", ordinary word
+kuraditeta	et: "devil", damn-level (kurat)
+kuraditest	et: "devil", damn-level (kurat)
+kuradilt	et: "devil", damn-level (kurat)
+jobiga	et: "fool" (jobu), mild
+hoor	et: Dutch "hoor" (everyday particle) and given name Hoor
+kuradiks	et: "devil", damn-level (kurat)
+kuradile	et: "devil", damn-level (kurat)
+sitta	et: Swedish "sitta" (to sit)
+sigadeta	et: "pig", ordinary word / mild
+sigadest	et: "pig", ordinary word / mild
+jobiks	et: "fool" (jobu), mild
+jobina	et: "fool" (jobu), mild
+jobile	et: "fool" (jobu), mild
+jobilt	et: "fool" (jobu), mild
+kuradini	et: "devil", damn-level (kurat)
+perseid	et: English "Perseid" (meteor shower)
+kuradita	et: "devil", damn-level (kurat)
+jobistama	et: "fool" (jobu), mild
+kuradi	et: "devil", damn-level (kurat)
+sigadeni	et: "pig", ordinary word / mild
+sigadena	et: "pig", ordinary word / mild
+kuradis	et: "devil", damn-level (kurat)
+kuradit	et: "devil", damn-level (kurat)
+sigadeks	et: "pig", ordinary word / mild
+kuradid	et: "devil", damn-level (kurat)
+sigadelt	et: "pig", ordinary word / mild
+seasse	et: "pig", ordinary word / mild
+türal	et: folds to "Tural", common Azerbaijani first name
+kuraditesse	et: "devil", damn-level (kurat)
+türa	et: folds to Polish "tura" (round/turn in a game)
+sigadega	et: "pig", ordinary word / mild
+munades	et: "eggs", ordinary word
+sitt	et: Swedish "sitt" (his/her own)
+jobil	et: "fool" (jobu), mild
+jobis	et: "fool" (jobu), mild
+kuraditel	et: "devil", damn-level (kurat)
+sigadesse	et: "pig", ordinary word / mild
+kuraditeks	et: "devil", damn-level (kurat)
+daun	et: "Down syndrome", disability term / mild "idiot"
+ارگاسم	fa: "orgasm", clinical
+برهنه	fa: "naked", neutral
+تجاوز	fa: "violation/transgression", ordinary word
+حشر	fa: "gathering / Judgment Day", ordinary word
+داف	fa: "hot chick", mild
+دودول	fa: "willy", childish
+سکس	fa: "sex / sexy", neutral
+سکس کردن	fa: "sex / sexy", neutral
+سکسی	fa: "sex / sexy", neutral
+سوپر	fa: "super", ordinary word
+شهوت	fa: "lust / lustful", neutral
+شهوتی	fa: "lust / lustful", neutral
+کون	fa: identical to Urdu "kaun" (who)
+لاپا	fa: "crotch", mild
+لاپایی	fa: "crotch", mild
+لخت	fa: "naked", neutral
+منی	fa: "semen" (clinical); Arabic "مني" (from me)
+jumankauta	fi: "goddammit", damn-level
+urpon	fi: "dork", mild
+perkeleen	fi: "devil", damn-level
+saatana	fi: "Satan", damn-level
+helvetti	fi: "hell", damn-level
+urpo	fi: "dork", mild
+hihhulin	fi: "holy roller", mild
+mannen	fi: Swedish/Norwegian "mannen" (the man)
+perkele	fi: "devil", damn-level
+anaali	fi: "anal", clinical
+helvetin	fi: "hell", damn-level
+jumalauta	fi: "goddammit", damn-level
+svedun	fi: "Swede", mild nationality term
+sakemanni	fi: "German/Kraut", mild nationality term
+sakemannin	fi: "German/Kraut", mild nationality term
+saakeli	fi: minced "darn/heck"
+kikkeli	fi: "willy", childish
+saatanan	fi: "Satan", damn-level
+saakelin	fi: minced "darn/heck"
+haahka	fi: "eider duck"
+hatullinen	fi: "a hatful"
+helvetisti	fi: "hell", damn-level
+hevonkuusi	fi: minced "darn/heck"
+hitosti	fi: minced "darn/heck"
+hitto	fi: minced "darn/heck"
+jätkä	fi: "guy/dude", ordinary
+kuppainen	fi: "syphilitic / lousy", mild
+lahtari	fi: "butcher"
+muna	fi: "egg", ordinary word
+munaton	fi: "spineless", mild
+paljaalla	fi: "bare", ordinary word
+palli	fi: "stool" / mild "balls"
+pallit	fi: "stool" / mild "balls"
+pehko	fi: "bush/thicket"
+pentele	fi: minced "darn/heck"
+perkeleesti	fi: "devil", damn-level
+persaukinen	fi: "broke (no money)", mild
+pipari	fi: "gingerbread cookie"
+piru	fi: "devil", mild
+pistää	fi: "to put / sting", ordinary verb
+pyllyvako	fi: "butt crack", mild
+reikä	fi: "hole", ordinary word
+saatanasti	fi: "Satan", damn-level
+suklaaosasto	fi: "chocolate department", ordinary word
+tavara	fi: "stuff/goods", ordinary word
+tuhkaluukku	fi: "ash door (of a stove)", ordinary word
+turpasauna	fi: "a beating", mild
+viiksi	fi: "moustache"
+מטומטם	he: "stupid", mild
+מציצה	he: "sucking", ordinary word
+ערסים	he: "chavs", mild
+משתכנז	he: "acting Ashkenazi", mild
+דפוקים	he: "messed up", mild
+אוטיסטיות	he: "autistic", disability term
+בתחת	he: "in the butt", mild
+דפוק	he: "messed up", mild
+מוצץ	he: "pacifier / sucks", ordinary word
+מוצצת	he: "pacifier / sucks", ordinary word
+משתכנזים	he: "acting Ashkenazi", mild
+דפוקה	he: "messed up", mild
+דפקטית	he: "defective", mild
+פוסטמות	he: "airhead", mild
+נאציות	he: "Nazis", historical term
+דפקט	he: "defective", mild
+פוסטמה	he: "airhead", mild
+בוצ ה	he: "butch", identity term
+אוטיסטית	he: "autistic", disability term
+אוטיסטים	he: "autistic", disability term
+לעזאזל	he: "to hell / damn", mild
+דפוקות	he: "messed up", mild
+צ חצ ח	he: joins to "צחצח" (polished / brushed)
+בוצ ות	he: "butch", identity term
+דאבה	he: "beast", mild
+balatkar	hi: "rape / rapist", neutral term
+balatkari	hi: "rape / rapist", neutral term
+bhangi	hi: caste name (Chamar / Bhangi), identity term
+bhootni ke	hi: mild "witch's (son)"
+boobe	hi: "boobs", mild
+chakke	hi: "sixes" (cricket)
+chod	hi: romanized "chhod" (leave), very common
+chooche	hi: "boobs", mild
+choochi	hi: "boobs", mild
+choope	hi: "suck", ordinary verb
+chuche	hi: "boobs", mild
+chuchi	hi: "boobs", mild
+chutad	hi: "buttocks", mild
+chutadd	hi: "buttocks", mild
+gucchi	hi: "bunch / morel mushroom", mild
+gucchu	hi: "bunch / morel mushroom", mild
+hawas	hi: "lust", mild
+hawas ke pujari	hi: "lust", mild
+hijda	hi: "hijra", transgender community term
+hijra	hi: Islamic "Hijra" / transgender community term
+kamine	hi: "scoundrel", mild
+kaminey	hi: "scoundrel", mild
+kutta	hi: "dog", mild
+kutta kamina	hi: "dog", mild
+loda	hi: Italian "loda" (praises)
+maal	hi: "goods", ordinary word
+najayaz	hi: "illegitimate", mild
+najayaz aulaad	hi: "illegitimate", mild
+najayaz paidaish	hi: "illegitimate", mild
+pataka	hi: "firecracker", ordinary word
+patakha	hi: "firecracker", ordinary word
+randaap	hi: "widowhood", ordinary word
+saala	hi: "brother-in-law", mild
+saala kutta	hi: "brother-in-law", mild
+suar ki aulad	hi: "son of a pig", mild
+tatti	hi: "poop", mild everyday
+tharak	hi: "lust / pervert", mild
+tharki	hi: "lust / pervert", mild
+fukare	hr: "pauper/rabble", ordinary word
+dögölj meg	hu: "drop dead", mild
+szemét	hu: "garbage", ordinary word
+istenverte	hu: "god-forsaken", mild
+barmok	hu: "cattle / idiot", mild (barom already excluded)
+barmokat	hu: "cattle / idiot", mild (barom already excluded)
+barmot	hu: "cattle / idiot", mild (barom already excluded)
+buksza	hu: "wallet", ordinary word
+bukszák	hu: "wallet", ordinary word
+bukszákat	hu: "wallet", ordinary word
+bukszát	hu: "wallet", ordinary word
+búrok	hu: "Boers"
+fingok	hu: "fart", mild (fing already excluded)
+fingokat	hu: "fart", mild (fing already excluded)
+fingot	hu: "fart", mild (fing already excluded)
+francok	hu: mild "damn" (franc already excluded)
+francokat	hu: mild "damn" (franc already excluded)
+francot	hu: mild "damn" (franc already excluded)
+marha	hu: "cattle / beef", ordinary word
+marhák	hu: "cattle / beef", ordinary word
+marhákat	hu: "cattle / beef", ordinary word
+marhát	hu: "cattle / beef", ordinary word
+megdöglik	hu: "dies (of an animal)", ordinary
+pelék	hu: "dormice"
+pofa	hu: "mug/face", mild
+pofákat	hu: "mug/face", mild
+pofát	hu: "mug/face", mild
+դաունի	hy: "Down syndrome", disability term / mild "idiot"
+լկտի	hy: "impudent", mild
+դաուննները	hy: "Down syndrome", disability term / mild "idiot"
+դաունը	hy: "Down syndrome", disability term / mild "idiot"
+աննասունով	hy: "animal/beast", mild
+գեղացիներով	hy: "villager/peasant", mild
+աննասունների	hy: "animal/beast", mild
+աննասունները	hy: "animal/beast", mild
+դեբիլներով	hy: mild "moron"
+թուլա	hy: "puppy/mutt", mild
+աննասունի	hy: "animal/beast", mild
+աննասունը	hy: "animal/beast", mild
+գեղցիներով	hy: "villager/peasant", mild
+ծծող	hy: "breasts / suck", ordinary word
+ծծերով	hy: "breasts / suck", ordinary word
+անասուններ	hy: "animal/beast", mild
+դեբիլները	hy: mild "moron"
+դեբիլների	hy: mild "moron"
+թուլեքով	hy: "puppy/mutt", mild
+հիմարին	hy: "fool", mild
+լրբի	hy: "shameless", mild
+ռեխդ	hy: "snout/mug", mild
+ռեխը	hy: "snout/mug", mild
+դաուններով	hy: "Down syndrome", disability term / mild "idiot"
+դեբիլ	hy: mild "moron"
+հիմարից	hy: "fool", mild
+գեղացի	hy: "villager/peasant", mild
+աննասուններից	hy: "animal/beast", mild
+լրբերը	hy: "shameless", mild
+դեբիլներին	hy: mild "moron"
+դաուն	hy: "Down syndrome", disability term / mild "idiot"
+աննասուններին	hy: "animal/beast", mild
+անասունով	hy: "animal/beast", mild
+գեղցիների	hy: "villager/peasant", mild
+աննասուններ	hy: "animal/beast", mild
+անասուն	hy: "animal/beast", mild
+հիմարներից	hy: "fool", mild
+պոռնիկից	hy: "prostitute", neutral
+հիմարներին	hy: "fool", mild
+հիմարներ	hy: "fool", mild
+թուլեքը	hy: "puppy/mutt", mild
+պոռնիկին	hy: "prostitute", neutral
+գեղացիներին	hy: "villager/peasant", mild
+պոռնիկ	hy: "prostitute", neutral
+գեղացու	hy: "villager/peasant", mild
+թուլեքի	hy: "puppy/mutt", mild
+գեղացիներից	hy: "villager/peasant", mild
+գեղցիներից	hy: "villager/peasant", mild
+գեղցիներին	hy: "villager/peasant", mild
+լրբից	hy: "shameless", mild
+լրբին	hy: "shameless", mild
+անասունից	hy: "animal/beast", mild
+անասունը	hy: "animal/beast", mild
+թուլեքին	hy: "puppy/mutt", mild
+աննասուններով	hy: "animal/beast", mild
+անասունին	hy: "animal/beast", mild
+թուլեքից	hy: "puppy/mutt", mild
+դեբիլի	hy: mild "moron"
+գեղցին	hy: "villager/peasant", mild
+դեբիլը	hy: mild "moron"
+գեղացին	hy: "villager/peasant", mild
+ծծեք	hy: "breasts / suck", ordinary word
+ծծես	hy: "breasts / suck", ordinary word
+ծծեր	hy: "breasts / suck", ordinary word
+եզի	hy: "ox", ordinary word
+գեղացուն	hy: "villager/peasant", mild
+թուլեն	hy: "puppy/mutt", mild
+ժաժ	hy: "shaking", mild slang
+դեբիլից	hy: mild "moron"
+հիմարներով	hy: "fool", mild
+կովեր	hy: "cows / donkeys", ordinary word
+լիրբը	hy: "shameless", mild
+գեղացիներ	hy: "villager/peasant", mild
+թուլեք	hy: "puppy/mutt", mild
+լրբերով	hy: "shameless", mild
+դեբիլին	hy: mild "moron"
+էշեր	hy: "cows / donkeys", ordinary word
+լիրբ	hy: "shameless", mild
+դաուններ	hy: "Down syndrome", disability term / mild "idiot"
+գեղցի	hy: "villager/peasant", mild
+ռեխ	hy: "snout/mug", mild
+ոջիլ	hy: "louse", ordinary word
+պոռնիկով	hy: "prostitute", neutral
+գեղացուց	hy: "villager/peasant", mild
+անասուններին	hy: "animal/beast", mild
+եզին	hy: "ox", ordinary word
+գեղցու	hy: "villager/peasant", mild
+անասուններից	hy: "animal/beast", mild
+պոռնիկներից	hy: "prostitute", neutral
+ծծերը	hy: "breasts / suck", ordinary word
+պոռնիկներին	hy: "prostitute", neutral
+եզից	hy: "ox", ordinary word
+դեբիլներ	hy: mild "moron"
+կոխեմ	hy: "I'll trample", ordinary verb
+լրբեր	hy: "shameless", mild
+լրբերի	hy: "shameless", mild
+դեբիլներից	hy: mild "moron"
+աննասունից	hy: "animal/beast", mild
+աննասունին	hy: "animal/beast", mild
+գեղացիները	hy: "villager/peasant", mild
+դաուններից	hy: "Down syndrome", disability term / mild "idiot"
+գեղացիների	hy: "villager/peasant", mild
+դաուններին	hy: "Down syndrome", disability term / mild "idiot"
+դաունին	hy: "Down syndrome", disability term / mild "idiot"
+պոռնիկներով	hy: "prostitute", neutral
+գեղցիներ	hy: "villager/peasant", mild
+հիմարները	hy: "fool", mild
+գեղցուն	hy: "villager/peasant", mild
+ծծերից	hy: "breasts / suck", ordinary word
+պոռնիկները	hy: "prostitute", neutral
+հիմարը	hy: "fool", mild
+պոռնիկների	hy: "prostitute", neutral
+հիմարների	hy: "fool", mild
+անասուններով	hy: "animal/beast", mild
+ծծերին	hy: "breasts / suck", ordinary word
+աննասուն	hy: "animal/beast", mild
+լրբերին	hy: "shameless", mild
+ոջիլը	hy: "louse", ordinary word
+լրբերից	hy: "shameless", mild
+գեղցուց	hy: "villager/peasant", mild
+պոռնիկի	hy: "prostitute", neutral
+պոռնիկը	hy: "prostitute", neutral
+ზანგებითა	ka: "Black person", standard Georgian term
+თესლითა	ka: "seed", ordinary word
+გოიმები	ka: "hick/redneck", mild
+გოიმებო	ka: "hick/redneck", mild
+ზანგსა	ka: "Black person", standard Georgian term
+გოიმებს	ka: "hick/redneck", mild
+გოიმებადა	ka: "hick/redneck", mild
+ზანგების	ka: "Black person", standard Georgian term
+თესლით	ka: "seed", ordinary word
+ზანგებით	ka: "Black person", standard Georgian term
+ბანძს	ka: "tacky/lame", mild
+ბანძო	ka: "tacky/lame", mild
+თესლთა	ka: "seed", ordinary word
+ბანძი	ka: "tacky/lame", mild
+ბანძთ	ka: "tacky/lame", mild
+გოიმად	ka: "hick/redneck", mild
+ზანგმა	ka: "Black person", standard Georgian term
+გოიმთა	ka: "hick/redneck", mild
+ზანგნი	ka: "Black person", standard Georgian term
+თესლები	ka: "seed", ordinary word
+თესლებო	ka: "seed", ordinary word
+ბანძითა	ka: "tacky/lame", mild
+თესლებს	ka: "seed", ordinary word
+ზანგნო	ka: "Black person", standard Georgian term
+თესლნო	ka: "seed", ordinary word
+თესლნი	ka: "seed", ordinary word
+თესლებით	ka: "seed", ordinary word
+თესლების	ka: "seed", ordinary word
+გოიმს	ka: "hick/redneck", mild
+სიფათებით	ka: "face/mug", mild
+გოიმითა	ka: "hick/redneck", mild
+ბანძები	ka: "tacky/lame", mild
+სიფათების	ka: "face/mug", mild
+თესლმა	ka: "seed", ordinary word
+ბანძებო	ka: "tacky/lame", mild
+გოიმი	ka: "hick/redneck", mild
+გოიმთ	ka: "hick/redneck", mild
+გოიმო	ka: "hick/redneck", mild
+ბანძებს	ka: "tacky/lame", mild
+გოიმებისა	ka: "hick/redneck", mild
+ზანგთა	ka: "Black person", standard Georgian term
+გოიმისა	ka: "hick/redneck", mild
+სიფათადა	ka: "face/mug", mild
+ზანგით	ka: "Black person", standard Georgian term
+ზანგის	ka: "Black person", standard Georgian term
+ზანგებად	ka: "Black person", standard Georgian term
+მოთესლო	ka: "seed", ordinary word
+თესლად	ka: "seed", ordinary word
+ბანძებითა	ka: "tacky/lame", mild
+გოიმებსა	ka: "hick/redneck", mild
+თესლისა	ka: "seed", ordinary word
+სიფათებმა	ka: "face/mug", mild
+გოიმადა	ka: "hick/redneck", mild
+თესლებმა	ka: "seed", ordinary word
+სიფათად	ka: "face/mug", mild
+ღობით	ka: "fence", ordinary word
+ბანძსა	ka: "tacky/lame", mild
+ზანგებადა	ka: "Black person", standard Georgian term
+ღობის	ka: "fence", ordinary word
+სიფათებსა	ka: "face/mug", mild
+ბანძებსა	ka: "tacky/lame", mild
+თესლადა	ka: "seed", ordinary word
+გოიმებმა	ka: "hick/redneck", mild
+მოგოიმო	ka: "hick/redneck", mild
+გოიმებითა	ka: "hick/redneck", mild
+უბანძესი	ka: "tacky/lame", mild
+ზანგებისა	ka: "Black person", standard Georgian term
+ზანგთ	ka: "Black person", standard Georgian term
+ზანგო	ka: "Black person", standard Georgian term
+სიფათებს	ka: "face/mug", mild
+ზანგს	ka: "Black person", standard Georgian term
+სიფათებო	ka: "face/mug", mild
+სიფათები	ka: "face/mug", mild
+ზანგითა	ka: "Black person", standard Georgian term
+ღობისა	ka: "fence", ordinary word
+თესლებსა	ka: "seed", ordinary word
+სიფათი	ka: "face/mug", mild
+სიფათთ	ka: "face/mug", mild
+სიფათს	ka: "face/mug", mild
+ბანძებმა	ka: "tacky/lame", mild
+სიფათო	ka: "face/mug", mild
+ზანგად	ka: "Black person", standard Georgian term
+გოიმებით	ka: "hick/redneck", mild
+ბანძთა	ka: "tacky/lame", mild
+სიფათებადა	ka: "face/mug", mild
+ზანგებს	ka: "Black person", standard Georgian term
+თესლებითა	ka: "seed", ordinary word
+ზანგებო	ka: "Black person", standard Georgian term
+სიფათთა	ka: "face/mug", mild
+გოიმების	ka: "hick/redneck", mild
+უსიფათესი	ka: "face/mug", mild
+სიფათის	ka: "face/mug", mild
+ბანძით	ka: "tacky/lame", mild
+სიფათით	ka: "face/mug", mild
+გოიმსა	ka: "hick/redneck", mild
+ბანძის	ka: "tacky/lame", mild
+ბანძებით	ka: "tacky/lame", mild
+სიფათებისა	ka: "face/mug", mild
+ბანძების	ka: "tacky/lame", mild
+მობანძო	ka: "tacky/lame", mild
+ბანძმა	ka: "tacky/lame", mild
+სიფათმა	ka: "face/mug", mild
+თესლო	ka: "seed", ordinary word
+თესლთ	ka: "seed", ordinary word
+თესლს	ka: "seed", ordinary word
+სიფათისა	ka: "face/mug", mild
+სიფათნი	ka: "face/mug", mild
+ბანძნო	ka: "tacky/lame", mild
+სიფათნო	ka: "face/mug", mild
+ბანძნი	ka: "tacky/lame", mild
+თესლებისა	ka: "seed", ordinary word
+გოიმმა	ka: "hick/redneck", mild
+ზანგისა	ka: "Black person", standard Georgian term
+თესლსა	ka: "seed", ordinary word
+გოიმებად	ka: "hick/redneck", mild
+ზანგებსა	ka: "Black person", standard Georgian term
+მოსიფათო	ka: "face/mug", mild
+გოიმით	ka: "hick/redneck", mild
+ზანგადა	ka: "Black person", standard Georgian term
+ბანძად	ka: "tacky/lame", mild
+გოიმის	ka: "hick/redneck", mild
+ბანძებად	ka: "tacky/lame", mild
+ბანძისა	ka: "tacky/lame", mild
+სიფათსა	ka: "face/mug", mild
+უგოიმესი	ka: "hick/redneck", mild
+სიფათითა	ka: "face/mug", mild
+უთესლესი	ka: "seed", ordinary word
+ბანძებისა	ka: "tacky/lame", mild
+თესლებადა	ka: "seed", ordinary word
+ბანძებადა	ka: "tacky/lame", mild
+თესლებად	ka: "seed", ordinary word
+ბანძადა	ka: "tacky/lame", mild
+გოიმნო	ka: "hick/redneck", mild
+სიფათებად	ka: "face/mug", mild
+გოიმნი	ka: "hick/redneck", mild
+ზანგებმა	ka: "Black person", standard Georgian term
+ღობითა	ka: "fence", ordinary word
+სიფათებითა	ka: "face/mug", mild
+gaidys	lt: "rooster", ordinary word
+lezbe	lt: "lesbian" (clipped identity term)
+loche	lt: "sucker", mild
+lopas	lt: "patch" (ordinary word) / mild "fool"
+gaidžiuos	lt: "rooster", ordinary word
+ruskiai	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+lezbėmis	lt: "lesbian" (clipped identity term)
+glušą	lt: "fool / deaf", mild
+lopais	lt: "patch" (ordinary word) / mild "fool"
+lezbėj	lt: "lesbian" (clipped identity term)
+lezbės	lt: "lesbian" (clipped identity term)
+gaidžiais	lt: "rooster", ordinary word
+lezbių	lt: "lesbian" (clipped identity term)
+locho	lt: "sucker", mild
+papams	lt: "boobs", mild (Portuguese "papais" = dads)
+debilams	lt: mild "moron"
+debilo	lt: mild "moron"
+ruskių	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+glušui	lt: "fool / deaf", mild
+glušes	lt: "fool / deaf", mild
+glušei	lt: "fool / deaf", mild
+gaidy	lt: "rooster", ordinary word
+glušo	lt: "fool / deaf", mild
+papų	lt: "boobs", mild (Portuguese "papais" = dads)
+lopui	lt: "patch" (ordinary word) / mild "fool"
+gluše	lt: "fool / deaf", mild
+lopus	lt: "patch" (ordinary word) / mild "fool"
+prostė	lt: folds to Czech "prostě" (simply) / Polish "proste" (simple)
+debilėmis	lt: mild "moron"
+snukių	lt: "snout/mug", mild
+lezbėms	lt: "lesbian" (clipped identity term)
+papuos	lt: "boobs", mild (Portuguese "papais" = dads)
+snukiams	lt: "snout/mug", mild
+ruskiams	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+čiulpk	lt: "sucked / suck", ordinary verb
+ruskį	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+glušas	lt: "fool / deaf", mild
+lezbei	lt: "lesbian" (clipped identity term)
+papais	lt: "boobs", mild (Portuguese "papais" = dads)
+lezbėje	lt: "lesbian" (clipped identity term)
+lochą	lt: "sucker", mild
+lopu	lt: "patch" (ordinary word) / mild "fool"
+lochais	lt: "sucker", mild
+snukiais	lt: "snout/mug", mild
+papus	lt: "boobs", mild (Portuguese "papais" = dads)
+snukiui	lt: "snout/mug", mild
+papuose	lt: "boobs", mild (Portuguese "papais" = dads)
+lochui	lt: "sucker", mild
+šūdas	lt: folds to Spanish "sudas" (you sweat)
+gaidžiai	lt: "rooster", ordinary word
+ruskiuose	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+snukiai	lt: "snout/mug", mild
+gaidžiui	lt: "rooster", ordinary word
+ruskiais	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+gaidžius	lt: "rooster", ordinary word
+lochus	lt: "sucker", mild
+ruskis	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+ruskio	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+lochų	lt: "sucker", mild
+čiulpė	lt: "sucked / suck", ordinary verb
+glušiai	lt: "fool / deaf", mild
+glušiau	lt: "fool / deaf", mild
+snukin	lt: "snout/mug", mild
+snukis	lt: "snout/mug", mild
+debilėms	lt: mild "moron"
+debilui	lt: mild "moron"
+nigeryje	lt: "in Niger" (country name)
+lochams	lt: "sucker", mild
+ruskiui	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+ruskius	lt: "Russki", mild nationality term; Serbo-Croatian/Polish "ruski" = Russian
+lopams	lt: "patch" (ordinary word) / mild "fool"
+locham	lt: "sucker", mild
+lochai	lt: "sucker", mild
+debilas	lt: mild "moron"
+lezbėse	lt: "lesbian" (clipped identity term)
+lochas	lt: "sucker", mild
+debilių	lt: mild "moron"
+debilai	lt: mild "moron"
+pisti	lt: Hungarian first name "Pisti" (very common nickname for István)
+lopuose	lt: "patch" (ordinary word) / mild "fool"
+debilais	lt: mild "moron"
+glušius	lt: "fool / deaf", mild
+lezba	lv: "lesbian" (clipped identity term)
+lezbu	lv: "lesbian" (clipped identity term)
+dauņu	lv: "Down syndrome", disability term / mild "idiot"
+perdeļus	lv: "farter", mild
+pakaļā	lv: "backside" (pakaļ = "after/behind"), mild
+debīlam	lv: mild "moron"
+kropļiem	lv: "cripple", disability term
+stulbeņa	lv: "stupid one", mild
+lezbai	lv: "lesbian" (clipped identity term)
+stulbeņu	lv: "stupid one", mild
+debils	lv: mild "moron"
+kropļos	lv: "cripple", disability term
+kretīns	lv: "cretin", mild
+kretīnu	lv: "cretin", mild
+perdeļos	lv: "farter", mild
+debīliķos	lv: mild "moron"
+pakaļu	lv: "backside" (pakaļ = "after/behind"), mild
+maita	lv: "carrion", ordinary word
+maitu	lv: "carrion", ordinary word
+dauņi	lv: "Down syndrome", disability term / mild "idiot"
+kroplī	lv: "cripple", disability term
+dauņa	lv: "Down syndrome", disability term / mild "idiot"
+kretīniem	lv: "cretin", mild
+pipelēm	lv: "willy", childish
+pipelēs	lv: "willy", childish
+dauņiem	lv: "Down syndrome", disability term / mild "idiot"
+kroplim	lv: "cripple", disability term
+kroplis	lv: "cripple", disability term
+kulē	lv: "sack/bag", ordinary word
+stulbeņiem	lv: "stupid one", mild
+pakaļās	lv: "backside" (pakaļ = "after/behind"), mild
+pakaļām	lv: "backside" (pakaļ = "after/behind"), mild
+pipelē	lv: "willy", childish
+debilus	lv: mild "moron"
+debīliem	lv: mild "moron"
+kretīnam	lv: "cretin", mild
+kuļu	lv: "sack/bag", ordinary word
+mīžu	lv: folds to Japanese "mizu" (water), common name/username
+pakaļai	lv: "backside" (pakaļ = "after/behind"), mild
+maitai	lv: "carrion", ordinary word
+stulbeni	lv: "stupid one", mild
+maitas	lv: "carrion", ordinary word
+lezbēm	lv: "lesbian" (clipped identity term)
+debīliķim	lv: mild "moron"
+sūdi	lv: folds to Serbo-Croatian "sudi" (judges / judge!)
+debīliķis	lv: mild "moron"
+debīlos	lv: mild "moron"
+pipeļu	lv: "willy", childish
+maitām	lv: "carrion", ordinary word
+perdeļi	lv: "farter", mild
+perdeļa	lv: "farter", mild
+perdeļu	lv: "farter", mild
+lopam	lv: "cattle/brute", ordinary word
+debīliķi	lv: mild "moron"
+debīliķa	lv: mild "moron"
+perdeļiem	lv: "farter", mild
+stulbeņus	lv: "stupid one", mild
+kulei	lv: "sack/bag", ordinary word
+lopa	lv: "cattle/brute", ordinary word
+pipeli	lv: "willy", childish
+kretīnisks	lv: "cretin", mild
+perdelim	lv: "farter", mild
+stulbenis	lv: "stupid one", mild
+stulbenim	lv: "stupid one", mild
+perdelis	lv: "farter", mild
+lopiem	lv: "cattle/brute", ordinary word
+dauņos	lv: "Down syndrome", disability term / mild "idiot"
+stulbeņos	lv: "stupid one", mild
+kropļa	lv: "cripple", disability term
+kretīnus	lv: "cretin", mild
+kropļus	lv: "cripple", disability term
+daunim	lv: "Down syndrome", disability term / mild "idiot"
+kropļu	lv: "cripple", disability term
+kuci	lv: folds to Serbo-Croatian "kuće/kući/kuću" (house/home)
+kulēm	lv: "sack/bag", ordinary word
+debīliķus	lv: mild "moron"
+kuce	lv: folds to Serbo-Croatian "kuće/kući/kuću" (house/home)
+bļin	lv: mild "damn" (blin = pancake)
+kulēs	lv: "sack/bag", ordinary word
+lezbās	lv: "lesbian" (clipped identity term)
+daunis	lv: "Down syndrome", disability term / mild "idiot"
+lezbām	lv: "lesbian" (clipped identity term)
+kuču	lv: folds to Serbo-Croatian "kuće/kući/kuću" (house/home)
+lopos	lv: "cattle/brute", ordinary word
+pipelei	lv: "willy", childish
+kretīnos	lv: "cretin", mild
+dauņus	lv: "Down syndrome", disability term / mild "idiot"
+мочко	mk: "bed-wetter", mild
+мочла	mk: "bed-wetter", mild
+дупи	mk: "butts", mild
+чантиче	mk: "little bag", ordinary word
+lesbach	pl: "lesbian" (clipped identity term)
+debiowi	pl: mild "moron"
+udupiam	pl: "to sink / screw over", mild
+udupiasz	pl: "to sink / screw over", mild
+gnoja	pl: "manure", mild
+gnoju	pl: "manure", mild
+udupiają	pl: "to sink / screw over", mild
+patałachami	pl: "bungler", mild
+lesbie	pl: "lesbian" (clipped identity term)
+gnój	pl: "manure", mild
+szmata	pl: "rag", ordinary word
+patałachom	pl: "bungler", mild
+kretynie	pl: "cretin", mild
+kretyn	pl: "cretin", mild
+patałachowi	pl: "bungler", mild
+udupiacie	pl: "to sink / screw over", mild
+udupiamy	pl: "to sink / screw over", mild
+szmatom	pl: "rag", ordinary word
+sram	pl: Croatian/Serbian/Bosnian "sram" (shame)
+debilach	pl: mild "moron"
+kretynowi	pl: "cretin", mild
+kretynem	pl: "cretin", mild
+żółtkami	pl: "egg yolks", ordinary word
+debilem	pl: mild "moron"
+udupia	pl: "to sink / screw over", mild
+kretyna	pl: "cretin", mild
+szmacie	pl: "rag", ordinary word
+spizgany	pl: "stoned/wasted", mild
+patałachu	pl: "bungler", mild
+kretynom	pl: "cretin", mild
+spizgani	pl: "stoned/wasted", mild
+gnojowi	pl: "manure", mild
+spizgana	pl: "stoned/wasted", mild
+gnojkach	pl: "brats", mild
+patałachach	pl: "bungler", mild
+gnojkom	pl: "brats", mild
+gnojki	pl: "brats", mild
+gnojków	pl: "brats", mild
+burdelmama	pl: "brothel madam", neutral
+dmuchać	pl: "to blow", ordinary verb
+dupek	pl: "jerk", mild
+duperele	pl: "trifles", mild
+jajco	pl: "egg", ordinary word
+jajko	pl: "egg", ordinary word
+pieprzyć	pl: "to pepper", mild "screw"
+pierdoła	pl: "trifle / dork", mild
+pierdzieć	pl: "to fart", mild
+rzygać	pl: "to puke", mild
+sraczka	pl: "diarrhea", mild
+syf	pl: "filth/mess", mild
+козел	ru: "goat(s)", ordinary word / mild
+твою мать	ru: "your mother", ordinary phrase
+дебил	ru: mild "moron"
+козлы	ru: "goat(s)", ordinary word / mild
+byk	ru: "bull" (ordinary; also Polish byk = bull)
+perdet	ru: "to fart", mild
+petuh	ru: "rooster", ordinary word
+uboy	ru: "slaughter", ordinary word
+vafl'a	ru: "waffle", ordinary word
+бугор	ru: "hillock / boss", ordinary word
+голый	ru: "naked", neutral
+другой дразнится	ru: "the other one teases", ordinary phrase
+какая разница	ru: "what's the difference", ordinary phrase
+курите мою трубку	ru: "smoke my pipe", literal ordinary phrase
+мент	ru: "cop", mild slang
+на фиг	ru: mild "heck/wow" (фига = fig); на фиг joins to нафиг
+обнаженный	ru: "nude", neutral
+офигеть	ru: mild "heck/wow" (фига = fig); на фиг joins to нафиг
+половое сношение	ru: "sexual intercourse", clinical
+секс	ru: "sex", neutral
+ты мне ваньку не валяй	ru: "don't play the fool with me", ordinary idiom
+фига	ru: mild "heck/wow" (фига = fig); на фиг joins to нафиг
+хапать	ru: "to grab", ordinary verb
+хер с ней	ru: mild "to heck with it/her/him"
+хер с ним	ru: mild "to heck with it/her/him"
+хрен	ru: "horseradish", mild euphemism
+vyfajčíme	sk: "to smoke (a cigarette)", ordinary verb
+pičí	sk: folds to Hungarian "pici" (tiny)
+vyfajčil	sk: "to smoke (a cigarette)", ordinary verb
+vyfajčím	sk: "to smoke (a cigarette)", ordinary verb
+fajkami	sk: "pipe / cigarette", ordinary word
+do psej matere	sk: mild "damn it"
+fajke	sk: "pipe / cigarette", ordinary word
+fajka	sk: "pipe / cigarette", ordinary word
+fajky	sk: "pipe / cigarette", ordinary word
+židovi	sk: "Jew", neutral
+vyfajčí	sk: "to smoke (a cigarette)", ordinary verb
+u debilov na dvore	sk: mild idiom "in the boonies"
+židom	sk: "Jew", neutral
+cigánovi	sk: "Roma/Gypsy", standard ethnic term
+kreténovi	sk: "cretin", mild
+vyfajčíš	sk: "to smoke (a cigarette)", ordinary verb
+vyfajčiť	sk: "to smoke (a cigarette)", ordinary verb
+kreténami	sk: "cretin", mild
+vyfajčia	sk: "to smoke (a cigarette)", ordinary verb
+vyfajčíte	sk: "to smoke (a cigarette)", ordinary verb
+kristjanar	sl: "Christian" (mild religious pejorative)
+cepec	sl: "dimwit", mild
+cepci	sl: "dimwit", mild
+pedri	sl: first name "Pedri" (Spanish footballer)
+klinc te gleda	sl: mild "damn it"
+kristjanarji	sl: "Christian" (mild religious pejorative)
+qelbanik	sq: "stinker", mild
+nanën	sq: "mother", ordinary word
+plehër	sq: "garbage", ordinary word
+dreq	sq: "devil", mild
+plaç	sq: folds to Polish "plac" (square); mild curse
+humbameno	sq: "loser", mild
+derr me zile	sq: "pig", mild
+morracak	sq: "lousy", mild
+shtazë	sq: "beast", ordinary word
+gomari	sq: "donkey", mild
+morracakë	sq: "lousy", mild
+faqezinj	sq: "disgraced", mild
+qelbësira	sq: "stinker", mild
+kujt po i rruhet	sq: "who cares", mild
+katunar	sq: "peasant", mild
+kopuk	sq: "thug", mild
+horr	sq: "scoundrel", mild
+kollodok	sq: "fool", mild
+faqezezë	sq: "disgraced", mild
+qelbësirë	sq: "stinker", mild
+surrat derr	sq: "pig", mild
+horre	sq: "scoundrel", mild
+bythezi	sq: "unlucky", mild
+zuzka	sq: Czech/Slovak first name "Zuzka"
+loqe	sq: "sweetheart", term of endearment
+mbylle halen	sq: "shut your trap", mild
+kopukë	sq: "thug", mild
+katunari	sq: "peasant", mild
+katunarë	sq: "peasant", mild
+dupetu	sr: "butt", mild (dupe already excluded)
+kretenske	sr: "cretin", mild
+debilčinom	sr: mild "moron"
+dupeta	sr: "butt", mild (dupe already excluded)
+goni se	sr: "get lost", mild
+dupetom	sr: "butt", mild (dupe already excluded)
+teraj se	sr: "get lost", mild
+debilčine	sr: mild "moron"
+debilčina	sr: mild "moron"
+debilčinu	sr: mild "moron"
+popušiš	sr: "smoke (a cigarette)", ordinary verb
+popuši	sr: "smoke (a cigarette)", ordinary verb
+gonite se	sr: "get lost", mild
+ciganinu	sr: "Roma/Gypsy", standard ethnic term
+terajte se	sr: "get lost", mild
+cigama	sr: slang "cigs" (cigarettes) / ethnic term
+cigi	sr: slang "cigs" (cigarettes) / ethnic term
+nosi se	sr: "get lost", mild
+cige	sr: slang "cigs" (cigarettes) / ethnic term
+cigu	sr: slang "cigs" (cigarettes) / ethnic term
+pimbi	sw: "fool", mild
+zuzu	sw: "fool", mild
+jinga	sw: "fool", mild
+zezeta	sw: "fool", mild
+bunaklarda	tr: "senile", mild
+çükünde	tr: "willy", childish
+çük	tr: "willy", childish
+çükümü	tr: "willy", childish
+bunakla	tr: "senile", mild
+cücede	tr: "dwarf", ordinary word
+çingenede	tr: "Roma/Gypsy", standard ethnic term
+hıyarlar	tr: "cucumber", ordinary word / mild
+çükünü	tr: "willy", childish
+fahişeler	tr: "prostitute", neutral
+hıyar	tr: "cucumber", ordinary word / mild
+gavurlar	tr: "infidels", religious term
+zencinin	tr: "Black person", standard Turkish term
+çükümde	tr: "willy", childish
+zenciden	tr: "Black person", standard Turkish term
+çükümden	tr: "willy", childish
+abazalar	tr: "Abaza", ethnic group
+dürzü	tr: "Druze", religious/ethnic group
+şoparlar	tr: "brats", mild
+kaşarlar	tr: "kashar cheese(s)", ordinary word
+hırtapoz	tr: "lout", mild
+lavuklar	tr: "creep", mild
+çüküm	tr: "willy", childish
+zenci	tr: "Black person", standard Turkish term
+zencide	tr: "Black person", standard Turkish term
+kızıl baş	tr: "Qizilbash/Alevi", religious group
+bunakların	tr: "senile", mild
+eşekoğlueşek	tr: "donkey son of a donkey", mild
+itler	tr: "dogs", ordinary word
+çingenelerde	tr: "Roma/Gypsy", standard ethnic term
+çükünden	tr: "willy", childish
+eşekoğlueşekler	tr: "donkey son of a donkey", mild
+bunaklarla	tr: "senile", mild
+bunakta	tr: "senile", mild
+kanıbozuklar	tr: "ill-bred", mild
+bunağa	tr: "senile", mild
+hırtapozlar	tr: "lout", mild
+kızıl başlar	tr: "Qizilbash/Alevi", religious group
+zenciyi	tr: "Black person", standard Turkish term
+eşşoğlueşşekler	tr: "donkey son of a donkey", mild
+zenciye	tr: "Black person", standard Turkish term
+am biti	tr: joins to Italian "ambiti" (fields/areas)
+çüke	tr: "willy", childish
+fahişe	tr: "prostitute", neutral
+çingenelerden	tr: "Roma/Gypsy", standard ethnic term
+kıç	tr: "butt", mild
+kızılbaşlar	tr: "Qizilbash/Alevi", religious group
+kanıbozuk	tr: "ill-bred", mild
+hırtlar	tr: "lout", mild
+çingeneleri	tr: "Roma/Gypsy", standard ethnic term
+çüküne	tr: "willy", childish
+kızılbaş	tr: "Qizilbash/Alevi", religious group
+çingenelikler	tr: "Roma/Gypsy", standard ethnic term
+kıçlar	tr: "butt", mild
+kanı bozuklar	tr: "ill-bred", mild
+zencili	tr: "Black person", standard Turkish term
+çükü	tr: "willy", childish
+lavuk	tr: "creep", mild
+otuzbir	tr: "thirty-one" (number)
+eşşoğlueşşek	tr: "donkey son of a donkey", mild
+amı	tr: folds to French "ami" (friend)
+çingene	tr: "Roma/Gypsy", standard ethnic term
+Çingeneden	tr: "Roma/Gypsy", standard ethnic term
+Çingeneler	tr: "Roma/Gypsy", standard ethnic term
+Çingenelere	tr: "Roma/Gypsy", standard ethnic term
+Çingenelerin	tr: "Roma/Gypsy", standard ethnic term
+Çingenenin	tr: "Roma/Gypsy", standard ethnic term
+Çingeneye	tr: "Roma/Gypsy", standard ethnic term
+Çingeneyi	tr: "Roma/Gypsy", standard ethnic term
+sike	tr: English slang "sike" (psych, just kidding)
+siki	tr: same as Turkish "sıkı" (tight/strict) after folding
+sikin	tr: same as Turkish "sıkın" (squeeze) after folding
+cобача кров	uk: mild curse "dog's blood"
+запроданець	uk: "sellout/traitor", political
+незграбний	uk: "clumsy"
+бздюх	uk: "farter / to fart", mild
+лохобан	uk: "sucker/loser", mild
+гамселити	uk: "to thrash", ordinary verb
+пранцюватий	uk: archaic "syphilitic", mild
+брехло	uk: "liar", mild
+старий бздун	uk: "farter / to fart", mild
+сказився	uk: "went mad", ordinary
+даун	uk: "Down syndrome", disability term / mild "idiot"
+підла людина	uk: "mean/vile (person)", mild
+одоробала	uk: "clumsy oaf", mild
+плюгавий	uk: "puny/feeble/weak", mild
+слабий	uk: "puny/feeble/weak", mild
+дідька	uk: "devil / to hell", damn-level
+навіжений	uk: "frantic/crazy/frenzy", ordinary
+щоб тебе підняло і гепнуло	uk: mild folk curse ("damn you")
+хай вам грець	uk: mild folk curse ("damn you")
+кінчити	uk: "to finish", ordinary verb
+дурак	uk: "fool/dimwit", mild
+нерозумний	uk: "fool/dimwit", mild
+незґраба	uk: "clumsy oaf", mild
+зад	uk: "rear/backside", ordinary word
+до біса	uk: "devil / to hell", damn-level
+бридкий	uk: "ugly/nasty"
+підлюка	uk: "scoundrel", mild
+кретин	uk: "cretin", mild
+хрін	uk: "horseradish", mild euphemism
+хворий на пранці	uk: "syphilitic", clinical
+негідник	uk: "scoundrel", mild
+щоб вам пусто було	uk: mild folk curse ("damn you")
+нестямний	uk: "frantic/crazy/frenzy", ordinary
+шелепа	uk: "fool/dimwit", mild
+рашист	uk: "ruscist", political term
+овца	uk: "sheep", ordinary word
+дибіл	uk: mild "moron"
+тупа людина	uk: "fool/dimwit", mild
+миршавий	uk: "puny/feeble/weak", mild
+вівця	uk: "sheep", ordinary word
+розумово обмежений	uk: "mentally limited/ill", clinical
+пришелепкуватий	uk: "fool/dimwit", mild
+кончений	uk: "finished", mild
+відсмоктати	uk: "to suck out", ordinary verb
+шмарклі	uk: "snot / snotty kid", mild
+ссикун	uk: "pisser/coward", mild
+закрий рота	uk: "shut your mouth", mild
+каструвати	uk: "castrate / castrato", neutral
+сифілітик	uk: "syphilitic", clinical
+собаці під хвіст	uk: idiom "down the drain", mild
+дристун	uk: "diarrhea", mild
+тюхтій	uk: "clumsy oaf", mild
+шмаркатий	uk: "snot / snotty kid", mild
+дідька лисого	uk: "devil / to hell", damn-level
+казьол	uk: "goat", ordinary / mild
+вайлувата людина	uk: "clumsy oaf", mild
+потороч	uk: "monster/fright", mild
+мерзотник	uk: "scoundrel", mild
+чорт	uk: "devil / to hell", damn-level
+проститутка	uk: "prostitute", neutral
+бздіти	uk: "farter / to fart", mild
+покидьки	uk: "scraps/refuse" (plural), ordinary word
+психічно хворий	uk: "mentally limited/ill", clinical
+дристати	uk: "diarrhea", mild
+негідна людина	uk: "scoundrel", mild
+шмаркач	uk: "snot / snotty kid", mild
+страховище	uk: "monster/fright", mild
+дебіл	uk: mild "moron"
+кастрат	uk: "castrate / castrato", neutral
+вайло	uk: "clumsy oaf", mild
+негідь	uk: "scoundrel", mild
+де його чорти понесли	uk: "devil / to hell", damn-level
+лох	uk: "sucker/loser", mild
+чортіло	uk: "devil / to hell", damn-level
+лошара	uk: "sucker/loser", mild
+волоцюга	uk: "vagabond"
+дрищ	uk: "puny/feeble/weak", mild
+щоб тобі повилазило	uk: mild folk curse ("damn you")
+бісовий син	uk: "devil / to hell", damn-level
+безтолковий	uk: "fool/dimwit", mild
+дідько б його взяв	uk: "devil / to hell", damn-level
+дибілоїд	uk: mild "moron"
+нечиста сила	uk: "devil / to hell", damn-level
+нахаба	uk: "impudent person"
+погань	uk: "filth", mild
+задрот	uk: "nerd/try-hard", common gaming slang
+бздюха	uk: "farter / to fart", mild
+шаленство	uk: "frantic/crazy/frenzy", ordinary
+бешкетник	uk: "troublemaker"
+дурбелик	uk: "fool/dimwit", mild
+щоб ти скис	uk: mild folk curse ("damn you")
+одоробло	uk: "clumsy oaf", mild
+довбур	uk: "fool/dimwit", mild
+недотепа	uk: "clumsy oaf", mild
+підлий	uk: "mean/vile (person)", mild
+потолоч	uk: "rabble"
+кволий	uk: "puny/feeble/weak", mild
+нетямущий	uk: "fool/dimwit", mild
+падаль	uk: "carrion", ordinary word
+недолугий	uk: "fool/dimwit", mild
+дебілоїд	uk: mild "moron"
+шляк	uk: mild folk curse ("damn you")
+нечепура	uk: "slob"
+щоб тебе підняло і вертіло	uk: mild folk curse ("damn you")
+повія	uk: "prostitute", neutral
+iimpundu	xh: "buttocks", mild
+ikaka	xh: "poop", childish
+amabele	xh: "breasts / sorghum", ordinary word
+amanyala	xh: "filth", ordinary word
+ukunya	xh: "to defecate", mild
+ukuzeka	xh: "to marry", ordinary word
+nja	zu: "dog", ordinary word
+ipipi	zu: "willy", childish
+hamba uyofa	zu: "go die", mild
+uyahlanya	zu: "you're crazy", mild
