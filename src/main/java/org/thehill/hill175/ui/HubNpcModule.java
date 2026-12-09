@@ -111,8 +111,9 @@ public final class HubNpcModule implements Listener {
         int expected;
         try {
             if (campusMode) {
-                spawnGuide(worlds.hubNpcLocation(Category.PLACE), GuideStyle.campus(), CAMPUS_TAG);
-                spawnGuide(worlds.hubNpcLocation(Category.JOURNEY), GuideStyle.blueprint(), BLUEPRINT_TAG);
+                // My Campus takes the spot players see first; Blueprint stands where My Campus used to.
+                spawnGuide(worlds.hubNpcLocation(Category.JOURNEY), GuideStyle.campus(), CAMPUS_TAG);
+                spawnGuide(worlds.hubNpcLocation(Category.PLACE), GuideStyle.blueprint(), BLUEPRINT_TAG);
                 expected = 2;
             } else {
                 spawn(worlds.hubNpcLocation(Category.JOURNEY), Category.JOURNEY, styles.get(Category.JOURNEY));
