@@ -7,7 +7,7 @@ Connect to The Hill School network first.
 
 ## Release workflow
 
-1. Work on local `main`. Preserve other contributors' edits and integrate upstream changes before pushing.
+1. Work, build and commit only on `main` in this checkout. `main` is the only branch. Do not create other branches, forks, git worktrees or release copies of the repository. Preserve other contributors' edits and integrate upstream changes before pushing.
 2. Build with JDK 25. On Windows run `.\gradlew.bat clean test jar`. On Linux run `bash ./gradlew clean test jar`.
 3. Push the tested revision to GitHub `main`. A request to prepare a release ends with the push and local verification. Make live changes when Neil requests deployment and the school network is reachable.
 4. Deploy to the Ubuntu guest `mctest` on the school network. Its VM display name is `Minecraft Test`. Use PuTTY for SSH from Windows.
