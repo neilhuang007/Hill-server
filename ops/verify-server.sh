@@ -290,7 +290,8 @@ else
   require_line "${PLUGIN_CONFIG}" "  provider: always-approve-development-stub"
   require_line "${PLUGIN_CONFIG}" "  development-stub-acknowledged: true"
 fi
-if [[ "$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-enabled)" == true ]]; then
+bedrock_enabled="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-enabled)"
+if [[ "${bedrock_enabled}" == true ]]; then
   bedrock_port="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-port)"
   python3 "${REPO_DIR}/ops/install-bedrock.py" verify --runtime "${RUNTIME_DIR}" --port "${bedrock_port}"
   require_line "${SERVER_PROPERTIES}" "enforce-secure-profile=false"
@@ -298,7 +299,12 @@ if [[ "$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}
   ss -lun | grep -Eq ":$((bedrock_port + 1))[[:space:]]" || fail "Bedrock WebRTC listener is missing"
   ss -ltn | grep -Eq ":${bedrock_port}[[:space:]]" || fail "Bedrock signaling listener is missing"
   grep -Fq '[floodgate] Enabling floodgate' "${RUNTIME_DIR}/logs/latest.log" || fail "Floodgate was not enabled"
+else
+  python3 "${REPO_DIR}/ops/install-bedrock.py" verify --runtime "${RUNTIME_DIR}" --java-only
 fi
+for plugin in ViaVersion ViaBackwards; do
+  grep -Fq "[${plugin}] Enabling ${plugin}" "${RUNTIME_DIR}/logs/latest.log" || fail "${plugin} was not enabled"
+done
 check_latest_log
 journalctl -u hill175.service -n 160 --no-pager | grep -E 'Hill175|Done \(|datapack|ERROR|WARN' || true
 echo "File/log smoke checks passed. In-game smoke still must run /datapack list and survival chunk/structure checks."

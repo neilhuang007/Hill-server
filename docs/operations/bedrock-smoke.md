@@ -7,8 +7,8 @@ are unnecessary for this setup. See the [official Geyser overview](https://geyse
 and [Floodgate setup](https://geysermc.org/wiki/floodgate/setup/).
 
 The deployment manifest pins **Geyser 2.12.1 build 1318**, **Floodgate 2.2.5
-build 141**, **ViaVersion 5.12.2**, and Paper **26.2**. ViaVersion provides the
-Java 26.3 protocol required by the bridge. The [pinned Geyser source](https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2)
+build 141**, **ViaVersion and ViaBackwards 5.12.2**, and Paper **26.2**. ViaVersion provides the
+Java 26.3 protocol required by the bridge; ViaBackwards lets older Java clients join the same world. The [pinned Geyser source](https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2)
 uses configuration schema 12 and accepts `both` or `nethernet` transport.
 The smoke fixture uses `both`, loopback binds and disabled STUN discovery.
 The manifest records immutable download URLs and SHA-256.

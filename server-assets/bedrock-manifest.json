@@ -8,7 +8,8 @@
     "https://geysermc.org/wiki/floodgate/setup/",
     "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1318",
     "https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2",
-    "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2"
+    "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2",
+    "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.2"
   ],
   "artifacts": [
     {
@@ -39,6 +40,15 @@
       "filename": "ViaVersion.jar",
       "url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar",
       "sha256": "24e4876fefe73e08a4c87cd6c457ee0916e62dd69656631caf41e26f909d504b"
+    },
+    {
+      "project": "viabackwards",
+      "plugin_name": "ViaBackwards",
+      "version": "5.12.2",
+      "build": 682679701,
+      "filename": "ViaBackwards.jar",
+      "url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar",
+      "sha256": "9a148a80ea22074f4bd1626cdbe254a4cd998bf44e7ceaff4e285a1b6b35da42"
     }
   ],
   "bridge_java_minecraft": "26.3"

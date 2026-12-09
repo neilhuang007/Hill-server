@@ -4,7 +4,7 @@
 #
 #   .\ops\deploy-mctest.ps1                      # jar + lobby + Bedrock pack
 #   .\ops\deploy-mctest.ps1 -SkipLobby           # keep the lobby already on the VM
-#   .\ops\deploy-mctest.ps1 -BedrockOnly         # only Geyser, Floodgate, ViaVersion, configs and the Bedrock pack
+#   .\ops\deploy-mctest.ps1 -BedrockOnly         # only Geyser, Floodgate, ViaVersion, ViaBackwards, configs and the Bedrock pack
 #   .\ops\deploy-mctest.ps1 -CheckOnly           # only test the connection and the checkout
 # The EnableMinigames switch is accepted for compatibility. Campus minigames are enabled by default.
 # The Bedrock pack is built from the pushed origin/main, the same revision the VM installs.

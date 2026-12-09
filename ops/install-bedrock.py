@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stage and install pinned Geyser/Floodgate without controlling the Paper service.
+"""Stage and install Java protocol translators and the optional Geyser/Floodgate bridge.
 
 Call prepare before stopping Paper, install after it stops, then verify after
 startup. The outer installer must back up the paths printed by `files` for its
@@ -25,10 +25,12 @@ from zipfile import BadZipFile, ZipFile
 MANIFEST = Path(__file__).resolve().parents[1] / "server-assets/bedrock-manifest.json"
 FLOODGATE_CONFIG = Path(__file__).resolve().parents[1] / "server-config/floodgate-config.yml"
 STATE = "assets/bedrock-managed.json"
+JAVA_PLUGINS = {"viaversion": "ViaVersion", "viabackwards": "ViaBackwards"}
+JAVA_PATHS = tuple(f"plugins/{name}.jar" for name in JAVA_PLUGINS.values())
 MANAGED_PATHS = (
     "plugins/Geyser-Spigot.jar",
     "plugins/floodgate-spigot.jar",
-    "plugins/ViaVersion.jar",
+    *JAVA_PATHS,
     "plugins/Geyser-Spigot/config.yml",
     "plugins/floodgate/config.yml",
     STATE,
@@ -66,8 +68,8 @@ def load_manifest(path=MANIFEST):
     artifacts = manifest.get("artifacts", [])
     expected = {"geyser": ("Geyser-Spigot", "Geyser-Spigot.jar"),
                 "floodgate": ("floodgate", "floodgate-spigot.jar"),
-                "viaversion": ("ViaVersion", "ViaVersion.jar")}
-    if manifest.get("schema") != 1 or len(artifacts) != 3:
+                **{project: (name, f"{name}.jar") for project, name in JAVA_PLUGINS.items()}}
+    if manifest.get("schema") != 1 or len(artifacts) != len(expected):
         raise ValueError("Invalid Bedrock artifact manifest")
     for artifact in artifacts:
         project = artifact.get("project")
@@ -78,8 +80,9 @@ def load_manifest(path=MANIFEST):
         if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or type(build) is not int or build < 1:
             raise ValueError("Bedrock artifacts must pin an exact version and build")
         url = f"https://download.geysermc.org/v2/projects/{project}/versions/{version}/builds/{build}/downloads/spigot"
-        if project == "viaversion":
-            url = f"https://github.com/ViaVersion/ViaVersion/releases/download/{version}/ViaVersion-{version}.jar"
+        if project in JAVA_PLUGINS:
+            name = JAVA_PLUGINS[project]
+            url = f"https://github.com/ViaVersion/{name}/releases/download/{version}/{name}-{version}.jar"
         if artifact.get("url") != url or not re.fullmatch(r"[0-9a-f]{64}", artifact.get("sha256", "")):
             raise ValueError("Bedrock artifacts require official immutable URLs and SHA-256")
     return manifest
@@ -165,8 +168,16 @@ def plugin_name(path):
     return None
 
 
-def preflight(runtime, manifest):
-    paths = {relative: safe_path(runtime, relative) for relative in MANAGED_PATHS}
+def managed_paths(port):
+    return MANAGED_PATHS if port is not None else (*JAVA_PATHS, STATE)
+
+
+def artifacts_for(manifest, port):
+    return [item for item in manifest["artifacts"] if port is not None or item["project"] in JAVA_PLUGINS]
+
+
+def preflight(runtime, manifest, port=GEYSER_DEFAULT_PORT):
+    paths = {relative: safe_path(runtime, relative) for relative in managed_paths(port)}
     for path in paths.values():
         if path.exists() and not path.is_file():
             raise ValueError(f"Managed target is not a regular file: {path}")
@@ -174,17 +185,23 @@ def preflight(runtime, manifest):
     state = json.loads(marker.read_text(encoding="utf-8")) if marker.exists() else None
     if state is not None:
         current_files = set(MANAGED_PATHS) - {STATE}
-        legacy_files = current_files - {"plugins/ViaVersion.jar"}
-        recorded = set(state.get("files", {})) - {PACK_PATH}
-        if state.get("schema") != 1 or recorded not in (current_files, legacy_files):
-            raise ValueError("Invalid Bedrock management state; restore its backup before deploying")
+        previous_files = current_files - {"plugins/ViaBackwards.jar"}
+        legacy_files = current_files - set(JAVA_PATHS)
+        recorded = set(state.get("files", {}))
+        if recorded != set(JAVA_PATHS):
+            if recorded - {PACK_PATH} not in (current_files, previous_files, legacy_files):
+                raise ValueError("Invalid Bedrock management state; restore its backup before deploying")
+            if port is None:
+                raise ValueError("Bedrock is already installed. Review its managed files before disabling transport.")
+        if state.get("schema") != 1:
+            raise ValueError("Unsupported protocol plugin management state")
     for relative, path in paths.items():
         if relative == STATE or not path.exists():
             continue
         if state is None or file_digest(path) != state["files"].get(relative):
             raise ValueError(f"Refusing to overwrite unmanaged or edited Bedrock file: {path}")
     plugins = safe_path(runtime, "plugins")
-    expected = {item["plugin_name"].lower(): item["filename"] for item in manifest["artifacts"]}
+    expected = {item["plugin_name"].lower(): item["filename"] for item in artifacts_for(manifest, port)}
     if plugins.exists():
         for path in plugins.iterdir():
             if path.suffix.lower() != ".jar":
@@ -208,12 +225,22 @@ def validate_artifact(path, artifact):
         raise ValueError(f"Unexpected plugin inside Bedrock artifact: {path.name}")
 
 
-def prepare(runtime, manifest, port, lan_address=None, pack=None):
-    config_bytes(port, lan_address)
+def deployment_config(runtime, port, lan_address, pack):
+    if port is None:
+        if lan_address is not None or pack is not None:
+            raise ValueError("A Bedrock LAN address or pack cannot be used with --java-only")
+        return {}
+    files = config_bytes(port, lan_address)
     if pack is not None:
-        pack_bytes(pack)
-    preflight(runtime, manifest)
-    for artifact in manifest["artifacts"]:
+        safe_path(runtime, PACK_PATH)
+        files[PACK_PATH] = pack_bytes(pack)
+    return files
+
+
+def prepare(runtime, manifest, port, lan_address=None, pack=None):
+    deployment_config(runtime, port, lan_address, pack)
+    preflight(runtime, manifest, port)
+    for artifact in artifacts_for(manifest, port):
         path = cache_path(runtime, artifact)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -287,11 +314,8 @@ def atomic_write(path, contents):
 
 
 def desired_files(runtime, manifest, port, lan_address=None, pack=None):
-    files = config_bytes(port, lan_address)
-    if pack is not None:
-        safe_path(runtime, PACK_PATH)
-        files[PACK_PATH] = pack_bytes(pack)
-    for artifact in manifest["artifacts"]:
+    files = deployment_config(runtime, port, lan_address, pack)
+    for artifact in artifacts_for(manifest, port):
         path = cache_path(runtime, artifact)
         validate_artifact(path, artifact)
         files[f"plugins/{artifact['filename']}"] = path.read_bytes()
@@ -301,7 +325,7 @@ def desired_files(runtime, manifest, port, lan_address=None, pack=None):
 
 
 def install(runtime, manifest, port, lan_address=None, pack=None):
-    preflight(runtime, manifest)
+    preflight(runtime, manifest, port)
     desired = desired_files(runtime, manifest, port, lan_address, pack)
     changed = {name: data for name, data in desired.items()
                if not (runtime / name).exists() or file_digest(runtime / name) != digest(data)}
@@ -337,15 +361,13 @@ def install(runtime, manifest, port, lan_address=None, pack=None):
 
 
 def verify(runtime, manifest, port, lan_address=None, pack=None):
-    preflight(runtime, manifest)
-    expected = config_bytes(port, lan_address)
-    if pack is not None:
-        expected[PACK_PATH] = pack_bytes(pack)
+    preflight(runtime, manifest, port)
+    expected = deployment_config(runtime, port, lan_address, pack)
     for name, contents in expected.items():
         path = runtime / name
         if not path.is_file() or file_digest(path) != digest(contents):
             raise ValueError(f"Bedrock configuration does not match the environment: {name}")
-    for artifact in manifest["artifacts"]:
+    for artifact in artifacts_for(manifest, port):
         validate_artifact(runtime / "plugins" / artifact["filename"], artifact)
     state = json.loads((runtime / STATE).read_text(encoding="utf-8"))
     if state.get("port") != port:
@@ -356,30 +378,33 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("prepare", "install", "verify", "files"))
     parser.add_argument("--runtime", type=Path, default=Path("/opt/hill175"))
-    parser.add_argument("--port", type=int, default=19132)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--port", type=int, default=GEYSER_DEFAULT_PORT)
+    mode.add_argument("--java-only", action="store_true", help="Install ViaVersion and ViaBackwards without the Bedrock bridge")
     parser.add_argument("--lan-address", help="School LAN install: bind and advertise only this private IPv4 address")
     parser.add_argument("--pack", type=Path, help="Offer this Bedrock campus map pack (build/bedrock-ui/hill-campus-ui.mcpack)")
     args = parser.parse_args()
+    port = None if args.java_only else args.port
     try:
         if args.action == "files":
-            print("\n".join(MANAGED_PATHS))
+            print("\n".join(managed_paths(port)))
             return 0
         runtime = args.runtime.absolute()
         if runtime.is_symlink() or not runtime.is_dir():
             raise ValueError("Runtime must be an existing, non-symlinked directory")
         manifest = load_manifest()
         if args.action == "prepare":
-            prepare(runtime, manifest, args.port, args.lan_address, args.pack)
-            print("Pinned Bedrock artifacts and managed-file preflight passed.")
+            prepare(runtime, manifest, port, args.lan_address, args.pack)
+            print("Pinned protocol plugins and managed-file preflight passed.")
         elif args.action == "install":
-            backup = install(runtime, manifest, args.port, args.lan_address, args.pack)
-            print(f"Bedrock files installed; previous files: {backup}" if backup else "Bedrock files already match.")
+            backup = install(runtime, manifest, port, args.lan_address, args.pack)
+            print(f"Protocol plugins installed; previous files: {backup}" if backup else "Protocol files already match.")
         else:
-            verify(runtime, manifest, args.port, args.lan_address, args.pack)
-            print(f"Bedrock artifacts and configuration verified (UDP {args.port}).")
+            verify(runtime, manifest, port, args.lan_address, args.pack)
+            print("Java protocol plugins verified." if port is None else f"Java and Bedrock files verified (UDP {port}).")
         return 0
     except (OSError, ValueError, KeyError) as error:
-        print(f"Bedrock deployment failed: {error}", file=sys.stderr)
+        print(f"Protocol deployment failed: {error}", file=sys.stderr)
         return 1
 
 

@@ -61,7 +61,11 @@ paper_start_attempted=false
 proxy_install_attempted=false
 replaced_worlds_before=""
 BEDROCK_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-enabled)"
-BEDROCK_PORT="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-port)"
+connection_plugin_mode=(--java-only)
+if [[ "${BEDROCK_ENABLED}" == true ]]; then
+  BEDROCK_PORT="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print bedrock-port)"
+  connection_plugin_mode=(--port "${BEDROCK_PORT}")
+fi
 CAMPUS_SITE_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print campus-site-enabled)"
 PACKET_REPLAY_ENABLED="$(python3 "${REPO_DIR}/ops/check-auth-config.py" --file "${AUTH_ENV_FILE}" --print packet-replay-enabled)"
 packet_replay_paths=()
@@ -69,14 +73,8 @@ if [[ "${PACKET_REPLAY_ENABLED}" == true ]]; then
   packet_replay_file_list="$(bash "${REPO_DIR}/ops/install-packet-replay.sh" files)"
   mapfile -t packet_replay_paths <<< "${packet_replay_file_list}"
 fi
-bedrock_paths=()
-if [[ "${BEDROCK_ENABLED}" == true ]]; then
-  bedrock_file_list="$(python3 "${REPO_DIR}/ops/install-bedrock.py" files)"
-  mapfile -t bedrock_paths <<< "${bedrock_file_list}"
-elif [[ -f "${RUNTIME_DIR}/assets/bedrock-managed.json" ]]; then
-  echo "Bedrock is already installed. Preserve/review its runtime files before disabling transport." >&2
-  exit 1
-fi
+connection_plugin_file_list="$(python3 "${REPO_DIR}/ops/install-bedrock.py" files "${connection_plugin_mode[@]}")"
+mapfile -t connection_plugin_paths <<< "${connection_plugin_file_list}"
 if [[ "${AUTH_MODE}" == microsoft ]]; then
   python3 "${REPO_DIR}/ops/configure-auth-proxy.py" prepare --env-file "${AUTH_ENV_FILE}"
 fi
@@ -117,8 +115,8 @@ restore_runtime_files() {
   restore_runtime_file "${RUNTIME_DIR}/tools/restic" restic
   restore_runtime_file "${RUNTIME_DIR}/eula.txt" eula.txt
   restore_runtime_file "${RUNTIME_DIR}/plugins/Hill175/imported-worlds.yml" imported-worlds.yml
-  for index in "${!bedrock_paths[@]}"; do
-    restore_runtime_file "${RUNTIME_DIR}/${bedrock_paths[index]}" "bedrock-${index}"
+  for index in "${!connection_plugin_paths[@]}"; do
+    restore_runtime_file "${RUNTIME_DIR}/${connection_plugin_paths[index]}" "connection-plugin-${index}"
   done
   for index in "${!packet_replay_paths[@]}"; do
     restore_runtime_file "${RUNTIME_DIR}/${packet_replay_paths[index]}" "packet-replay-${index}"
@@ -400,6 +398,7 @@ if ! id "${SERVICE_USER}" >/dev/null 2>&1; then
 fi
 
 install -d -m 0750 -o "${SERVICE_USER}" -g "${SERVICE_USER}" "${RUNTIME_DIR}" "${RUNTIME_DIR}/plugins" "${RUNTIME_DIR}/assets"
+python3 "${REPO_DIR}/ops/install-bedrock.py" prepare --runtime "${RUNTIME_DIR}" "${connection_plugin_mode[@]}"
 
 if [[ ! -x "${JAVA_HOME}/bin/java" ]] || ! "${JAVA_HOME}/bin/java" -version 2>&1 | head -n 1 | grep -q '25\.'; then
   if [[ "$(uname -m)" != x86_64 ]]; then
@@ -445,9 +444,6 @@ done
 
 validate_people_template_root
 validate_supplied_maps
-if [[ "${BEDROCK_ENABLED}" == true ]]; then
-  python3 "${REPO_DIR}/ops/install-bedrock.py" prepare --runtime "${RUNTIME_DIR}" --port "${BEDROCK_PORT}"
-fi
 
 # A failed cold snapshot blocks upgrades before any active runtime file is changed.
 # Update the timer's entry point before the outage so it also observes our lock.
@@ -481,8 +477,8 @@ backup_runtime_file "${RUNTIME_DIR}/plugins/LuckPerms.jar" luckperms.jar
 backup_runtime_file "${RUNTIME_DIR}/tools/restic" restic
 backup_runtime_file "${RUNTIME_DIR}/eula.txt" eula.txt
 backup_runtime_file "${RUNTIME_DIR}/plugins/Hill175/imported-worlds.yml" imported-worlds.yml
-for index in "${!bedrock_paths[@]}"; do
-  backup_runtime_file "${RUNTIME_DIR}/${bedrock_paths[index]}" "bedrock-${index}"
+for index in "${!connection_plugin_paths[@]}"; do
+  backup_runtime_file "${RUNTIME_DIR}/${connection_plugin_paths[index]}" "connection-plugin-${index}"
 done
 for index in "${!packet_replay_paths[@]}"; do
   backup_runtime_file "${RUNTIME_DIR}/${packet_replay_paths[index]}" "packet-replay-${index}"
@@ -492,9 +488,7 @@ python3 "${REPO_DIR}/ops/install-campus-recovery.py" install --runtime "${RUNTIM
 if [[ "${PACKET_REPLAY_ENABLED}" == true ]]; then
   bash "${REPO_DIR}/ops/install-packet-replay.sh" install --runtime "${RUNTIME_DIR}"
 fi
-if [[ "${BEDROCK_ENABLED}" == true ]]; then
-  python3 "${REPO_DIR}/ops/install-bedrock.py" install --runtime "${RUNTIME_DIR}" --port "${BEDROCK_PORT}"
-fi
+python3 "${REPO_DIR}/ops/install-bedrock.py" install --runtime "${RUNTIME_DIR}" "${connection_plugin_mode[@]}"
 
 install -m 0640 -o "${SERVICE_USER}" -g "${SERVICE_USER}" \
   "${REPO_DIR}/build/libs/Hill-server-1.0-SNAPSHOT.jar" \

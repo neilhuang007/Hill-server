@@ -313,8 +313,7 @@ required by the installed unit and must be backed up separately from server data
 
 The new campus is a template for newly created People worlds. Existing entries
 are preserved; an owner-requested reset recreates an entry using the current template.
-Players must use a client compatible with the installed Paper version. Do not replace or downgrade
-an active player's world to choose a different campus template.
+The installer always adds ViaVersion and ViaBackwards so students on different Java releases can join the same Paper 26.2 world without changing their launcher or installing mods. Bedrock remains optional. See the [player guide](player-guide.md#which-version-should-i-launch) for client versions. Do not replace or downgrade an active player's world to choose a different campus template.
 
 ## 5. Verify the deployed service
 

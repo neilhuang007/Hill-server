@@ -1,5 +1,11 @@
 # Player workflow
 
+## Which version should I launch?
+
+On the Hill School network, join `java.thehill.org` with an unmodified Java Edition release. The server runs **26.2**, but its protocol translators also accept older releases such as **1.21.11** and newer clients through **26.3**. Use 26.2 for the campus as designed: older clients may show substitute blocks or different menus.
+
+For Bedrock Edition, use `bedrock.thehill.org` on port `19132`. Most devices update Bedrock through their store rather than offering Java's version picker. The installed bridge supports Bedrock **26.40–26.66**; if a new store update falls outside that range, the server bridge needs an update too.
+
 ## School sign-in
 
 On Java or Bedrock, open the private sign-in link shown in the lobby and sign in to your Hill Microsoft account **in the browser**. Only open your own link and do not share it: whoever signs in with it verifies the Minecraft connection that requested it. The browser shows which connection was verified. Return to Minecraft to continue. This works on your first visit and when you return. If you close the form, use `/hillmenu` to reopen it or type `/verify` to show your link.
@@ -118,8 +124,7 @@ The round takes place in an arena world on the Hill server. Players and spectato
 
 ## Development demo
 
-Join using the Java version supported by the pinned Paper server (26.2). In the
-authentication lobby, register a unique event password with
+Join with a supported Java release. In the authentication lobby, register a unique event password with
 `/register <password> <repeatPassword>`. The server reads your Minecraft name
 automatically, including Bedrock's account prefix. Returning players use
 `/login <password>`. Never use a school/Microsoft password here. Command arguments

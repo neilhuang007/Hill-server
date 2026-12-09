@@ -132,17 +132,39 @@ class BedrockDeploymentTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "environment"):
             bedrock.verify(self.runtime, self.manifest, 19132)
 
-    def test_upgrades_the_previous_two_plugin_manifest_without_overwriting_unmanaged_via(self):
+    def test_upgrades_previous_manifests_without_overwriting_unmanaged_plugins(self):
         self.installed()
-        via = self.runtime / "plugins/ViaVersion.jar"
         state_path = self.runtime / bedrock.STATE
-        state = json.loads(state_path.read_text())
-        del state["files"]["plugins/ViaVersion.jar"]
-        state_path.write_text(json.dumps(state))
-        with self.assertRaisesRegex(ValueError, "unmanaged|edited"):
-            bedrock.preflight(self.runtime, self.manifest)
-        via.unlink()
-        bedrock.install(self.runtime, self.manifest, 19132)
+        for missing in (("plugins/ViaBackwards.jar",), ("plugins/ViaVersion.jar", "plugins/ViaBackwards.jar")):
+            with self.subTest(missing=missing):
+                state = json.loads(state_path.read_text())
+                for name in missing:
+                    del state["files"][name]
+                state_path.write_text(json.dumps(state))
+                with self.assertRaisesRegex(ValueError, "unmanaged|edited"):
+                    bedrock.preflight(self.runtime, self.manifest)
+                for name in missing:
+                    (self.runtime / name).unlink()
+                bedrock.install(self.runtime, self.manifest, 19132)
+                bedrock.verify(self.runtime, self.manifest, 19132)
+
+    def test_java_only_install_can_enable_bedrock_but_not_silently_disable_it(self):
+        bridge_jars = {}
+        for artifact in self.manifest["artifacts"]:
+            if artifact["project"] in ("geyser", "floodgate"):
+                path = bedrock.cache_path(self.runtime, artifact)
+                bridge_jars[path] = path.read_bytes()
+                path.unlink()
+        with patch.object(bedrock, "urlopen", side_effect=AssertionError("unexpected download")):
+            bedrock.prepare(self.runtime, self.manifest, None)
+            bedrock.install(self.runtime, self.manifest, None)
+            bedrock.verify(self.runtime, self.manifest, None)
+        self.assertEqual({"ViaVersion.jar", "ViaBackwards.jar"}, {path.name for path in (self.runtime / "plugins").iterdir()})
+        for path, data in bridge_jars.items():
+            path.write_bytes(data)
+        self.installed()
+        with self.assertRaisesRegex(ValueError, "Bedrock is already installed"):
+            bedrock.install(self.runtime, self.manifest, None)
         bedrock.verify(self.runtime, self.manifest, 19132)
 
     def test_rejects_unknown_config_before_downloading_or_writing(self):

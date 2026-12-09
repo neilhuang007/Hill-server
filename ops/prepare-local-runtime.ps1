@@ -140,6 +140,20 @@ try {
     }
 
     New-Item -ItemType Directory -Force -Path $Runtime, $Assets, (Join-Path $Runtime 'plugins') | Out-Null
+    $ConnectionPluginInstaller = Join-Path $Root 'ops\install-bedrock.py'
+    $ConnectionPluginState = Join-Path $Runtime 'assets\bedrock-managed.json'
+    $PreserveBedrock = $false
+    if (Test-Path -LiteralPath $ConnectionPluginState -PathType Leaf) {
+        $ManagedFiles = (Get-Content -LiteralPath $ConnectionPluginState -Raw | ConvertFrom-Json).files
+        $PreserveBedrock = $null -ne $ManagedFiles.'plugins/Geyser-Spigot.jar'
+    }
+    if ($PreserveBedrock) {
+        Write-Host 'Preserving the existing Bedrock installation. To update the connection plugins, run ops/install-bedrock.py prepare and install without --java-only, using the existing Bedrock port and settings.'
+    } else {
+        & uv run --python 3.13 python $ConnectionPluginInstaller prepare --runtime $Runtime --java-only
+        if ($LASTEXITCODE -ne 0) { throw 'Java connection plugin preparation failed.' }
+    }
+
     $Binaries = Read-ServerBinaries (Join-Path $Root 'server-assets\server-binaries.env')
     $JavaHome = Resolve-JavaHome $Binaries
     $env:JAVA_HOME = $JavaHome
@@ -169,6 +183,10 @@ try {
     New-Item -ItemType Directory -Force -Path $PluginData | Out-Null
     Copy-Item -LiteralPath 'src\main\resources\config.yml' -Destination (Join-Path $PluginData 'config.yml') -Force
     Set-Content -LiteralPath (Join-Path $Runtime 'eula.txt') -Value 'eula=true'
+    if (-not $PreserveBedrock) {
+        & uv run --python 3.13 python $ConnectionPluginInstaller install --runtime $Runtime --java-only
+        if ($LASTEXITCODE -ne 0) { throw 'Java connection plugin installation failed.' }
+    }
     & uv run --python 3.13 python (Join-Path $Root 'ops/install-campus-recovery.py') install --runtime $Runtime
     if ($LASTEXITCODE -ne 0) { throw 'Campus recovery dependency installation failed.' }
 

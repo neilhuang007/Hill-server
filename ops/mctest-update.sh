@@ -5,7 +5,7 @@
 #   bash ops/mctest-update.sh [--unit NAME] [--lobby DIR] [--bedrock-pack FILE] [--tests] [--java-offline-passwords]
 #   bash ops/mctest-update.sh --bedrock-only [--bedrock-pack FILE]
 #
-# --bedrock-only updates Geyser, Floodgate, ViaVersion, their configs and the Bedrock map pack,
+# --bedrock-only updates Geyser, Floodgate, ViaVersion, ViaBackwards, their configs and the Bedrock map pack,
 # and leaves the running Hill: Minecraft Edition plugin, lobby and Paper settings as they are.
 # Keeps the existing worlds, plugin data and environment. Writes only settings that differ
 # from each component's defaults, and reports any production setting that is wrong.
@@ -249,6 +249,9 @@ done
   echo "Paper did not finish starting." >&2; exit 1;
 }
 grep -E 'Loading Geyser version|Started Geyser|to boot Floodgate|ERROR.*(Geyser|floodgate|pack)' "${log}" | tail -n 6 || true
+for plugin in ViaVersion ViaBackwards; do
+  grep -F "[${plugin}] Enabling ${plugin}" "${log}" || { echo "${plugin} did not enable." >&2; exit 1; }
+done
 python3 ops/check-startup-log.py "${log}" || echo "Review the startup log lines above."
 ss -H -lnt "( sport = :${JAVA_PORT} )" | grep -q . && echo "Java TCP ${JAVA_PORT} listening." || problem "Java TCP ${JAVA_PORT} is not listening."
 ss -H -lnu "( sport = :${BEDROCK_PORT} )" | grep -q . && echo "Bedrock UDP ${BEDROCK_PORT} listening." || problem "Bedrock UDP ${BEDROCK_PORT} is not listening."
