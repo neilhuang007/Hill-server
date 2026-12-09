@@ -32,6 +32,7 @@ class NightlyPluginUpdateTest(unittest.TestCase):
         self.restarts = self.root / "restarts"
         self.env = os.environ | {
             "HOME": str(self.root), "XDG_STATE_HOME": str(self.state.parent),
+            "XDG_CONFIG_HOME": str(self.root / ".config"),
             "PATH": str(self.bin) + os.pathsep + os.environ["PATH"],
             "GIT_AUTHOR_NAME": "Test", "GIT_COMMITTER_NAME": "Test",
             "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_EMAIL": "test@example.invalid",
