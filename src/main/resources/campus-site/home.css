@@ -15,13 +15,14 @@
     margin: 0 0 1rem;
     cursor: pointer;
 }
-.edition-picker h2 {
+.edition-picker h2, .platform-guides h2 {
     margin: 1.5rem 0 .5rem;
     color: #fff;
     font: 1.25rem/1.3 MinecraftSeven, monospace;
 }
-.edition-picker .join-actions { margin: 1rem 0 0; }
+#launcher-platform { padding: .35rem; font: inherit; }
+.platform-guides:has(> section:target) > section:not(:target) { display: none; }
 .tour-link { font-size: .875rem; }
-.tour-link a { color: #86d562; }
-.tour-link a:hover { color: #a0e582; }
-.tour-link a:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+.tour-link a, .edition-stores a, .platform-guides a { color: #86d562; }
+.tour-link a:hover, .edition-stores a:hover, .platform-guides a:hover { color: #a0e582; }
+.tour-link a:focus-visible, .edition-stores a:focus-visible, .platform-guides a:focus-visible { outline: 3px solid white; outline-offset: 3px; }

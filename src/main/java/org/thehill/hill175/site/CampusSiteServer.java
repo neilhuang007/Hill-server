@@ -25,6 +25,7 @@ public final class CampusSiteServer implements AutoCloseable {
     private static final int maxImageBytes = 8 * 1024 * 1024;
     private static final Map<String, String> pageResources = Map.of(
             "/landing.css", "text/css; charset=utf-8", "/home.css", "text/css; charset=utf-8",
+            "/launcher.js", "text/javascript; charset=utf-8", "/launcher-guide.html", "text/html; charset=utf-8",
             "/map-preload.js", "text/javascript; charset=utf-8",
             "/visit.js", "text/javascript; charset=utf-8", "/favicon.svg", "image/svg+xml");
     /** The sign-in and download pages' theme, shared by the homepage. */
