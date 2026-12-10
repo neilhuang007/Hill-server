@@ -9,7 +9,7 @@
 }
 .join-actions .download-action { margin-top: 0; }
 .edition-picker { margin-bottom: 2rem; }
-.edition-picker summary {
+.edition-picker > summary {
     display: list-item;
     width: fit-content;
     margin: 0 0 1rem;
@@ -20,6 +20,17 @@
     color: #fff;
     font: 1.25rem/1.3 MinecraftSeven, monospace;
 }
+#computer-choice { margin-top: .4rem; }
+#computer-choice > summary {
+    display: inline-block;
+    color: #86d562;
+    font-size: .875rem;
+    text-decoration: underline;
+    cursor: pointer;
+}
+#computer-choice > summary:hover { color: #a0e582; }
+#computer-choice > summary:focus-visible { outline: 3px solid white; outline-offset: 3px; }
+#computer-choice label { display: block; margin-top: .5rem; }
 #launcher-platform { padding: .35rem; font: inherit; }
 .platform-guides:has(> section:target) > section:not(:target) { display: none; }
 .tour-link { font-size: .875rem; }

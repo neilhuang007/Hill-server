@@ -1,4 +1,5 @@
 const platform = document.getElementById("launcher-platform");
+const computerChoice = document.getElementById("computer-choice");
 const downloadLink = document.getElementById("launcher-download");
 const followup = document.getElementById("launcher-followup");
 const guideLink = followup.querySelector("a");
@@ -14,17 +15,23 @@ function updateDownload() {
     downloadLink.href = option.dataset.zip || "/launcher-guide.html";
     downloadLink.toggleAttribute("download", Boolean(option.dataset.zip));
     downloadLink.textContent = option.dataset.zip ? `Download for ${option.text}` : "Download launcher";
+    computerChoice.querySelector("summary").textContent = option.value ? "Not the right platform?" : "Choose your platform";
+    computerChoice.open = !option.value;
     guideLink.hash = option.value;
     followup.hidden = true;
 }
 
 downloadLink.removeAttribute("target");
 updateDownload();
-document.getElementById("computer-choice").hidden = false;
-platform.addEventListener("change", updateDownload);
+computerChoice.hidden = false;
+platform.addEventListener("change", () => {
+    updateDownload();
+    if (platform.value) downloadLink.focus();
+});
 downloadLink.addEventListener("click", event => {
     if (!platform.value) {
         event.preventDefault();
+        computerChoice.open = true;
         platform.focus();
         platform.reportValidity();
         return;
