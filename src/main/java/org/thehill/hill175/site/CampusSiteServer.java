@@ -6,10 +6,12 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.InetSocketAddress;
+import java.nio.channels.Channels;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -38,6 +40,8 @@ public final class CampusSiteServer implements AutoCloseable {
             "window-tl.png", "window-tr.png", "window-bl.png", "window-br.png", "window-tc.png", "window-bc.png",
             "window-top.png", "window-bottom.png", "window-left.png", "window-right.png",
             "minecraft.woff2", "item-compass_16.png");
+    private static final Set<String> launcherFiles = Set.of(
+            "HillMinecraft-Players-Windows.zip", "HillMinecraft-Players-macOS.zip");
     private final Path assetDirectory;
     private final CampusSiteFiles campusSite;
     private final int configuredPort;
@@ -128,6 +132,7 @@ public final class CampusSiteServer implements AutoCloseable {
             }
             return;
         }
+        if (path.startsWith("/launchers/")) { launcher(exchange, path.substring("/launchers/".length())); return; }
         if (campusSite.serve(exchange, path)) return;
         if (path.equals("/campus-pack.zip") || path.equals("/campus-map.png")) { campusAsset(exchange, path); return; }
         if (pageResources.containsKey(path)) { resource(exchange, "/campus-site" + path, pageResources.get(path)); return; }
@@ -170,6 +175,30 @@ public final class CampusSiteServer implements AutoCloseable {
             byte[] bytes = stream.readNBytes(maxImageBytes + 1);
             if (bytes.length > maxImageBytes) { notFound(exchange); return; }
             respond(exchange, 200, path.endsWith(".zip") ? "application/zip" : "image/png", bytes);
+        }
+    }
+
+    private void launcher(HttpExchange exchange, String name) throws IOException {
+        if (!launcherFiles.contains(name)) { notFound(exchange); return; }
+        Path directory = assetDirectory.resolve("launchers");
+        Path target = directory.resolve(name);
+        if (!Files.isDirectory(assetDirectory, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isDirectory(directory, LinkOption.NOFOLLOW_LINKS)
+                || !Files.isRegularFile(target, LinkOption.NOFOLLOW_LINKS)) {
+            notFound(exchange);
+            return;
+        }
+        Path realTarget = assetDirectory.toRealPath().resolve("launchers").resolve(name);
+        if (!target.toRealPath().equals(realTarget)) { notFound(exchange); return; }
+        try (var file = Files.newByteChannel(realTarget, StandardOpenOption.READ, LinkOption.NOFOLLOW_LINKS)) {
+            long length = file.size();
+            var headers = exchange.getResponseHeaders();
+            headers.set("Content-Type", "application/zip");
+            headers.set("Content-Disposition", "attachment; filename=\"" + name + "\"");
+            headers.set("Content-Length", Long.toString(length));
+            boolean head = exchange.getRequestMethod().equals("HEAD");
+            exchange.sendResponseHeaders(200, head || length == 0 ? -1 : length);
+            if (!head && length > 0) Channels.newInputStream(file).transferTo(exchange.getResponseBody());
         }
     }
 

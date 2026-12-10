@@ -327,7 +327,7 @@ storage: "file"
 
 
 def package_public_site(output, destination):
-    """Package generated browser files only; never include the snapshot or live data."""
+    """Package the public tour and player launchers, never the snapshot or live data."""
     manifest = output / 'campus.json'
     campus = json.loads(manifest.read_text())
     if not campus.get('mapReady') or 'download' in campus:
@@ -359,6 +359,12 @@ def package_public_site(output, destination):
                  'window-right', 'window-tc', 'window-tl', 'window-top', 'window-tr'):
         entries[name + '.png'] = gallery_assets / (name + '.png')
     entries['minecraft.woff2'] = gallery_assets / 'minecraft.woff2'
+    for name in ('HillMinecraft-Players-Windows.zip', 'HillMinecraft-Players-macOS.zip'):
+        relative = 'launchers/' + name
+        launcher = gallery_assets / relative
+        if launcher.parent.is_symlink() or launcher.is_symlink() or not launcher.is_file():
+            raise ValueError(f'Stage the player launcher at {launcher} before packaging.')
+        entries[relative] = launcher
     destination.parent.mkdir(parents=True, exist_ok=True)
     temporary = destination.with_suffix('.zip.tmp')
     checksums = []
@@ -367,7 +373,7 @@ def package_public_site(output, destination):
             for relative, path in sorted(entries.items()):
                 if path.is_symlink():
                     raise ValueError(f'Refusing to package linked file: {relative}')
-                bundle.write(path, relative)
+                bundle.write(path, relative, compress_type=zipfile.ZIP_STORED if relative.startswith('launchers/') else None)
                 with path.open('rb') as stream:
                     checksums.append(f'{hashlib.file_digest(stream, "sha256").hexdigest()}  {relative}')
             bundle.writestr('SHA256SUMS', '\n'.join(checksums) + '\n')

@@ -2,7 +2,7 @@
 
 ## Which version should I launch?
 
-On the Hill School network, join `java.thehill.org` with an unmodified Java Edition release. The server runs **26.2**, but its protocol translators also accept older releases such as **1.21.11** and newer clients through **26.3**. Use 26.2 for the campus as designed: older clients may show substitute blocks or different menus.
+On the Hill School network, join `java.thehill.org` with an unmodified Java Edition release. The server runs **26.2**, but its protocol translators also accept older releases such as **1.21.11** and newer clients through **26.3**. If your launcher defaults to Java **26.4**, select **26.2** under **Installations** in the Minecraft Launcher, or use the Hill player launcher for Windows or Mac. The pinned translator does not support Java 26.4 yet. Use 26.2 for the campus as designed: older clients may show substitute blocks or different menus.
 
 For Bedrock Edition, use `bedrock.thehill.org` on port `19132`. Most devices update Bedrock through their store rather than offering Java's version picker. The installed bridge supports Bedrock **26.40–26.66**; if a new store update falls outside that range, the server bridge needs an update too.
 

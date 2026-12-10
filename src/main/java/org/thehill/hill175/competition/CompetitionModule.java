@@ -858,6 +858,7 @@ public final class CompetitionModule {
         }
         if (parties != null) {
             message(player, NamedTextColor.WHITE, "/campus opens the map of the campus you are building in. /campus home returns to yours.");
+            message(player, NamedTextColor.WHITE, "Type /download to save a Java Edition copy of your own campus. Accept the terms to get a private link.");
             message(player, NamedTextColor.WHITE, "/party opens Friends. Use /party invite <player> or /invite <player> to invite an online friend.");
             message(player, NamedTextColor.WHITE, "Click Accept & Join in chat to join a friend's campus. /party opens invitations and guest controls.");
             message(player, NamedTextColor.WHITE, "/blueprint opens the Blueprint menu: Send My Build takes a snapshot for approval while you keep building.");

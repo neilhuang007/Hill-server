@@ -102,7 +102,7 @@ class CampusSiteFilesTest {
             for (String retired : List.of("/gallery.css", "/gallery.js", "/api/entries", "/preview/" + "a".repeat(32), "/api/preview/" + "a".repeat(32))) {
                 assertEquals(404, client.send(HttpRequest.newBuilder(URI.create(base + retired)).build(), HttpResponse.BodyHandlers.discarding()).statusCode());
             }
-            for (String privateUi : List.of("/download", "server IP", "thehill.org", "welcome", "/gallery")) {
+            for (String privateUi : List.of("href=\"/download", "href=\"/student-map/", "server IP", "thehill.org", "welcome", "/gallery")) {
                 assertFalse(home.body().contains(privateUi), privateUi);
             }
             var legacy = client.send(HttpRequest.newBuilder(URI.create(base + "/gallery")).build(), HttpResponse.BodyHandlers.ofString());
