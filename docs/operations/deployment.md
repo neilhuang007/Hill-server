@@ -142,16 +142,15 @@ one. To build a folder from a save or an exported ZIP, leaving player data behin
 ```
 
 A map's coordinates travel with it in an optional `hill-world.yml` beside
-`level.dat`. Without one, players arrive at the save's own spawn and the guides
-stand around it.
+`level.dat`. Set `npcs.row` to the center and facing of the guide row. Leave a flat
+strip with room for one empty block between guides. On older maps, `minigames`
+or, failing that, `journey` supplies the center. Without a pose, the row stands
+four blocks in front of the hub arrival point.
 
 ```yaml
 spawn: [70.5, 66.1, 42.5, 0.0, 0.0]        # x, y, z and optional yaw, pitch
-npcs:                                      # hub only; any may be omitted
-  journey: [70.5, 67.0, 70.5, 180.0, 0.0]
-  place: [70.5, 75.0, 70.5, 180.0, 0.0]
-  people: [70.5, 61.0, 70.5, 180.0, 0.0]
-  survival: [70.5, 66.0, 31.5, 0.0, 0.0]
+npcs:                                      # optional, hub only
+  row: [70.5, 66.1, 44.5, 180.0, 0.0]
 ```
 
 For Windows, use [the asset folder instructions](windows-assets.md).

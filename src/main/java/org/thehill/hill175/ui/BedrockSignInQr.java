@@ -2,16 +2,25 @@ package org.thehill.hill175.ui;
 
 import io.nayuki.qrcodegen.QrCode;
 
-/** Sends the QR pixels with the form. Each Bedrock color code describes one 2 by 2 tile. */
-final class BedrockSignInQr {
+/** Sends private QR pixels with a Bedrock form. Each color code describes one 2 by 2 tile. */
+public final class BedrockSignInQr {
     static final String TITLE = "Hill School Sign In QR";
     static final String LARGE_TITLE = "Hill School Sign In QR Code";
     static final int SMALL_SIDE = 44;
     static final int LARGE_SIDE = 84;
 
-    record Panel(String title, String content) {}
+    public record Panel(String title, String content) {}
 
     static Panel panel(String url) {
+        return panel(url, TITLE, LARGE_TITLE, " the map in your hand or choose Copy sign-in link.");
+    }
+
+    public static Panel downloadPanel(String url) {
+        return panel(url, "Personal Campus Download QR", "Personal Campus Download QR Code",
+                " the QR code if visible, or choose Copy download link. Keep the link private. It expires after 15 minutes.");
+    }
+
+    private static Panel panel(String url, String smallTitle, String largeTitle, String instructions) {
         QrCode code = SignInQrMap.tryEncode(url);
         if (code == null || code.size > LARGE_SIDE) return null;
         boolean small = code.size <= SMALL_SIDE;
@@ -29,8 +38,8 @@ final class BedrockSignInQr {
                 body.append('\u00a7').append(Character.forDigit(tile, 16));
             }
         }
-        body.append("\u00a7r the map in your hand or choose Copy sign-in link.");
-        return new Panel(small ? TITLE : LARGE_TITLE, body.toString());
+        body.append("\u00a7r").append(instructions);
+        return new Panel(small ? smallTitle : largeTitle, body.toString());
     }
 
     private BedrockSignInQr() {}

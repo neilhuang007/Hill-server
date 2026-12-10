@@ -324,7 +324,7 @@ def sourceFiles() -> dict[str, bytes]:
             for path in sourceRoot.rglob("*.json")}
 
 
-def signInTilePanel(side: int, title: str) -> dict:
+def signInTilePanel(side: int, title: str, *otherTitles: str) -> dict:
     # Four quiet modules outside the QR on every edge, independent of GUI scale.
     span = side + 8
     controls = []
@@ -340,9 +340,12 @@ def signInTilePanel(side: int, title: str) -> dict:
                 "bindings": [{"binding_name": "#form_text"},
                              {"binding_type": "view", "source_property_name": f"('textures/hill175/qr/tile_' + {digit})",
                               "target_property_name": "#texture"}]}})
+    visible = f"(#title_text = '{title}')"
+    for otherTitle in otherTitles:
+        visible = f"({visible} or (#title_text = '{otherTitle}'))"
     return {"type": "panel", "size": ["100%", "100%"], "layer": 2,
             "bindings": [{"binding_name": "#title_text"},
-                         {"binding_type": "view", "source_property_name": f"(#title_text = '{title}')",
+                         {"binding_type": "view", "source_property_name": visible,
                           "target_property_name": "#visible"}], "controls": controls}
 
 
@@ -366,8 +369,8 @@ def buildFiles(destinationsPath: Path, mapAssets: Path, catalogPath: Path) -> tu
     screen = json.loads(files["ui/hill_campus.json"])
     screen["sign_in_tile"] = {"type": "image", "keep_ratio": False, "bilinear": False,
                               "anchor_from": "top_left", "anchor_to": "top_left"}
-    screen["sign_in_small_tiles"] = signInTilePanel(44, "Hill School Sign In QR")
-    screen["sign_in_large_tiles"] = signInTilePanel(84, "Hill School Sign In QR Code")
+    screen["sign_in_small_tiles"] = signInTilePanel(44, "Hill School Sign In QR", "Personal Campus Download QR")
+    screen["sign_in_large_tiles"] = signInTilePanel(84, "Hill School Sign In QR Code", "Personal Campus Download QR Code")
     files.update(signInTileTextures())
     texture = mapTexture(image)
     files["textures/hill175/official_map.png"] = pngBytes(texture)

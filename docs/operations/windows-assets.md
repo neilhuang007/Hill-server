@@ -76,15 +76,14 @@ needs no configuration or code change:
 
 ```yaml
 spawn: [70.5, 66.1, 42.5, 0.0, 0.0]        # x, y, z and optional yaw, pitch
-npcs:                                      # hub only; any may be omitted
-  journey: [70.5, 67.0, 70.5, 180.0, 0.0]
-  place: [70.5, 75.0, 70.5, 180.0, 0.0]
-  people: [70.5, 61.0, 70.5, 180.0, 0.0]
-  survival: [70.5, 66.0, 31.5, 0.0, 0.0]
+npcs:                                      # optional, hub only
+  row: [70.5, 66.1, 44.5, 180.0, 0.0]  # center and facing of the guide row
 ```
 
-Without the file, players arrive at the save's own spawn and the guides stand
-around it. An arrival point with nothing to stand on is ignored with a warning.
+For older maps without `row`, the server uses `minigames` or, if absent, `journey`.
+Without a pose, guides line up four blocks in front of the arrival point.
+Without the file, players arrive at the save's own spawn. An arrival point with
+nothing to stand on is ignored with a warning.
 
 No lobby map is included in the packet. Without `hill_auth\` the server keeps the
 lobby it already has, or builds its own plain one. Supply only a lobby map the

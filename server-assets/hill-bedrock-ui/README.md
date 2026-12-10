@@ -1,7 +1,7 @@
 # Hill campus Bedrock UI
 
-The pack turns the Bedrock sign in form into a sign-in screen with a scannable
-QR code (see the last section), and the form titled `Hill Campus Map` into the same school map Java
+The pack adds scannable QR codes to the Bedrock sign-in and private campus download forms
+(see the last section), and turns the form titled `Hill Campus Map` into the same school map Java
 players see: the official illustrated map with a tappable area on every printed number, and the destination list
 beside it. Java and Bedrock share one destination model, `src/main/resources/campus-map-destinations.json`
 (51 destinations, ordered by number). Button `i` of the form, pin `i` on the map and list entry `i` are
@@ -27,10 +27,10 @@ Install `hill-campus-ui.mcpack` in the server's `plugins/Geyser-Spigot/packs/` d
 Geyser, and reconnect the Bedrock client. Geyser offers the pack during login.
 `force-resource-packs: true` in Geyser's config requires acceptance; leave it `false` to allow the
 ordinary named-button form when a player declines. In that case the same form is a plain list with the
-same labels in the same order. Bump both manifest versions (currently 1.2.5) before distributing a
+same labels in the same order. Bump both manifest versions (currently 1.2.6) before distributing a
 changed pack to clients that have cached an earlier version.
 
-The pack customizes the campus map and sign in SimpleForms.
+The pack customizes the campus map, sign-in QR and campus download QR SimpleForms.
 Other SimpleForms and all CustomForms use their vanilla layouts. Both the map pins and the list
 use indexed children of a native `collection_panel` bound to `form_buttons`. The map image is a separate layer below those controls. Players can close the form with Escape, controller Back or the X.
 
@@ -43,18 +43,20 @@ focused, so the printed numbers stay readable; hover and controller focus show t
 highlight the number. Outside campus destinations are dimmed. The PNG preview checks authoring layout;
 native Bedrock touch and controller behavior must still be smoke tested in the client.
 
-## Sign in QR screen
+## Sign-in and campus download QR screens
 
 The plugin computes the QR matrix for the player's exact URL and sends it in the SimpleForm body.
 Each Bedrock color code following `Scan` carries a hexadecimal digit for a two by two square of
 modules, from the top left across each row. A color reset precedes the rest of the instructions.
 Players using the vanilla form see instructions and the Copy button.
 
-The pack selects a 44 module panel for `Hill School Sign In QR` and an 84 module panel for
-`Hill School Sign In QR Code`. The packager positions sixteen possible local tile textures within
+The pack selects a 44-module panel for `Hill School Sign In QR` or `Personal Campus Download QR`,
+and an 84-module panel for the corresponding titles ending in `QR Code`.
+The packager positions sixteen possible local tile textures within
 a white quiet zone four modules wide. Each image reads its digit from the native form body. The
 first button opens the vanilla text field with the complete link. Links exceeding the larger
-panel open that copy form directly. The held map also carries the player's QR.
+panel open that copy form directly. The held map also carries the sign-in QR. The download QR is
+shown only after accepting the download terms, and uses the same private, 15-minute link as the copy form.
 
 Vanilla `server_form.custom_input` sets `$max_text_edit_length` to 100. The override raises it to
 2048 so players can select and copy long links. A native client check should include a phone scan

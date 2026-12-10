@@ -285,28 +285,32 @@ public final class WorldModule {
         return new Location(survivalWorld, spawn.getX(), spawn.getY(), spawn.getZ(), 0.0f, 0.0f);
     }
 
-    public Location hubNpcLocation(Category category) {
-        String categoryPath = switch (category) {
-            case JOURNEY -> "journey";
-            case PLACE -> "place";
-            case PEOPLE -> "people";
-        };
-        Location supplied = suppliedNpcLocation(categoryPath);
-        if (supplied != null) {
-            return supplied;
+    public List<Location> hubGuideRow(int count) {
+        Location center = suppliedNpcLocation("row");
+        if (center == null) center = suppliedNpcLocation("minigames");
+        if (center == null) center = suppliedNpcLocation("journey");
+        if (center == null) {
+            center = hubSpawn();
+            center.setPitch(0);
+            center.add(center.getDirection().multiply(4));
+            center.setYaw(Location.normalizeYaw(center.getYaw() + 180));
         }
-        Location center = hubSpawn();
-        return switch (category) {
-            case JOURNEY -> center.clone().add(-6, 0, -6);
-            case PLACE -> center.clone().add(0, 0, -8);
-            case PEOPLE -> center.clone().add(6, 0, -6);
-        };
+        double facing = Math.toRadians(90 * Math.round(center.getYaw() / 90f));
+        long acrossX = Math.round(Math.cos(facing));
+        long acrossZ = Math.round(Math.sin(facing));
+        List<Location> row = new ArrayList<>(count);
+        for (int slot = 0; slot < count; slot++) {
+            int offset = 2 * slot - (count - 1);
+            row.add(center.clone().add(offset * acrossX, 0, offset * acrossZ));
+        }
+        return row;
     }
 
-    public Location minigamesNpcLocation(boolean campusMode) {
-        Location supplied = suppliedNpcLocation("minigames");
-        if (supplied != null) return supplied;
-        return campusMode ? hubNpcLocation(Category.PEOPLE) : hubSpawn().add(8, 0, -3);
+    public void loadPreviousHubGuideChunks() {
+        for (String name : List.of("journey", "place", "people", "minigames")) {
+            Location previous = suppliedNpcLocation(name);
+            if (previous != null) previous.getChunk().load();
+        }
     }
 
     public Allocation allocate(Category category, int allocationIndex, UUID entryId) {

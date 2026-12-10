@@ -65,7 +65,35 @@
                       ],
                       "controls": [
                         {
-                          "vanilla@server_form.long_form": {}
+                          "exclude_3": {
+                            "type": "panel",
+                            "size": ["100%", "100%"],
+                            "bindings": [
+                              {"binding_name": "#title_text", "binding_type": "global"},
+                              {
+                                "binding_type": "view",
+                                "source_property_name": "(not (#title_text = 'Personal Campus Download QR'))",
+                                "target_property_name": "#visible"
+                              }
+                            ],
+                            "controls": [
+                              {
+                                "exclude_4": {
+                                  "type": "panel",
+                                  "size": ["100%", "100%"],
+                                  "bindings": [
+                                    {"binding_name": "#title_text", "binding_type": "global"},
+                                    {
+                                      "binding_type": "view",
+                                      "source_property_name": "(not (#title_text = 'Personal Campus Download QR Code'))",
+                                      "target_property_name": "#visible"
+                                    }
+                                  ],
+                                  "controls": [{"vanilla@server_form.long_form": {}}]
+                                }
+                              }
+                            ]
+                          }
                         }
                       ]
                     }
@@ -125,6 +153,21 @@
             }
           ]
         }
+      },
+      {
+        "download": {
+          "type": "panel",
+          "size": ["100%", "100%"],
+          "bindings": [
+            {"binding_name": "#title_text", "binding_type": "global"},
+            {
+              "binding_type": "view",
+              "source_property_name": "((#title_text = 'Personal Campus Download QR') or (#title_text = 'Personal Campus Download QR Code'))",
+              "target_property_name": "#visible"
+            }
+          ],
+          "controls": [{"download@hill_campus.download_link_screen": {}}]
+        }
       }
     ]
   },
@@ -153,6 +196,25 @@
           "controls": [
             {"steps@hill_campus.sign_in_link_steps": {}}
           ]
+        }
+      }
+    ]
+  },
+  "download_link_screen@hill_campus.sign_in_link_screen": {
+    "$child_control": "hill_campus.download_link_body"
+  },
+  "download_link_body": {
+    "type": "stack_panel",
+    "orientation": "horizontal",
+    "size": ["100%", "100%"],
+    "controls": [
+      {"qr_area@hill_campus.sign_in_link_qr_area": {}},
+      {"column_gap": {"type": "panel", "size": [6, "100%"]}},
+      {
+        "steps_side": {
+          "type": "panel",
+          "size": ["fill", "100%"],
+          "controls": [{"steps@hill_campus.download_link_steps": {}}]
         }
       }
     ]
@@ -221,6 +283,37 @@
               }
             }
           ]
+        }
+      }
+    ]
+  },
+  "download_link_steps": {
+    "type": "stack_panel",
+    "orientation": "vertical",
+    "size": ["100%", "100%c"],
+    "anchor_from": "left_middle",
+    "anchor_to": "left_middle",
+    "controls": [
+      {"step_scan@hill_campus.sign_in_link_step": {"text": "1. Scan the QR code with your phone camera."}},
+      {"gap_scan": {"type": "panel", "size": ["100%", 4]}},
+      {"step_download@hill_campus.sign_in_link_step": {"text": "2. Open the link in your browser. Refresh if your campus ZIP is still being prepared."}},
+      {"gap_download": {"type": "panel", "size": ["100%", 4]}},
+      {"step_private@hill_campus.sign_in_link_step": {"text": "Keep this link private. It expires after 15 minutes."}},
+      {"gap_private": {"type": "panel", "size": ["100%", 8]}},
+      {
+        "step_copy@hill_campus.sign_in_link_step": {
+          "text": "Can't scan? Choose Copy download link.",
+          "color": [0.7, 0.7, 0.7],
+          "font_scale_factor": 0.8
+        }
+      },
+      {"gap_copy": {"type": "panel", "size": ["100%", 6]}},
+      {
+        "copy_slot": {
+          "type": "collection_panel",
+          "collection_name": "form_buttons",
+          "size": ["100%", 30],
+          "controls": [{"copy@hill_campus.form_button": {"collection_index": 0, "size": ["100%", "100%"]}}]
         }
       }
     ]

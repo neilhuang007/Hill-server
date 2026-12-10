@@ -87,10 +87,10 @@ public final class HubNpcModule implements Listener {
     public void spawnCategoryNpcs() {
         removeCategoryNpcs();
         boolean campusMode = openCampus != null;
-        for (Category category : Category.values()) {
-            worlds.hubNpcLocation(category).getChunk().load();
-        }
-        if (openMinigames != null) worlds.minigamesNpcLocation(campusMode).getChunk().load();
+        int guideCount = (campusMode ? 2 : 3) + (openMinigames == null ? 0 : 1);
+        List<Location> row = worlds.hubGuideRow(guideCount);
+        worlds.loadPreviousHubGuideChunks();
+        row.forEach(location -> location.getChunk().load());
         // Remove guides left by an interrupted reload or the former armor-stand implementation.
         for (Entity entity : worlds.hubWorld().getEntities()) {
             if (entity.getScoreboardTags().contains(NPC_TAG)
@@ -108,18 +108,14 @@ public final class HubNpcModule implements Listener {
             }
             styles.put(category, style);
         }
-        int expected;
         try {
             if (campusMode) {
-                // My Campus takes the spot players see first; Blueprint stands where My Campus used to.
-                spawnGuide(worlds.hubNpcLocation(Category.JOURNEY), GuideStyle.campus(), CAMPUS_TAG);
-                spawnGuide(worlds.hubNpcLocation(Category.PLACE), GuideStyle.blueprint(), BLUEPRINT_TAG);
-                expected = 2;
+                spawnGuide(row.get(0), GuideStyle.campus(), CAMPUS_TAG);
+                spawnGuide(row.get(1), GuideStyle.blueprint(), BLUEPRINT_TAG);
             } else {
-                spawn(worlds.hubNpcLocation(Category.JOURNEY), Category.JOURNEY, styles.get(Category.JOURNEY));
-                spawn(worlds.hubNpcLocation(Category.PLACE), Category.PLACE, styles.get(Category.PLACE));
-                spawn(worlds.hubNpcLocation(Category.PEOPLE), Category.PEOPLE, styles.get(Category.PEOPLE));
-                expected = 3;
+                spawn(row.get(0), Category.JOURNEY, styles.get(Category.JOURNEY));
+                spawn(row.get(1), Category.PLACE, styles.get(Category.PLACE));
+                spawn(row.get(2), Category.PEOPLE, styles.get(Category.PEOPLE));
             }
             if (openMinigames != null) {
                 GuideStyle style = configuredMinigamesStyle();
@@ -127,14 +123,13 @@ public final class HubNpcModule implements Listener {
                         || !campusMode && profileNames.contains(style.profileName().toLowerCase(Locale.ROOT))) {
                     throw new IllegalStateException("The minigames NPC profile name must be unique");
                 }
-                spawnGuide(worlds.minigamesNpcLocation(campusMode), style, MINIGAMES_TAG);
-                expected++;
+                spawnGuide(row.getLast(), style, MINIGAMES_TAG);
             }
         } catch (RuntimeException exception) {
             removeCategoryNpcs();
             throw exception;
         }
-        plugin.getLogger().info("Hill: Minecraft Edition player hub guides ready: " + (categoryNpcs.size() + guideNpcs.size()) + "/" + expected + ".");
+        plugin.getLogger().info("Hill: Minecraft Edition player hub guides ready: " + (categoryNpcs.size() + guideNpcs.size()) + "/" + guideCount + ".");
     }
 
     public void shutdown() {

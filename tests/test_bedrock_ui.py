@@ -198,7 +198,7 @@ class BedrockUiSourceTest(unittest.TestCase):
     def setUpClass(cls):
         cls.screen = json.loads((packager.sourceRoot / "ui/hill_campus.json").read_text(encoding="utf-8"))
 
-    def testOnlyTheExactMapTitleUsesCustomUiAndVanillaFormsRemainIntact(self):
+    def testOnlyExactMapAndQrTitlesUseCustomUiAndVanillaFormsRemainIntact(self):
         hook = json.loads((packager.sourceRoot / "ui/server_form.json").read_text(encoding="utf-8"))
         self.assertEqual({"namespace", "main_screen_content", "custom_input"}, set(hook))
         self.assertEqual({"$max_text_edit_length": 2048}, hook["custom_input"])  # Long sign-in links stay whole.
@@ -208,8 +208,9 @@ class BedrockUiSourceTest(unittest.TestCase):
         for removed in ("custom_router", "sign_in_screen", "sign_in_body", "sign_in_qr_column"):
             self.assertNotIn(removed, self.screen)
         controls = self.screen["form_router"]["controls"]
-        titles = ["Hill Campus Map", "Hill School Sign In QR", "Hill School Sign In QR Code"]
-        self.assertEqual(3, len(controls))
+        titles = ["Hill Campus Map", "Hill School Sign In QR", "Hill School Sign In QR Code",
+                  "Personal Campus Download QR", "Personal Campus Download QR Code"]
+        self.assertEqual(4, len(controls))
         wrapped = controls[0]
         for i, title in enumerate(titles):
             panel = wrapped[f"exclude_{i}"]
@@ -217,7 +218,8 @@ class BedrockUiSourceTest(unittest.TestCase):
             wrapped = panel["controls"][0]
         self.assertEqual({"vanilla@server_form.long_form": {}}, wrapped)
         for route, expression in zip(controls[1:], [f"(#title_text = '{titles[0]}')",
-                    f"((#title_text = '{titles[1]}') or (#title_text = '{titles[2]}'))"]):
+                    f"((#title_text = '{titles[1]}') or (#title_text = '{titles[2]}'))",
+                    f"((#title_text = '{titles[3]}') or (#title_text = '{titles[4]}'))"]):
             panel = next(iter(route.values()))
             self.assertEqual(expression, panel["bindings"][1]["source_property_name"])
             self.assertEqual("#visible", panel["bindings"][1]["target_property_name"])
@@ -284,9 +286,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 5], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 5]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.5", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 6], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 6]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.6", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)

@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 PLACEMENT_FILE = "hill-world.yml"
-NPC_NAMES = {"journey", "place", "people", "survival"}
+NPC_NAMES = {"row", "journey", "place", "people", "survival", "minigames"}
 POSE = re.compile(r"\[\s*(-?\d+(?:\.\d+)?)(?:\s*,\s*-?\d+(?:\.\d+)?){2}(?:(?:\s*,\s*-?\d+(?:\.\d+)?){2})?\s*\]")
 REGION = re.compile(r"r\.-?\d+\.-?\d+\.mca")
 

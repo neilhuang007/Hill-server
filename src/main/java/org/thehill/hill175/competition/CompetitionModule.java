@@ -150,6 +150,7 @@ public final class CompetitionModule {
     private java.util.function.Predicate<Player> sendingBuild = player -> false;
     /** Players choosing what to send keep their temporary flying mode and tools until they finish. */
     public void sendingBuild(java.util.function.Predicate<Player> predicate) { sendingBuild = java.util.Objects.requireNonNull(predicate); }
+    private static final String RECORDING_NOTICE = "Gameplay actions and positions are recorded for staff safety review.";
     public static final String COMPASS_ITEM_ID = "competition-compass";
     public static final String CAMERA_ITEM_ID = "submission-camera";
     public static final String ENTRY_MENU_ITEM_ID = "entry-controls";
@@ -329,7 +330,6 @@ public final class CompetitionModule {
         sendAuthenticationInstructions(player);
         if (schoolSessions == null) {
             startDevelopmentPopup(player);
-            if (parties == null) sendNavigationTip(player);
         } else {
             // The popup itself opens once the client reports that it has loaded (see handleClientLoaded).
             schoolSessions.announce(player);
@@ -1158,6 +1158,10 @@ public final class CompetitionModule {
     }
 
     public void teleportHub(Player player) {
+        teleportHub(player, true);
+    }
+
+    private void teleportHub(Player player, boolean showTip) {
         if (!allowHubTravel(player)) return;
         if (!isAuthenticated(player)) {
             return;
@@ -1182,7 +1186,7 @@ public final class CompetitionModule {
         player.setFlying(false);
         giveHubItems(player);
         hubInventoryReady.accept(player);
-        sendHubTip(player);
+        if (showTip) sendHubTip(player);
     }
 
     public void handleSurvivalRespawn(Player player) {
@@ -2117,28 +2121,10 @@ public final class CompetitionModule {
             player.kick(Component.text("Your saved survival state could not be secured. Please contact staff."));
             return;
         }
-        teleportHub(player);
+        teleportHub(player, false);
         if (blueprint != null) blueprint.onAdmission(player);
         showWelcomeTitle(player, displayName);
-        message(player, NamedTextColor.GREEN, successMessage);
-        player.sendMessage(Component.text("[Open Hill Menu]  You can also sneak and use an empty hand.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
-        sendNavigationTip(player);
-        if (parties != null) {
-            player.sendMessage(Component.text("Open ", NamedTextColor.GRAY)
-                    .append(chatCommand("/party")).append(Component.text(" to invite friends, or type "))
-                    .append(Component.text("/party invite", NamedTextColor.AQUA)
-                            .clickEvent(ClickEvent.suggestCommand("/party invite ")))
-                    .append(Component.text(" and a space to see player names.")));
-            player.sendMessage(Component.text("Use ", NamedTextColor.GRAY).append(chatCommand("/campus home"))
-                    .append(Component.text(" to reach your campus, ")).append(chatCommand("/hub"))
-                    .append(Component.text(" to return to the lobby, or ")).append(chatCommand("/help"))
-                    .append(Component.text(" for more commands.")));
-        } else {
-            sendRules(player);
-            player.sendMessage(Component.text("Use ", NamedTextColor.GRAY).append(chatCommand("/hub"))
-                    .append(Component.text(" to return to the lobby or ")).append(chatCommand("/help"))
-                    .append(Component.text(" to see your commands.")));
-        }
+        sendWelcomeGuide(player, successMessage);
     }
 
     public void displayRoleName(Player player, Component name) {
@@ -3061,6 +3047,26 @@ public final class CompetitionModule {
         return Component.text(command, NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand(command));
     }
 
+    private void sendWelcomeGuide(Player player, String successMessage) {
+        var guide = Component.text().color(NamedTextColor.WHITE)
+                .append(Component.text(successMessage, NamedTextColor.GOLD));
+        if (parties != null) {
+            guide.append(Component.newline()).append(chatCommand("/party")).append(Component.text(" — Invite friends to build on your campus."));
+        }
+        guide.append(Component.newline()).append(chatCommand("/hub")).append(Component.text(" — Return to the main hub."));
+        if (parties != null) {
+            guide.append(Component.newline()).append(chatCommand("/download")).append(Component.text(" — Save a Java Edition copy of your campus."));
+        }
+        guide.append(Component.newline()).append(Component.text("Use your compass to open the Hill Menu."));
+        if (recordsGameplay()) guide.append(Component.newline()).append(Component.text(RECORDING_NOTICE, NamedTextColor.GRAY));
+        player.sendMessage(guide.build());
+    }
+
+    private boolean recordsGameplay() {
+        return plugin.getConfig().getBoolean("incident-replay.enabled", true)
+                || plugin.getConfig().getBoolean("packet-replay.enabled", false);
+    }
+
     private void sendNavigationTip(Player player) {
         if (parties != null) {
             message(player, NamedTextColor.GRAY, "The compass in your hotbar opens the Hill Menu anytime.");
@@ -3068,9 +3074,8 @@ public final class CompetitionModule {
         } else {
             player.sendMessage(Component.text("[Open Hill Menu]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         }
-        if (plugin.getConfig().getBoolean("incident-replay.enabled", true)
-                || plugin.getConfig().getBoolean("packet-replay.enabled", false)) {
-            message(player, NamedTextColor.GRAY, "Gameplay actions and positions are recorded for staff safety review.");
+        if (recordsGameplay()) {
+            message(player, NamedTextColor.GRAY, RECORDING_NOTICE);
         }
     }
 

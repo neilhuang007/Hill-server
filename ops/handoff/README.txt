@@ -40,17 +40,14 @@ Installation
 Map coordinates
 ---------------
 hill-world.yml inside a hub or lobby folder gives the arrival point and, for the
-hub, where the guides stand. With personal campuses on, the My Campus guide uses
-the place pose and the Blueprint guide uses the journey pose:
+hub, the center and facing of the guide row:
 
   spawn: [x, y, z, yaw, pitch]
   npcs:
-    journey: [x, y, z, yaw, pitch]
-    place: [x, y, z, yaw, pitch]
-    people: [x, y, z, yaw, pitch]
+    row: [x, y, z, yaw, pitch]
 
-Yaw and pitch are optional. Without the file, players arrive at the save's own
-spawn and the guides stand around it.
+Yaw and pitch are optional. Older maps can supply minigames or journey instead.
+Without a pose, the row stands four blocks in front of the arrival point.
 
 Sign-in lobby
 -------------

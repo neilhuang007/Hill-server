@@ -11,6 +11,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.ui.BedrockForms;
+import org.thehill.hill175.ui.BedrockSignInQr;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -375,13 +376,26 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
                 player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
                 player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
                 if (bedrock != null && bedrock.isBedrock(player)) {
-                    bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",
-                            java.util.List.of(new BedrockForms.Field("url", "Download link", url, url.length())), ignored -> { }, () -> { });
+                    showBedrockDownload(player, ticket, url);
                 }
             });
         } catch (RuntimeException unavailable) {
             System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "The download link could not be shown to the player.");
         }
+    }
+
+    private void showBedrockDownload(Player player, MapDownloadTickets.Ticket ticket, String url) {
+        BedrockSignInQr.Panel qr = BedrockSignInQr.downloadPanel(url);
+        Runnable copy = () -> {
+            if (tickets.lookup(ticket.token(), Instant.now()) == null) {
+                player.sendMessage("This download link is no longer available. Use /download to request a new one.");
+                return;
+            }
+            bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",
+                    List.of(new BedrockForms.Field("url", "Download link", url, url.length())), ignored -> { }, () -> { });
+        };
+        if (qr == null || !bedrock.show(player, qr.title(), qr.content(), List.of("Copy download link"),
+                ignored -> copy.run(), () -> { })) copy.run();
     }
 
     private static void deleteSnapshot(Path directory) throws IOException {
