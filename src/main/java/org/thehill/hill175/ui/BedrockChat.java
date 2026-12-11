@@ -113,7 +113,7 @@ public final class BedrockChat {
 
         /** Sends a plain text line now and remembers it as form text. */
         public Batch sendText(String line) {
-            sender.sendMessage(line);
+            InstructionText.send(sender, line);
             lines.add(Component.text(line));
             return this;
         }

@@ -27,7 +27,7 @@ Install `hill-campus-ui.mcpack` in the server's `plugins/Geyser-Spigot/packs/` d
 Geyser, and reconnect the Bedrock client. Geyser offers the pack during login.
 `force-resource-packs: true` in Geyser's config requires acceptance; leave it `false` to allow the
 ordinary named-button form when a player declines. In that case the same form is a plain list with the
-same labels in the same order. Bump both manifest versions (currently 1.2.6) before distributing a
+same labels in the same order. Bump both manifest versions (currently 1.2.7) before distributing a
 changed pack to clients that have cached an earlier version.
 
 The pack customizes the campus map, sign-in QR and campus download QR SimpleForms.

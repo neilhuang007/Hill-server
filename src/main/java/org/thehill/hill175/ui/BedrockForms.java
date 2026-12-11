@@ -57,7 +57,7 @@ public final class BedrockForms implements AutoCloseable {
         PendingForm pending = begin(player);
         if (pending == null) return false;
         return send(pending, () -> transport.showButtons(player.getUniqueId(), title,
-                Objects.requireNonNullElse(content, ""), buttons,
+                InstructionText.bedrock(Objects.requireNonNullElse(content, ""), false), buttons,
                 index -> dispatch(pending, () -> {
                     if (index >= 0 && index < buttons.size()) response.accept(index);
                     else close.run();
@@ -75,7 +75,7 @@ public final class BedrockForms implements AutoCloseable {
         PendingForm pending = begin(player);
         if (pending == null) return false;
         return send(pending, () -> transport.showModal(player.getUniqueId(), title,
-                Objects.requireNonNullElse(content, ""), firstLabel, secondLabel,
+                InstructionText.bedrock(Objects.requireNonNullElse(content, ""), false), firstLabel, secondLabel,
                 first -> dispatch(pending, () -> response.accept(first)), () -> dispatch(pending, close)));
     }
 
@@ -111,7 +111,7 @@ public final class BedrockForms implements AutoCloseable {
         }
         PendingForm pending = begin(player);
         if (pending == null) return false;
-        return send(pending, () -> transport.showFields(player.getUniqueId(), title, instructions, inputs,
+        return send(pending, () -> transport.showFields(player.getUniqueId(), title, InstructionText.bedrock(instructions, false), inputs,
                 values -> dispatch(pending, () -> acceptFields(player, inputs, values, response, close)),
                 () -> dispatch(pending, close)));
     }
@@ -172,7 +172,7 @@ public final class BedrockForms implements AutoCloseable {
         for (int index = 0; index < fields.size(); index++) {
             Field field = fields.get(index);
             if (values.get(index) == null || values.get(index).length() > field.maxLength()) {
-                player.sendMessage("Keep " + field.label() + " to " + field.maxLength() + " characters, then try again.");
+                InstructionText.send(player, "Keep " + field.label() + " to " + field.maxLength() + " characters, then try again.");
                 close.run();
                 return;
             }

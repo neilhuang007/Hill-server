@@ -20,6 +20,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
 import org.thehill.hill175.compat.PaperRuntime;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -334,14 +335,14 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             if (action == StaffAction.HELP) {
                 sender.sendMessage("Hill staff controls:");
                 for (StaffAction available : StaffAction.values()) {
-                    if (actorRole.atLeast(available.minimum)) sender.sendMessage("  " + usage(available, sender));
+                    if (actorRole.atLeast(available.minimum)) InstructionText.send(sender, "  " + usage(available, sender));
                 }
                 if (actorRole.atLeast(ServerRole.STAFF)) {
-                    sender.sendMessage(microsoft ? "Use a Minecraft username or full Hill name, even offline. Example: /hillstaff info Neil Huang"
+                    InstructionText.send(sender, microsoft ? "Use a Minecraft username or full Hill name, even offline. Example: /hillstaff info Neil Huang"
                             : "Use a known Minecraft username, even offline. Example: /hillstaff info AlexBuilder");
                 }
                 if (actorRole.atLeast(ServerRole.MODERATOR)) {
-                    sender.sendMessage("Durations use m, h, or d (up to 365 days), or permanent. Reasons must be plain text, up to " + MAX_REASON_LENGTH + " characters.");
+                    InstructionText.send(sender, "Durations use m, h, or d (up to 365 days), or permanent. Reasons must be plain text, up to " + MAX_REASON_LENGTH + " characters.");
                     if (microsoft) sender.sendMessage("Linked usernames share one school account. If a Hill name matches two people, use ign:<Minecraft username>.");
                 }
                 return true;
@@ -423,7 +424,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
                 }
             }, sender);
         } catch (IllegalArgumentException | SecurityException exception) {
-            sender.sendMessage(exception.getMessage() == null ? "Invalid staff command." : exception.getMessage());
+            InstructionText.send(sender, exception.getMessage() == null ? "Invalid staff command." : exception.getMessage());
         }
         return true;
     }
@@ -468,8 +469,8 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
             String game = gameSubject(id);
             if (game.equals(target)) return;
             var transport = store.account(game);
-            if (active(transport.ban())) sender.sendMessage("Separate game ban: /hillstaff unban game:" + profile.gameName());
-            if (active(transport.mute())) sender.sendMessage("Separate game mute: /hillstaff unmute game:" + profile.gameName());
+            if (active(transport.ban())) InstructionText.send(sender, "Separate game ban: /hillstaff unban game:" + profile.gameName());
+            if (active(transport.mute())) InstructionText.send(sender, "Separate game mute: /hillstaff unmute game:" + profile.gameName());
         });
     }
     private Map<UUID, AccessStore.Profile> knownProfiles() {

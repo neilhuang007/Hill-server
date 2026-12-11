@@ -12,6 +12,7 @@ import org.thehill.hill175.auth.sso.MicrosoftSsoService;
 import org.thehill.hill175.auth.sso.MicrosoftSsoService.SignInLink;
 import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -292,7 +293,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
             return;
         }
         if (!resetPassword && connection.passwordRequired && connection.enrolled) {
-            player.sendMessage(Component.text("Enter your server password. If you forgot it, use /verify reset.", NamedTextColor.YELLOW));
+            player.sendMessage(InstructionText.text("Enter your server password. If you forgot it, use /verify reset.", NamedTextColor.YELLOW));
             openPasswordForm(player);
             return;
         }
@@ -345,7 +346,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
             }
             return link;
         } catch (SsoException exception) {
-            player.sendMessage(Component.text(exception.getMessage(), NamedTextColor.RED));
+            player.sendMessage(InstructionText.text(exception.getMessage(), NamedTextColor.RED));
             return null;
         }
     }
@@ -360,7 +361,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
     /** A rapid reconnect can hit the ten second link limit. Wait it out instead of leaving the player without a link. */
     private void scheduleLinkRetry(Player player, Connection connection, Duration wait) {
         long seconds = Math.max(1L, (wait.toMillis() + 999L) / 1000L);
-        player.sendMessage(Component.text("Your sign in link will be ready in about " + seconds + " seconds.", NamedTextColor.GRAY));
+        player.sendMessage(InstructionText.text("Your sign in link will be ready in about " + seconds + " seconds.", NamedTextColor.GRAY));
         if (connection.retryScheduled || connection.linkRetries >= MAX_LINK_RETRIES) return;
         connection.retryScheduled = true;
         connection.linkRetries++;
@@ -390,7 +391,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
         }
         connection.lastLinkShownAt = now;
         boolean bedrock = connection.gameIdentity.startsWith("bedrock:");
-        player.sendMessage(bedrock ? Component.text("Your sign-in link expired. Type /verify for a new one.", NamedTextColor.GOLD)
+        player.sendMessage(bedrock ? InstructionText.text("Your sign-in link expired. Type /verify for a new one.", NamedTextColor.GOLD)
                 : Component.text("Your sign-in link expired. ", NamedTextColor.GOLD)
                         .append(Component.text("[Click here for a new link]", NamedTextColor.AQUA, TextDecoration.BOLD, TextDecoration.UNDERLINED)
                                 .clickEvent(ClickEvent.runCommand("/verify"))));
@@ -407,7 +408,7 @@ public final class SsoPlayerSessions implements AutoCloseable {
                             .decorate(TextDecoration.UNDERLINED).clickEvent(ClickEvent.openUrl(url))));
             if (bedrock) {
                 player.sendMessage(Component.text(BEDROCK_QR_HINT, NamedTextColor.WHITE));
-                player.sendMessage(Component.text("Type /verify to show the sign in form.", NamedTextColor.WHITE));
+                player.sendMessage(InstructionText.text("Type /verify to show the sign in form.", NamedTextColor.WHITE));
             }
             return;
         }
@@ -419,14 +420,14 @@ public final class SsoPlayerSessions implements AutoCloseable {
                 : "Stay connected. This game will sign in automatically when you finish in your browser.", NamedTextColor.WHITE));
         if (bedrock) player.sendMessage(Component.text(BEDROCK_QR_HINT, NamedTextColor.WHITE));
         if (connection.enrolled) {
-            player.sendMessage(bedrock ? Component.text("To go back to password sign in, type /login.", NamedTextColor.WHITE)
+            player.sendMessage(bedrock ? InstructionText.text("To go back to password sign in, type /login.", NamedTextColor.WHITE)
                     : Component.text("[Back to password sign-in]", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/login")));
         }
         player.sendMessage(Component.text("Only open your own sign-in link. Never share it. Your school name will be visible to other verified participants.", NamedTextColor.GRAY));
     }
 
     private void fail(Player player, Connection connection, String message) {
-        player.sendMessage(Component.text(message, NamedTextColor.RED));
+        player.sendMessage(InstructionText.text(message, NamedTextColor.RED));
         connection.notice = message;
         connection.popup.reopen(REOPEN_TICKS);
     }
@@ -449,8 +450,8 @@ public final class SsoPlayerSessions implements AutoCloseable {
                 connection.link = null;
                 connection.awaitingBrowser = false;
                 connection.notice = "Hill account verified. Choose a server password.";
-                player.sendMessage(Component.text(connection.notice, NamedTextColor.GREEN));
-                player.sendMessage(Component.text("If you close the form, reopen it with /hillmenu. Never use your Microsoft password.", NamedTextColor.GRAY));
+                player.sendMessage(InstructionText.text(connection.notice, NamedTextColor.GREEN));
+                player.sendMessage(InstructionText.text("If you close the form, reopen it with /hillmenu. Never use your Microsoft password.", NamedTextColor.GRAY));
                 openSetup.accept(player);
             } else {
                 admit(player, connection, verified);

@@ -22,5 +22,5 @@ items.snowball.allowpickup: true
 items.snowball.maxpickup: 16
 scoreboard.header: '&e&lSPLEEF'
 scoreboard.displaydoublejumps: true
-scoreboard.waiting: ['&7Hill Minigames', '&a ', '&fMap: &a{ARENA}', '&fPlayers: &a{PS}/{MPS}', '&b ', '&fStarting in &a{COUNT}s', '&c ', '&eHill: Minecraft Edition', '&e ', '&fDouble Jumps: &6&l{DJ}']
-scoreboard.playing: ['&7Hill Minigames', '&a ', '&fMap: &a{ARENA}', '&fAlive: &a{PS}', '&fOut: &c{LOST}', '&b ', '&fTime left: &a{LIMIT}', '&c ', '&eHill: Minecraft Edition', '&e ', '&fDouble Jumps: &6&l{DJ}']
+scoreboard.waiting: ['&7Hill Minigames', '&a ', '&7Map: &b&l{ARENA}', '&7Players: &e&l{PS}/{MPS}', '&b ', '&7Starting in &e&l{COUNT}s', '&c ', '&eHill: Minecraft Edition', '&e ', '&7Double Jumps: &e&l{DJ}']
+scoreboard.playing: ['&7Hill Minigames', '&a ', '&7Map: &b&l{ARENA}', '&7Alive: &e&l{PS}', '&7Out: &e&l{LOST}', '&b ', '&7Time left: &e&l{LIMIT}', '&c ', '&eHill: Minecraft Edition', '&e ', '&7Double Jumps: &e&l{DJ}']

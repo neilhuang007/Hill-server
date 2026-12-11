@@ -1,6 +1,5 @@
 package org.thehill.hill175.minigames.hub;
 
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -40,6 +39,7 @@ import org.thehill.hill175.minigames.plugins.TntJumpPads;
 import org.thehill.hill175.minigames.plugins.TntRunLauncher;
 import org.thehill.hill175.ui.BedrockForms;
 import org.thehill.hill175.ui.IconMenu;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.WorldModule;
 
 import java.util.Arrays;
@@ -175,10 +175,10 @@ public final class HubMinigames implements Listener, AutoCloseable {
     private IconMenu.Icon icon(Player player, Minigame game) {
         GameLauncher launcher = launchers.get(game);
         if (launcher == null || !launcher.available()) {
-            return new IconMenu.Icon(game.icon, game.title, game.description + "\nCurrently unavailable.", null)
+            return new IconMenu.Icon(game.icon, game.title, "Currently unavailable.\n" + game.description, null)
                     .withColor(NamedTextColor.DARK_GRAY);
         }
-        return new IconMenu.Icon(game.icon, game.title, game.description + "\n" + occupancy(game, launcher),
+        return new IconMenu.Icon(game.icon, game.title, occupancy(game, launcher) + "\n" + game.description,
                 () -> join(player, game)).withClick("Click to play!");
     }
 
@@ -334,7 +334,7 @@ public final class HubMinigames implements Listener, AutoCloseable {
     }
 
     static void tell(Player player, String message, NamedTextColor color) {
-        player.sendMessage(Component.text(message, color));
+        player.sendMessage(InstructionText.text(message, color));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)

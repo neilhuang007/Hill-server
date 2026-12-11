@@ -177,7 +177,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
             blueprint.reset(p).whenComplete((count, error) -> {
                 if (!p.isOnline()) return;
                 if (error != null) p.sendMessage(Component.text("The reset stopped: " + error.getMessage(), net.kyori.adventure.text.format.NamedTextColor.RED));
-                else p.sendMessage(Component.text("Your campus now matches the shared blueprint" + (count == 0 ? "." : " (" + count + " blocks changed)."),
+                else p.sendMessage(InstructionText.text("Your campus now matches the shared blueprint" + (count == 0 ? "." : " (" + count + " blocks changed)."),
                         net.kyori.adventure.text.format.NamedTextColor.GREEN));
             });
         } catch (RuntimeException exception) {
@@ -398,7 +398,7 @@ public final class PlayerActions implements Listener, AutoCloseable {
 
     private static DialogBase.Builder base(String title, String body) {
         return DialogBase.builder(Component.text(title)).canCloseWithEscape(true).pause(false)
-                .body(List.of(DialogBody.plainMessage(Component.text(body), 360)));
+                .body(List.of(DialogBody.plainMessage(InstructionText.text(body), 360)));
     }
 
     private void fields(Player p, String title, String body, List<BedrockForms.Field> fields, Consumer<List<String>> action) {

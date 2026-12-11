@@ -2,6 +2,7 @@
 import hashlib
 import importlib.util
 import json
+import re
 from pathlib import Path
 import sys
 import tempfile
@@ -258,14 +259,16 @@ class BedrockUiSourceTest(unittest.TestCase):
         self.assertEqual(30, copySlot["size"][1])
         copyButton = copySlot["controls"][0]["copy@hill_campus.form_button"]
         self.assertEqual(0, copyButton["collection_index"])
-        texts = [next(iter(control.values())).get("text") for control in steps]
+        texts = [re.sub("§.", "", next(iter(control.values())).get("text", "")) for control in steps]
         self.assertIn("1. Scan the QR code with your phone camera.", texts)
         self.assertIn("Playing on this phone or tablet? Choose Copy sign-in link.", texts)
 
     def testFooterTellsPlayersToChooseANumberOrANameAndNeverMentionsProjects(self):
         footer = packager.findControl(self.screen["map_screen"]["controls"], "footer")
-        self.assertEqual(packager.instructions, footer["text"])
-        self.assertEqual("Choose a number or a name to travel there.", footer["text"])
+        self.assertIn("§b§la number or a name§r", footer["text"])
+        visible = re.sub("§.", "", footer["text"])
+        self.assertEqual(packager.instructions, visible)
+        self.assertEqual("Choose a number or a name to travel there.", visible)
         self.assertNotIn("start your project", json.dumps(self.screen).lower())
 
     def testButtonsUseTheNativeCollectionClickAndTheXClosesThroughMenuExit(self):
@@ -286,9 +289,9 @@ class BedrockUiSourceTest(unittest.TestCase):
 
     def testManifestHeaderAndModuleVersionsAreBumpedTogether(self):
         manifest = json.loads((packager.sourceRoot / "manifest.json").read_text(encoding="utf-8"))
-        self.assertEqual([1, 2, 6], manifest["header"]["version"])
-        self.assertEqual([[1, 2, 6]], [module["version"] for module in manifest["modules"]])
-        self.assertEqual("1.2.6", packager.packVersion(manifest))
+        self.assertEqual([1, 2, 7], manifest["header"]["version"])
+        self.assertEqual([[1, 2, 7]], [module["version"] for module in manifest["modules"]])
+        self.assertEqual("1.2.7", packager.packVersion(manifest))
         manifest["modules"][0]["version"] = [1, 0, 1]
         with self.assertRaisesRegex(ValueError, "must match"):
             packager.packVersion(manifest)

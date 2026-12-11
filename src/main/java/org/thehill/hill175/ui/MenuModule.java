@@ -48,7 +48,6 @@ import java.util.Set;
 
 public final class MenuModule implements Listener {
     private static final int VISIT_PAGE_SIZE = 45;
-    private static final String bedrockSubtitleColor = "§8";
     private static final Key SAVE_SUBMISSION_ACTION = Key.key("hill175", "save_submission");
     private static final Key CANCEL_SUBMISSION_ACTION = Key.key("hill175", "cancel_submission");
 
@@ -426,7 +425,7 @@ public final class MenuModule implements Listener {
         player.getInventory().setHeldItemSlot(1);
         openBuildingList(player, true, 0);
         player.sendMessage(Component.text("Choose your building", NamedTextColor.GOLD));
-        player.sendMessage(Component.text("Hold the map to see numbered buildings. Right-click to choose one. You can edit inside and outside.", NamedTextColor.GRAY));
+        player.sendMessage(InstructionText.text("Hold the map to see numbered buildings. Right-click to choose one. You can edit inside and outside.", NamedTextColor.GRAY));
     }
 
     public void openCampusMap(Player player) {
@@ -816,7 +815,7 @@ public final class MenuModule implements Listener {
             return;
         }
         if (entry.cameraPoses().isEmpty()) {
-            player.sendMessage(Component.text("Save a camera view, then choose Submit Entry in Build Options.", NamedTextColor.YELLOW));
+            player.sendMessage(InstructionText.text("Save a camera view, then choose Submit Entry in Build Options.", NamedTextColor.YELLOW));
             openCameraControls(player, entry);
             return;
         }
@@ -950,7 +949,7 @@ public final class MenuModule implements Listener {
 
     private void cancelSubmissionDetails(Player player, Entry entry, boolean newlyCreated) {
         if (newlyCreated) {
-            player.sendMessage(Component.text("Your building is ready. Add a title later in Entry Controls.", NamedTextColor.GREEN));
+            player.sendMessage(InstructionText.text("Your building is ready. Add a title later in Entry Controls.", NamedTextColor.GREEN));
             return;
         }
         Bukkit.getScheduler().runTaskLater(plugin, () -> openEntryDetails(player, entry), 1L);
@@ -972,7 +971,7 @@ public final class MenuModule implements Listener {
                 .canCloseWithEscape(true)
                 .pause(false)
                 .afterAction(DialogBase.DialogAfterAction.CLOSE)
-                .body(List.of(DialogBody.plainMessage(Component.text(
+                .body(List.of(DialogBody.plainMessage(InstructionText.text(
                         "Give visitors a clear name and a short description of what your team built.",
                         NamedTextColor.GRAY
                 ), 360)))
@@ -1299,7 +1298,7 @@ public final class MenuModule implements Listener {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(title, color).decoration(TextDecoration.ITALIC, false));
         meta.lore(loreLines.stream()
-                .map(line -> Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))
+                .map(line -> InstructionText.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false))
                 .toList());
         item.setItemMeta(meta);
         return item;
@@ -1359,7 +1358,7 @@ public final class MenuModule implements Listener {
         String label = plain(meta.displayName());
         List<Component> lore = meta.lore();
         if (lore != null && !lore.isEmpty() && !plain(lore.getFirst()).isBlank()) {
-            label += "\n" + bedrockSubtitleColor + plain(lore.getFirst());
+            label += "\n" + InstructionText.bedrock(plain(lore.getFirst()), true);
         }
         return BedrockIcons.button(label, stack.getType());
     }

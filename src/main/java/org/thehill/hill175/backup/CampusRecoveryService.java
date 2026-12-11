@@ -28,6 +28,7 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.WorldModule;
 
 import java.io.IOException;
@@ -278,7 +279,7 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
     }
 
     private void fail(CommandSender sender, Exception exception) {
-        sender.sendMessage("Campus recovery failed: " + exception.getMessage() + ". Recovery snapshots are preserved.");
+        InstructionText.send(sender, "Campus recovery failed: " + exception.getMessage() + ". Recovery snapshots are preserved.");
         plugin.getLogger().log(Level.SEVERE, "Campus recovery failed.", exception);
         finish();
     }
@@ -321,14 +322,14 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                     background(repository::list, (snapshots, error) -> {
                         if (error != null) { sender.sendMessage("Campus recovery: " + error.getMessage()); return; }
                         try { requireStaff(sender); } catch (SecurityException denied) { return; }
-                        sender.sendMessage("Campus recovery points, every five minutes. Page " + page + ".");
+                        InstructionText.send(sender, "Campus recovery points, every five minutes. Page " + page + ".");
                         snapshots.stream().skip((long) (page - 1) * 10).limit(10).forEach(s -> sender.sendMessage(s.shortId() + "  " + s.time()));
                     });
                 }
                 case "areas" -> {
                     int page = args.length > 1 ? Integer.parseInt(args[1]) : 1;
                     if (page < 1) throw new IllegalArgumentException("Page must be positive.");
-                    sender.sendMessage("Campus recovery areas, page " + page + ". Use /campusbackup here for your location.");
+                    InstructionText.send(sender, "Campus recovery areas, page " + page + ". Use /campusbackup here for your location.");
                     areas.stream().filter(a -> sender.hasPermission(ALL) || sender.hasPermission(ALL + "." + a.id()))
                             .skip((long) (page - 1) * 10).limit(10).forEach(a -> sender.sendMessage(a.id() + ": " + a.name()));
                 }
@@ -351,9 +352,11 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                     if (args.length < 3 || args.length > 4) throw new IllegalArgumentException(restoreUsage());
                     if (!validSnapshotId(args[1])) throw new IllegalArgumentException("Choose an exact snapshot ID from /campusbackup list.");
                     var area = area(args[2]); requireArea(sender, area);
-                    if (args.length == 3) org.thehill.hill175.ui.BedrockChat.send(sender, Component.text("Restore only " + area.name() + "? Confirm with /campusbackup restore " + args[1] + " " + area.id() + " confirm")
-                            .clickEvent(ClickEvent.suggestCommand("/campusbackup restore " + args[1] + " " + area.id() + " confirm")), "Restore this area", "Prepare restore");
-                    else if (!args[3].equals("confirm")) throw new IllegalArgumentException("Type confirm after the area ID.");
+                    if (args.length == 3) {
+                        String restoreCommand = "/campusbackup restore " + args[1] + " " + area.id() + " confirm";
+                        org.thehill.hill175.ui.BedrockChat.send(sender, Component.text("Restore only " + area.name() + "? Confirm with ", InstructionText.BODY)
+                                .append(InstructionText.action(restoreCommand)).clickEvent(ClickEvent.suggestCommand(restoreCommand)), "Restore this area", "Prepare restore");
+                    } else if (!args[3].equals("confirm")) throw new IllegalArgumentException("Type confirm after the area ID.");
                     else {
                         if (Files.exists(journal())) {
                             Properties pending = BackupFiles.readProperties(journal());
@@ -363,10 +366,10 @@ public final class CampusRecoveryService implements CommandExecutor, TabComplete
                     }
                 }
                 default -> {
-                    sender.sendMessage("Use /campusbackup list [page], /campusbackup areas [page], or /campusbackup save.");
-                    if (sender instanceof Player) sender.sendMessage("Use /campusbackup here for nearby area IDs."
+                    InstructionText.send(sender, "Use /campusbackup list [page], /campusbackup areas [page], or /campusbackup save.");
+                    if (sender instanceof Player) InstructionText.send(sender, "Use /campusbackup here for nearby area IDs."
                             + (menuAction == null ? "" : " Open /campusbackup for the recovery menu."));
-                    sender.sendMessage(restoreUsage());
+                    InstructionText.send(sender, restoreUsage());
                 }
             }
         } catch (IOException | IllegalArgumentException | IllegalStateException | SecurityException error) { sender.sendMessage("Campus recovery: " + error.getMessage()); }

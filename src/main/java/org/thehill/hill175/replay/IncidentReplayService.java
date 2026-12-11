@@ -34,6 +34,7 @@ import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.access.AccessControl;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -192,7 +193,7 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     @Override public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
         if (!allowed(sender)) { sender.sendMessage("Only authorized staff may review incidents."); return true; }
         if (args.length < 1 || (!args[0].equalsIgnoreCase("recent") && !args[0].equalsIgnoreCase("play"))) {
-            sender.sendMessage("Usage: /hillreplay recent|play [minutes: 1-120] [Minecraft username or full Hill name]"); return true;
+            InstructionText.send(sender, "Usage: /hillreplay recent|play [minutes: 1-120] [Minecraft username or full Hill name]"); return true;
         }
         boolean play = args[0].equalsIgnoreCase("play");
         if (play && !(sender instanceof Player)) { sender.sendMessage("Playback requires an in-game staff viewer."); return true; }
@@ -229,7 +230,7 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
                     if (result.records().isEmpty()) { target.sendMessage("No matching recorded events in that window."); return; }
                     if (play) startPlayback((Player) target, result.records());
                     else {
-                        target.sendMessage("Recent incidents (" + result.records().size() + " newest matching records):");
+                        InstructionText.send(target, "Recent incidents (" + result.records().size() + " newest matching records):");
                         for (IncidentRecord record : result.records()) target.sendMessage(format(record, target instanceof Player));
                     }
                 });
@@ -259,7 +260,7 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     }
 
     private void startPlayback(Player viewer, List<IncidentRecord> records) {
-        viewer.sendMessage("Incident timeline: " + records.size() + " events, 4 ticks apart. Particles only within 48 blocks in your current world; no teleport/world changes.");
+        InstructionText.send(viewer, "Incident timeline: " + records.size() + " events, 4 ticks apart. Particles only within 48 blocks in your current world; no teleport/world changes.");
         BukkitRunnable sequence = new BukkitRunnable() {
             int index;
             @Override public void run() {

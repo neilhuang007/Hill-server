@@ -71,9 +71,9 @@ public final class CampusWorkshop implements CommandExecutor, TabCompleter {
             case "undo" -> competition.undoRecentBuild(player);
             case "go" -> {
                 if (args.length == 2) competition.travelToBuilding(player, args[1]);
-                else player.sendMessage("Usage: /campus go <building-id>. Use /campus map to choose a destination by name.");
+                else InstructionText.send(player, "Usage: /campus go <building-id>. Use /campus map to choose a destination by name.");
             }
-            default -> player.sendMessage("Use /campus [map|start|home|undo] or /campus go <building-id>.");
+            default -> InstructionText.send(player, "Use /campus [map|start|home|undo] or /campus go <building-id>.");
         }
         return true;
     }

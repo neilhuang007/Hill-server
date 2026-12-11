@@ -256,15 +256,15 @@
     "anchor_from": "left_middle",
     "anchor_to": "left_middle",
     "controls": [
-      {"step_scan@hill_campus.sign_in_link_step": {"text": "1. Scan the QR code with your phone camera."}},
+      {"step_scan@hill_campus.sign_in_link_step": {"text": "§71. Scan the §b§lQR code§r§7 with your phone camera.§r"}},
       {"gap_scan": {"type": "panel", "size": ["100%", 4]}},
-      {"step_sign_in@hill_campus.sign_in_link_step": {"text": "2. Sign in with your Hill Microsoft account."}},
+      {"step_sign_in@hill_campus.sign_in_link_step": {"text": "§72. Sign in with your §b§lHill Microsoft account§r§7.§r"}},
       {"gap_sign_in": {"type": "panel", "size": ["100%", 4]}},
-      {"step_return@hill_campus.sign_in_link_step": {"text": "3. Return to Minecraft. Sign-in finishes automatically."}},
+      {"step_return@hill_campus.sign_in_link_step": {"text": "§73. §b§lReturn to Minecraft§r§7. Sign-in finishes automatically.§r"}},
       {"gap_return": {"type": "panel", "size": ["100%", 8]}},
       {
         "step_copy@hill_campus.sign_in_link_step": {
-          "text": "Playing on this phone or tablet? Choose Copy sign-in link.",
+          "text": "§7Playing on this phone or tablet? Choose §b§lCopy sign-in link§r§7.§r",
           "color": [0.7, 0.7, 0.7],
           "font_scale_factor": 0.8
         }
@@ -294,15 +294,15 @@
     "anchor_from": "left_middle",
     "anchor_to": "left_middle",
     "controls": [
-      {"step_scan@hill_campus.sign_in_link_step": {"text": "1. Scan the QR code with your phone camera."}},
+      {"step_scan@hill_campus.sign_in_link_step": {"text": "§71. Scan the §b§lQR code§r§7 with your phone camera.§r"}},
       {"gap_scan": {"type": "panel", "size": ["100%", 4]}},
-      {"step_download@hill_campus.sign_in_link_step": {"text": "2. Open the link in your browser. Refresh if your campus ZIP is still being prepared."}},
+      {"step_download@hill_campus.sign_in_link_step": {"text": "§72. Open the link in your browser. §b§lRefresh§r§7 if your campus ZIP is still being prepared.§r"}},
       {"gap_download": {"type": "panel", "size": ["100%", 4]}},
-      {"step_private@hill_campus.sign_in_link_step": {"text": "Keep this link private. It expires after 15 minutes."}},
+      {"step_private@hill_campus.sign_in_link_step": {"text": "§7Keep this link private. It expires after §e§l15 minutes§r§7.§r"}},
       {"gap_private": {"type": "panel", "size": ["100%", 8]}},
       {
         "step_copy@hill_campus.sign_in_link_step": {
-          "text": "Can't scan? Choose Copy download link.",
+          "text": "§7Can't scan? Choose §b§lCopy download link§r§7.§r",
           "color": [0.7, 0.7, 0.7],
           "font_scale_factor": 0.8
         }
@@ -512,7 +512,7 @@
       {
         "footer": {
           "type": "label",
-          "text": "Choose a number or a name to travel there.",
+          "text": "§7Choose §b§la number or a name§r§7 to travel there.§r",
           "anchor_from": "bottom_right",
           "anchor_to": "bottom_right",
           "offset": [-9, -9],

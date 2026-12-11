@@ -118,7 +118,7 @@ class BedrockFormsTest {
         fixture.flush();
         assertEquals(1, results.size());
         assertEquals(1, closes.get());
-        verify(fixture.player).sendMessage("Keep Title to 12 characters, then try again.");
+        verify(fixture.player).sendMessage(InstructionText.text("Keep Title to 12 characters, then try again."));
     }
 
     @Test

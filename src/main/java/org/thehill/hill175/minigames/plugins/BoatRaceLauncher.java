@@ -40,6 +40,7 @@ import org.thehill.hill175.minigames.arena.GrandPrixTrack.Launch;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.Lift;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.PadCell;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.Progress;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -595,21 +596,16 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         }
         int total = finishes + order.size();
         int position = finishes + order.indexOf(driver) + 1;
-        StringBuilder line = new StringBuilder("Lap ").append(Math.min(driver.completedLaps + 1, track.laps())).append('/').append(track.laps())
-                .append(" · ").append(clock(tick - started - driver.lapStart))
-                .append(" · P").append(position).append('/').append(total)
-                .append(" · Next: ").append(track.gate(driver.nextGate).name());
-        if (driver.bestLap > 0) line.append(" · Best ").append(clock(driver.bestLap));
-        NamedTextColor color = NamedTextColor.AQUA;
-        if (driver.drs != null) {
-            line.append(driver.drsInside ? " · DRS" : " · DRS ready");
-            color = NamedTextColor.GREEN;
-        }
-        if (tick < driver.boostUntil) {
-            line.append(" · BOOST");
-            color = NamedTextColor.GOLD;
-        }
-        driver.player.sendActionBar(Component.text(line.toString(), color));
+        var line = Component.text().color(InstructionText.BODY).append(Component.text("Lap "))
+                .append(InstructionText.value(Math.min(driver.completedLaps + 1, track.laps()) + "/" + track.laps()))
+                .append(Component.text(" · ")).append(InstructionText.value(clock(tick - started - driver.lapStart)))
+                .append(Component.text(" · P")).append(InstructionText.value(position + "/" + total))
+                .append(Component.text(" · Next: ")).append(InstructionText.action(track.gate(driver.nextGate).name()));
+        if (driver.bestLap > 0) line.append(Component.text(" · Best ")).append(InstructionText.value(clock(driver.bestLap)));
+        if (driver.drs != null) line.append(Component.text(" · ")).append(Component.text(
+                driver.drsInside ? "DRS" : "DRS ready", NamedTextColor.GREEN));
+        if (tick < driver.boostUntil) line.append(Component.text(" · ")).append(Component.text("BOOST", NamedTextColor.GOLD));
+        driver.player.sendActionBar(line.build());
     }
 
     private static String clock(double ticks) {
@@ -619,7 +615,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     }
 
     private void statusAll(String text, NamedTextColor color) {
-        Component message = Component.text(text, color);
+        Component message = InstructionText.text(text, color);
         drivers.values().forEach(driver -> driver.player.sendActionBar(message));
     }
 
@@ -628,7 +624,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     }
 
     private static void tell(Player player, String text, NamedTextColor color) {
-        player.sendMessage(Component.text(text, color));
+        player.sendMessage(InstructionText.text(text, color));
     }
 
     // ---- leaving and ending ----

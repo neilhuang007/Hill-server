@@ -7,6 +7,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.minigames.plugins.GameLauncher;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -78,7 +79,12 @@ final class MinigameQueue implements AutoCloseable {
         int minimum = minimum(game);
         HubMinigames.tell(player, "You joined the " + game.title + " queue. You'll be sent in when " + minimum + " players are ready.",
                 NamedTextColor.GREEN);
-        announce(game, player.getName() + " joined the " + game.title + " queue (" + roster.size(game) + "/" + minimum + ")");
+        Component announcement = Component.text().color(InstructionText.BODY)
+                .append(Component.text(player.getName(), NamedTextColor.WHITE))
+                .append(Component.text(" joined the ")).append(InstructionText.action(game.title))
+                .append(Component.text(" queue (")).append(InstructionText.value(roster.size(game) + "/" + minimum))
+                .append(Component.text(")")).build();
+        members(game).forEach(member -> member.sendMessage(announcement));
     }
 
     /** Takes the player out of their queue and says so. False when they were not queued. */
@@ -187,13 +193,10 @@ final class MinigameQueue implements AutoCloseable {
 
     private static Component statusBar(Minigame game, int queued, int minimum, boolean roundCanForm) {
         String wait = roundCanForm ? "waiting for players" : "waiting for the current round to end";
-        return Component.text(game.title, NamedTextColor.GREEN)
-                .append(Component.text(SEPARATOR + "Queued " + queued + "/" + minimum, NamedTextColor.YELLOW))
-                .append(Component.text(SEPARATOR + wait, NamedTextColor.GRAY));
-    }
-
-    private void announce(Minigame game, String message) {
-        members(game).forEach(member -> HubMinigames.tell(member, message, NamedTextColor.GRAY));
+        return Component.text().color(InstructionText.BODY).append(InstructionText.action(game.title))
+                .append(Component.text(SEPARATOR + "Queued ")).append(InstructionText.value(Integer.toString(queued)))
+                .append(Component.text(SEPARATOR + "Minimum ")).append(InstructionText.value(Integer.toString(minimum)))
+                .append(Component.text(SEPARATOR + wait)).build();
     }
 
     /** The queue's players who are still online, oldest first. Anyone who has gone offline is dropped. */

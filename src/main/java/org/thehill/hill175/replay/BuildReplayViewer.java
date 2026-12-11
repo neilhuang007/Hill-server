@@ -36,6 +36,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.backup.RecoveryPlayerState;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -388,7 +389,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
             else {
                 if (request.stage != null) loaded(request, request.tape, null);
                 if (loading.get(request.viewer.getUniqueId()) == request && (tick - request.started) % 10 == 0) {
-                    request.viewer.sendActionBar(Component.text((request.stage == null ? "Reading the recording" : "Preparing the replay area")
+                    request.viewer.sendActionBar(InstructionText.text((request.stage == null ? "Reading the recording" : "Preparing the replay area")
                             + "…  " + (tick - request.started) / 20 + "s  •  /replayexit to cancel", NamedTextColor.AQUA));
                 }
             }
@@ -694,7 +695,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         ItemStack item = new ItemStack(material);
         var meta = item.getItemMeta();
         meta.displayName(Component.text(label, NamedTextColor.GREEN));
-        meta.lore(hint.lines().<Component>map(line -> Component.text(line, NamedTextColor.GRAY)).toList());
+        meta.lore(hint.lines().<Component>map(line -> InstructionText.text(line, NamedTextColor.GRAY)).toList());
         meta.getPersistentDataContainer().set(controlKey, PersistentDataType.STRING, visit.token + ":" + control.name());
         item.setItemMeta(meta);
         return item;
@@ -788,7 +789,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
         else if (!visit.stage.ready() || visit.stage.loadingArea()) phase = "Rendering…";
         else phase = (visit.direction > 0 ? "Playing" : visit.direction < 0 ? "Reversing" : "Paused") + " " + speed(visit);
         String part = visit.tape.windowCount() > 1 ? "  •  " + part(visit.tape) : "";
-        player.sendActionBar(Component.text(visit.tape.name() + part + "  •  " + timestamp(visit.time) + " / "
+        player.sendActionBar(InstructionText.text(visit.tape.name() + part + "  •  " + timestamp(visit.time) + " / "
                 + timestamp(visit.tape.duration()) + "  •  " + phase + "  •  Skip " + INTERVALS[visit.interval] + "s", NamedTextColor.AQUA));
     }
 
@@ -800,7 +801,7 @@ public final class BuildReplayViewer implements Listener, AutoCloseable {
                 : String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
-    private static void tell(Player player, String text, NamedTextColor color) { player.sendMessage(Component.text(text, color)); }
+    private static void tell(Player player, String text, NamedTextColor color) { player.sendMessage(InstructionText.text(text, color)); }
 
     private void loadFailed(Player player, Throwable failure) {
         plugin.getLogger().log(Level.WARNING, "Could not open or play a build replay.", failure);

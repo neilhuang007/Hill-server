@@ -23,6 +23,7 @@ import org.thehill.hill175.data.YamlCompetitionStore;
 import org.thehill.hill175.listener.ServerListener;
 import org.thehill.hill175.listener.ServerListBrand;
 import org.thehill.hill175.ui.HubNpcModule;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
 import org.thehill.hill175.site.CampusSiteServer;
@@ -183,10 +184,10 @@ public final class Hill175Plugin extends JavaPlugin {
         actions = new org.thehill.hill175.ui.PlayerActions(this, competition, menus, blueprint, access);
         var adminCommand = Objects.requireNonNull(getCommand("admin"));
         adminCommand.setExecutor((sender, command, label, args) -> {
-            if (!(sender instanceof Player player)) sender.sendMessage("Use /admin in game.");
+            if (!(sender instanceof Player player)) InstructionText.send(sender, "Use /admin in game.");
             else if (args.length == 0) actions.admin(player);
             else if (args.length == 1) access.adminPassword(player, args[0]);
-            else sender.sendMessage("Use /admin <password>.");
+            else InstructionText.send(sender, "Use /admin <password>.");
             return true;
         });
         adminCommand.setTabCompleter((sender, command, label, args) -> java.util.List.of());
@@ -217,7 +218,7 @@ public final class Hill175Plugin extends JavaPlugin {
         var playGame = Objects.requireNonNull(getCommand("play"));
         playGame.setExecutor((sender, command, label, args) -> {
             if (sender instanceof Player player) minigames.play(player, args);
-            else sender.sendMessage("Use /play in game.");
+            else InstructionText.send(sender, "Use /play in game.");
             return true;
         });
         playGame.setTabCompleter((sender, command, alias, args) -> minigames.complete(args));

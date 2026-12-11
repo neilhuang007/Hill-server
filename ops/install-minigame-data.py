@@ -146,13 +146,26 @@ def install_settings(runtime, backup, check):
         name = settings.stem
         config = plugins / name / "config.yml"
         text = config.read_text(encoding="utf-8") if config.is_file() else default_config(plugins, name)
-        updated, changed = apply_settings(text, read_overrides(settings), settings)
-        if check or (config.is_file() and changed == 0):
-            continue
-        keep(config, runtime, backup)
-        config.parent.mkdir(parents=True, exist_ok=True)
-        config.write_text(updated, encoding="utf-8")
-        print(f"Set {changed} settings in plugins/{name}/config.yml.")
+        install_overrides(runtime, config, text, settings, backup, check)
+
+    # These files belong to the game plugins. On first startup each plugin generates its installed language.
+    messages = ASSETS / "messages"
+    for name in ("TNTRun_reloaded", "Spleef_reloaded", "Parkour", "BlockParty"):
+        source = messages / ("TNT-and-Spleef" if name in ("TNTRun_reloaded", "Spleef_reloaded") else name)
+        for overrides in sorted(source.glob("*.yml")):
+            target = plugins / name / overrides.name
+            if target.is_file():
+                install_overrides(runtime, target, target.read_text(encoding="utf-8"), overrides, backup, check)
+
+
+def install_overrides(runtime, target, text, overrides, backup, check):
+    updated, changed = apply_settings(text, read_overrides(overrides), overrides)
+    if check or (target.is_file() and changed == 0):
+        return
+    keep(target, runtime, backup)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(updated, encoding="utf-8")
+    print(f"Set {changed} settings in {target.relative_to(runtime)}.")
 
 
 def install_arenas(runtime, backup, check):

@@ -10,6 +10,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.List;
 import java.util.Optional;
@@ -45,7 +46,7 @@ final class LeaveQueueItem {
         ItemStack dye = new ItemStack(Material.RED_DYE);
         dye.editMeta(meta -> {
             meta.displayName(Component.text("Leave Queue", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(Component.text("Right-click to leave the " + game.title + " queue", NamedTextColor.YELLOW)
+            meta.lore(List.of(InstructionText.text("Right-click to leave the " + game.title + " queue", NamedTextColor.YELLOW)
                     .decoration(TextDecoration.ITALIC, false)));
             meta.getPersistentDataContainer().set(marker, PersistentDataType.STRING, game.id);
         });

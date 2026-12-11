@@ -20,6 +20,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.ui.BedrockForms;
 import org.thehill.hill175.ui.BedrockIcons;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -196,7 +197,7 @@ public final class CampusRecoveryPreview implements Listener, AutoCloseable {
                     player.getInventory().setItem(8, item(Material.BARRIER, "Cancel Preview", "Return without changing the live campus.", session.token + ":cancel"));
                     player.getInventory().setHeldItemSlot(4);
                     session.viewing = true;
-                    player.sendMessage("Recovery preview ready: " + area.id() + " from " + snapshot.shortId() + ". Fly around, then right click Confirm Restore or Cancel Preview.");
+                    InstructionText.send(player, "Recovery preview ready: " + area.id() + " from " + snapshot.shortId() + ". Fly around, then right click Confirm Restore or Cancel Preview.");
                 } catch (Exception failure) { previewFailed(player, session, failure); }
             });
         } catch (SecurityException | IllegalStateException error) { player.sendMessage(error.getMessage()); }
@@ -296,7 +297,7 @@ public final class CampusRecoveryPreview implements Listener, AutoCloseable {
             }
             if (session.viewing) {
                 player.setGameMode(GameMode.ADVENTURE); player.setAllowFlight(true);
-                player.sendActionBar(Component.text("Preview only: " + session.area.name() + " | " + TIME.format(Instant.parse(session.snapshot.time())), NamedTextColor.YELLOW));
+                player.sendActionBar(InstructionText.text("Preview only: " + session.area.name() + " | " + TIME.format(Instant.parse(session.snapshot.time())), NamedTextColor.YELLOW));
             }
         }
     }
@@ -304,7 +305,7 @@ public final class CampusRecoveryPreview implements Listener, AutoCloseable {
     private ItemStack item(Material material, String name, String description, String action) {
         ItemStack item = action == null ? new ItemStack(material) : competition.recoveryControl(material, name, description);
         var meta = item.getItemMeta(); meta.displayName(Component.text(name, NamedTextColor.WHITE));
-        meta.lore(List.of(Component.text(description, NamedTextColor.GRAY)));
+        meta.lore(List.of(InstructionText.text(description, NamedTextColor.GRAY)));
         if (action != null) meta.getPersistentDataContainer().set(actionKey, PersistentDataType.STRING, action);
         item.setItemMeta(meta); return item;
     }
@@ -359,7 +360,7 @@ public final class CampusRecoveryPreview implements Listener, AutoCloseable {
     }
     @EventHandler(priority = EventPriority.LOWEST) public void command(PlayerCommandPreprocessEvent event) {
         if (contains(event.getPlayer()) && !event.getMessage().split(" ")[0].equalsIgnoreCase("/campusbackup")) {
-            event.setCancelled(true); event.getPlayer().sendMessage("Use Cancel Preview to return to campus first.");
+            event.setCancelled(true); InstructionText.send(event.getPlayer(), "Use Cancel Preview to return to campus first.");
         }
     }
     @EventHandler(priority = EventPriority.HIGHEST) public void drop(PlayerDropItemEvent event) { if (contains(event.getPlayer())) event.setCancelled(true); }

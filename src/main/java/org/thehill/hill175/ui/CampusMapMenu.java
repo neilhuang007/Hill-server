@@ -266,7 +266,7 @@ public final class CampusMapMenu implements Listener, AutoCloseable {
 
     private boolean isAvailable(Player player) { return !isClosed && player != null && player.isOnline() && canUse.test(player); }
     private static Component text(String value) { return Component.text(value, NamedTextColor.WHITE).decoration(TextDecoration.ITALIC, false); }
-    private static DialogBody message(String value) { return DialogBody.plainMessage(text(value), 380); }
+    private static DialogBody message(String value) { return DialogBody.plainMessage(InstructionText.text(value), 380); }
 
     @EventHandler public void onQuit(PlayerQuitEvent event) {
         UUID id = event.getPlayer().getUniqueId();

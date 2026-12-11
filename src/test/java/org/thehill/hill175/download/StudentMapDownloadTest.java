@@ -259,8 +259,8 @@ class StudentMapDownloadTest {
             service.start();
             String accepted = prompt(service, player);
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
-            verify(player, timeout(10_000)).sendMessage(startsWith("Could not prepare your campus"));
-            verify(player, never()).sendMessage(any(Component.class));
+            verify(player, timeout(10_000)).sendMessage(argThat((Component msg) -> PlainTextComponentSerializer.plainText().serialize(msg).startsWith("Could not prepare your campus")));
+            verify(player, never()).sendMessage(argThat((Component msg) -> PlainTextComponentSerializer.plainText().serialize(msg).contains("https://")));
             assertEquals("private", Files.readString(outside));
         }
     }
@@ -390,7 +390,7 @@ class StudentMapDownloadTest {
 
             service.onCommand(player, null, "download", new String[]{"accept", accepted});
 
-            verify(player).sendMessage(startsWith("Could not prepare your campus"));
+            verify(player).sendMessage(argThat((Component msg) -> PlainTextComponentSerializer.plainText().serialize(msg).startsWith("Could not prepare your campus")));
             Path transfers = state.resolve("transfers.tsv");
             for (int attempt = 0; attempt < 200 && !(Files.exists(transfers) && Files.readString(transfers).contains("\tBUILD_FAILED\t")); attempt++) {
                 Thread.sleep(25);
@@ -398,11 +398,12 @@ class StudentMapDownloadTest {
             String audit = Files.readString(transfers);
             assertTrue(audit.contains("\t" + DownloadTerms.ACCEPT_EVENT + "\t"));
             assertTrue(audit.contains("\tBUILD_FAILED\t"));
-            verify(player, never()).sendMessage(any(Component.class));
+            verify(player, never()).sendMessage(argThat((Component msg) -> PlainTextComponentSerializer.plainText().serialize(msg).contains("https://")));
         }
     }
 
     private String prompt(StudentMapDownloadService service, Player player) {
+        clearInvocations(player);
         service.onCommand(player, null, "download", new String[0]);
         var buttons = ArgumentCaptor.forClass(Component.class);
         verify(player).sendMessage(buttons.capture());

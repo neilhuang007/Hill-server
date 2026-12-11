@@ -12,6 +12,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -68,7 +69,7 @@ public final class PacketReplayService implements Listener, AutoCloseable {
             PluginCommand command = javaPlugin.getCommand("replay");
             if (command != null) {
                 command.setExecutor((sender, ignored, label, arguments) -> {
-                    sender.sendMessage("Raw replay controls are disabled. Staff use /hillreplay for the incident timeline; visual archives require authorized server operators.");
+                    InstructionText.send(sender, "Raw replay controls are disabled. Staff use /hillreplay for the incident timeline; visual archives require authorized server operators.");
                     return true;
                 });
                 command.setTabCompleter((sender, ignored, alias, arguments) -> List.of());

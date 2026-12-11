@@ -170,7 +170,7 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
     // ---------------------------------------------------------------- box and send
 
     void box(Player p) {
-        if (active(p)) { p.sendActionBar(Component.text("Finish what you are doing first.", NamedTextColor.YELLOW)); return; }
+        if (active(p)) { p.sendActionBar(InstructionText.text("Finish what you are doing first.", NamedTextColor.YELLOW)); return; }
         String identity = competition.participantKey(p);
         java.util.concurrent.CompletableFuture<BlueprintService.Snapshot> taking;
         try { taking = blueprint.snapshot(p); }
@@ -221,9 +221,9 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
     }
 
     private void send(Player p, Session s) throws IOException {
-        if (s.first == null || s.second == null) { p.sendActionBar(Component.text("Right-click the Box Corner twice first.", NamedTextColor.YELLOW)); return; }
+        if (s.first == null || s.second == null) { p.sendActionBar(InstructionText.text("Right-click the Box Corner twice first.", NamedTextColor.YELLOW)); return; }
         List<BlockPosition> inside = inside(s);
-        if (inside.isEmpty()) { p.sendActionBar(Component.text("Nothing you changed is inside your box.", NamedTextColor.YELLOW)); return; }
+        if (inside.isEmpty()) { p.sendActionBar(InstructionText.text("Nothing you changed is inside your box.", NamedTextColor.YELLOW)); return; }
         BlueprintService.Snapshot snapshot = s.snapshot;
         ChangeAreas.Area box = box(s, inside);
         BlueprintService.Snapshot boxed = new BlueprintService.Snapshot(snapshot.entryId(), snapshot.author(), snapshot.revision(), snapshot.takenAt(),
@@ -264,7 +264,7 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
     // ---------------------------------------------------------------- conflicts
 
     void fix(Player p) {
-        if (active(p)) { p.sendActionBar(Component.text("Finish what you are doing first.", NamedTextColor.YELLOW)); return; }
+        if (active(p)) { p.sendActionBar(InstructionText.text("Finish what you are doing first.", NamedTextColor.YELLOW)); return; }
         safely(p, () -> {
             List<CampusConflict> found = blueprint.conflicts(p);
             if (found.isEmpty()) { say(p, NamedTextColor.GREEN, "Nothing to decide. Your campus has no conflicts with the shared blueprint."); return; }
@@ -606,24 +606,24 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
             Session s = entry.getValue();
             switch (s.mode) {
                 case BOX -> {
-                    p.sendActionBar(Component.text(s.first == null ? "Fly to one corner of your build and right-click the Box Corner"
+                    p.sendActionBar(InstructionText.text(s.first == null ? "Fly to one corner of your build and right-click the Box Corner"
                             : s.second == null ? "Fly to the opposite corner and right-click the Box Corner"
                             : "Box ready · right-click Send · or the Box Corner again to start over", NamedTextColor.GREEN));
                     if (!outlines.showing(p)) draw(p, s);
                 }
                 case FIX -> {
-                    p.sendActionBar(Component.text("Keep Mine or Use Blueprint's for the pink box", NamedTextColor.LIGHT_PURPLE));
+                    p.sendActionBar(InstructionText.text("Keep Mine or Use Blueprint's for the pink box", NamedTextColor.LIGHT_PURPLE));
                     if (!outlines.showing(p)) draw(p, s);
                 }
-                case VISIT -> p.sendActionBar(Component.text("Shared blueprint · look only · the barrier takes you back", NamedTextColor.AQUA));
-                case ROLLBACK -> p.sendActionBar(Component.text((s.revision == 0 ? "Original campus" : "Update #" + s.revision)
+                case VISIT -> p.sendActionBar(InstructionText.text("Shared blueprint · look only · the barrier takes you back", NamedTextColor.AQUA));
+                case ROLLBACK -> p.sendActionBar(InstructionText.text((s.revision == 0 ? "Original campus" : "Update #" + s.revision)
                         + " · lime dye: roll back to this · barrier: cancel", NamedTextColor.GOLD));
                 case REVIEW -> {
                     if (s.shown != null && !blueprint.reviewControls().reviewing(p, s.shown.request())) {
                         safely(p, () -> advance(p, s, s.shown.request()));
                         continue;
                     }
-                    p.sendActionBar(Component.text("\"" + s.shown.title() + "\" by " + s.shown.author()
+                    p.sendActionBar(InstructionText.text("\"" + s.shown.title() + "\" by " + s.shown.author()
                             + (s.shown.areas() > 1 ? " · " + s.shown.areas() + " green boxes" : "") + " · Accept or Reject · /review to stop", NamedTextColor.GOLD));
                 }
             }
@@ -633,11 +633,11 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
     // ---------------------------------------------------------------- helpers
 
     private static void title(Player p, String heading, String detail) {
-        p.showTitle(Title.title(Component.text(heading, NamedTextColor.GREEN), Component.text(detail, NamedTextColor.WHITE),
+        p.showTitle(Title.title(Component.text(heading, NamedTextColor.GREEN), InstructionText.text(detail, NamedTextColor.WHITE),
                 Title.Times.times(Duration.ofMillis(150), Duration.ofMillis(2500), Duration.ofMillis(400))));
     }
 
-    private static void say(Player p, NamedTextColor color, String message) { p.sendMessage(Component.text(message, color)); }
+    private static void say(Player p, NamedTextColor color, String message) { p.sendMessage(InstructionText.text(message, color)); }
 
     private static Location viewpoint(World world, ChangeAreas.Area area, Location from) {
         Vector center = new Vector((area.minX() + area.maxX() + 1) / 2.0, (area.minY() + area.maxY() + 1) / 2.0, (area.minZ() + area.maxZ() + 1) / 2.0);
@@ -657,7 +657,7 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
         ItemStack item = new ItemStack(tool.material);
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(tool.label, tool.color).decoration(TextDecoration.ITALIC, false));
-        meta.lore(List.of(Component.text(tool.hint, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+        meta.lore(List.of(InstructionText.text(tool.hint, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
         meta.getPersistentDataContainer().set(key, PersistentDataType.STRING, tool.name());
         if (tool == Tool.CORNER) meta.setEnchantmentGlintOverride(true);
         item.setItemMeta(meta);
@@ -689,7 +689,7 @@ final class BlueprintStaging implements Listener, AutoCloseable, BlueprintServic
         try { action.run(); }
         catch (IOException | RuntimeException exception) {
             String message = exception.getMessage() == null ? "Something went wrong. Try again." : exception.getMessage();
-            p.sendMessage(Component.text("Blueprint: " + message, NamedTextColor.RED));
+            p.sendMessage(InstructionText.text("Blueprint: " + message, NamedTextColor.RED));
         }
     }
 

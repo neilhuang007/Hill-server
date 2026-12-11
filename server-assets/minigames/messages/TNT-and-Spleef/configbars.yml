@@ -1,0 +1,3 @@
+waiting: '&7Minimum players: &e&l{MIN} &7· Queued: &e&l{COUNT}'
+starting: '&7Arena starts in &e&l{SECONDS}s'
+playing: '&7Time left: &e&l{SECONDS}s &7· Players: &e&l{COUNT}'

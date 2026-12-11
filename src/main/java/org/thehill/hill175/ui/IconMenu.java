@@ -49,7 +49,6 @@ public final class IconMenu implements Listener, AutoCloseable {
     private static final String defaultContent = "Choose an option.";
     private static final String closeLabel = "Close";
     private static final String cancelLabel = "Cancel";
-    private static final String subtitleColor = "§8";
 
     /**
      * One menu item. Use the {@code with...} methods to change its colour, click line or player head.
@@ -159,7 +158,13 @@ public final class IconMenu implements Listener, AutoCloseable {
         if (header != null && header.action() != null) choices.add(choice(header));
         for (Icon icon : icons) {
             if (icon.action() == null) blocks.add(describe(icon));
-            else choices.add(choice(icon));
+            else {
+                choices.add(choice(icon));
+                // The native button has room for one subtitle. Longer instructions belong above the buttons.
+                if (icon.summary() != null && icon.summary().contains("\n")) {
+                    blocks.add(icon.label() + "\n" + icon.summary().substring(icon.summary().indexOf('\n') + 1));
+                }
+            }
         }
         footer.stream().filter(icon -> icon.action() != null).map(IconMenu::choice).forEach(choices::add);
         choices.add(new Choice(BedrockIcons.button(closeLabel, Material.BARRIER), null));
@@ -167,8 +172,9 @@ public final class IconMenu implements Listener, AutoCloseable {
     }
 
     private static Choice choice(Icon icon) {
-        String hint = icon.summary() != null ? icon.summary() : icon.lore().isEmpty() ? "" : icon.lore().getFirst();
-        String text = hint.isBlank() ? icon.label() : icon.label() + "\n" + subtitleColor + hint;
+        String hint = icon.summary() != null ? icon.summary().lines().findFirst().orElse("")
+                : icon.lore().isEmpty() ? "" : icon.lore().getFirst();
+        String text = hint.isBlank() ? icon.label() : icon.label() + "\n" + InstructionText.bedrock(hint, true);
         String image = icon.head() != null ? null : BedrockIcons.path(icon.material());
         return new Choice(new BedrockForms.Button(text, image), icon.action());
     }
@@ -231,10 +237,10 @@ public final class IconMenu implements Listener, AutoCloseable {
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(icon.label(), icon.color()).decoration(TextDecoration.ITALIC, false));
         List<Component> lore = new ArrayList<>();
-        for (String line : icon.lore()) lore.add(Component.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
+        for (String line : icon.lore()) lore.add(InstructionText.text(line, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
         if (icon.click() != null && icon.action() != null) {
             if (!lore.isEmpty()) lore.add(Component.empty());
-            lore.add(Component.text(icon.click(), NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
+            lore.add(InstructionText.text(icon.click(), NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
         }
         meta.lore(lore);
         if (icon.head() != null && meta instanceof SkullMeta skull) skull.setOwningPlayer(icon.head());

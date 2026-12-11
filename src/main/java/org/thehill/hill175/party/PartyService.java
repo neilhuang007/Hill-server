@@ -31,6 +31,7 @@ import org.thehill.hill175.party.PartyStore.Campus;
 import org.thehill.hill175.party.PartyStore.Invitation;
 import org.thehill.hill175.party.PartyStore.Phase;
 import org.thehill.hill175.ui.IconMenu;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.WorldModule;
 
 import java.io.IOException;
@@ -510,12 +511,12 @@ public final class PartyService implements Listener, AutoCloseable {
         invitations.put(targetKey, invitation);
         replace(campus.roster(campus.guests(), invitations, now));
         info(owner, "Invited " + label(targetKey, target.getName()) + " to your campus.");
-        notifyIdentity(targetKey, Component.text(campus.ownerLabel() + " invited you to their campus. ", NamedTextColor.AQUA)
-                .append(Component.text("[Accept & Join]", NamedTextColor.GREEN)
+        notifyIdentity(targetKey, Component.text(campus.ownerLabel() + " invited you to their campus. ", InstructionText.BODY)
+                .append(InstructionText.action("[Accept & Join]")
                         .clickEvent(ClickEvent.runCommand("/party accept " + invitation.token()))
                         .hoverEvent(HoverEvent.showText(Component.text("Join " + campus.ownerLabel() + "'s campus."))))
                 .append(Component.text(" "))
-                .append(Component.text("[Decline]", NamedTextColor.GRAY)
+                .append(Component.text("[Decline]", NamedTextColor.RED)
                         .clickEvent(ClickEvent.runCommand("/party decline " + invitation.token()))
                         .hoverEvent(HoverEvent.showText(Component.text("Decline this invitation.", NamedTextColor.RED)))));
     }
@@ -883,7 +884,7 @@ public final class PartyService implements Listener, AutoCloseable {
     }
 
     private void notifyIdentity(String identity, String message) {
-        notifyIdentity(identity, Component.text(message, NamedTextColor.AQUA));
+        notifyIdentity(identity, InstructionText.text(message, NamedTextColor.AQUA));
     }
 
     private void notifyIdentity(String identity, Component message) {
@@ -931,11 +932,11 @@ public final class PartyService implements Listener, AutoCloseable {
     }
 
     private static void info(Player player, String message) {
-        player.sendMessage(Component.text(message, NamedTextColor.AQUA));
+        player.sendMessage(InstructionText.text(message, NamedTextColor.AQUA));
     }
 
     private static void error(Player player, String message) {
-        player.sendMessage(Component.text(message, NamedTextColor.RED));
+        player.sendMessage(InstructionText.text(message, NamedTextColor.RED));
     }
 
     /** The Friends page of the Hill Menu and its sub-pages, as Hypixel-style chest menus. */

@@ -38,7 +38,7 @@ public final class BedrockSignInQr {
                 body.append('\u00a7').append(Character.forDigit(tile, 16));
             }
         }
-        body.append("\u00a7r").append(instructions);
+        body.append("\u00a7r").append(InstructionText.bedrock(instructions, false));
         return new Panel(small ? smallTitle : largeTitle, body.toString());
     }
 

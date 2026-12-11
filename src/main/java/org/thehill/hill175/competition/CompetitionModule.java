@@ -46,6 +46,7 @@ import org.thehill.hill175.model.BuildRegion;
 import org.thehill.hill175.model.CameraPose;
 import org.thehill.hill175.model.Category;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.CampusChartMapRenderer;
 import org.thehill.hill175.world.WorldModule;
 
@@ -643,7 +644,7 @@ public final class CompetitionModule {
     }
 
     public void sendAuthenticationInstructions(Player player) {
-        player.sendMessage(Component.text("[Open Sign In Menu]  Or type /hillmenu, or use an empty hand in the lobby.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
+        player.sendMessage(InstructionText.text("[Open Sign In Menu]  Or type /hillmenu, or use an empty hand in the lobby.", NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand("/hillmenu")));
         if (schoolSessions != null) {
             sendSchoolInstructions(player, schoolSessions.isBedrockConnection(player));
             return;
@@ -718,7 +719,7 @@ public final class CompetitionModule {
                 Long previous = lastAuthenticationReminderAtNanosByPlayer.get(online.getUniqueId());
                 if (!holdsSignInQr(online) && (previous == null || now - previous >= AUTHENTICATION_REMINDER_INTERVAL_NANOS)) {
                     showAuthenticationTitle(online);
-                    online.sendActionBar(Component.text(authenticationHint(online), NamedTextColor.YELLOW));
+                    online.sendActionBar(InstructionText.text(authenticationHint(online), NamedTextColor.YELLOW));
                     lastAuthenticationReminderAtNanosByPlayer.put(online.getUniqueId(), now);
                 }
                 continue;
@@ -1968,8 +1969,9 @@ public final class CompetitionModule {
         }
         invitesByTarget.put(targetKey, new TeamInvite(entry.id(), participantKey(inviter), Instant.now().plus(Duration.ofMinutes(5))));
         message(inviter, NamedTextColor.GREEN, "Invite sent to " + target.getName() + ".");
-        message(target, NamedTextColor.GOLD, inviter.getName() + " invited you to their " + entry.category().displayName()
-                + " entry. Open the Competition Compass and choose Accept Team Invite, or use /team accept " + inviter.getName() + ".");
+        message(target, InstructionText.text(inviter.getName() + " invited you to their " + entry.category().displayName()
+                + " entry. Open the Competition Compass and choose Accept Team Invite, or use ")
+                .append(InstructionText.action("/team accept " + inviter.getName())).append(Component.text(".")));
     }
 
     public void acceptInvite(Player target, String inviterNickname) {
@@ -2598,7 +2600,7 @@ public final class CompetitionModule {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
         meta.displayName(Component.text(name, NamedTextColor.GOLD).decoration(TextDecoration.ITALIC, false));
-        meta.lore(List.of(Component.text(lore, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
+        meta.lore(List.of(InstructionText.text(lore, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
         markCompetitionItem(meta, id);
         item.setItemMeta(meta);
         // Minecraft 26.2 only sends an air-use packet for items with a use
@@ -2920,7 +2922,7 @@ public final class CompetitionModule {
         player.clearTitle();
         player.showTitle(Title.title(
                 Component.text("Previewing camera slot " + oneBasedIndex, NamedTextColor.AQUA, TextDecoration.BOLD),
-                Component.text("Use Exit Camera Preview to return", NamedTextColor.WHITE),
+                InstructionText.text("Use Exit Camera Preview to return", NamedTextColor.WHITE),
                 Title.Times.times(Duration.ZERO, Duration.ofSeconds(3), Duration.ofMillis(500))
         ));
     }
@@ -3037,7 +3039,7 @@ public final class CompetitionModule {
     private void showAuthenticationTitle(Player player) {
         player.showTitle(net.kyori.adventure.title.Title.title(
                 Component.text("Hill: Minecraft Edition", NamedTextColor.GOLD, TextDecoration.BOLD),
-                Component.text(schoolSessions == null ? "Sign in with your competition account" : authenticationHint(player), NamedTextColor.WHITE),
+                InstructionText.text(schoolSessions == null ? "Sign in with your competition account" : authenticationHint(player), NamedTextColor.WHITE),
                 Title.Times.times(Duration.ZERO, Duration.ofSeconds(3), Duration.ZERO)
         ));
     }
@@ -3052,7 +3054,7 @@ public final class CompetitionModule {
     }
 
     private static Component chatCommand(String command) {
-        return Component.text(command, NamedTextColor.AQUA).clickEvent(ClickEvent.runCommand(command));
+        return InstructionText.action(command).clickEvent(ClickEvent.runCommand(command));
     }
 
     private void sendWelcomeGuide(Player player, String successMessage) {
@@ -3065,7 +3067,7 @@ public final class CompetitionModule {
         if (parties != null) {
             guide.append(Component.newline()).append(chatCommand("/download")).append(Component.text(" — Save a Java Edition copy of your campus."));
         }
-        guide.append(Component.newline()).append(Component.text("Use your compass to open the Hill Menu."));
+        guide.append(Component.newline()).append(InstructionText.text("Use your compass to open the Hill Menu."));
         if (recordsGameplay()) guide.append(Component.newline()).append(Component.text(RECORDING_NOTICE, NamedTextColor.GRAY));
         player.sendMessage(guide.build());
     }
@@ -3109,7 +3111,7 @@ public final class CompetitionModule {
      */
     private void sendCampusGuide(Player player, Entry entry, boolean editable) {
         if (!editable) {
-            message(player, Component.text("This campus is read-only while visiting or awaiting review. /campus home returns to yours, and ",
+            message(player, InstructionText.text("This campus is read-only while visiting or awaiting review. /campus home returns to yours, and ",
                     NamedTextColor.AQUA).append(hubCommand()).append(Component.text(" to the lobby.")));
             return;
         }
@@ -3120,12 +3122,12 @@ public final class CompetitionModule {
             return;
         }
         message(player, NamedTextColor.GREEN, "Welcome to your campus. You and friends you invite can build here.");
-        player.sendMessage(Component.text("  - Clock: undo your block edits from the last 15 seconds.", NamedTextColor.GRAY));
-        player.sendMessage(Component.text("  - Compass: open the Hill Menu for friends, the campus map and help.", NamedTextColor.GRAY));
+        player.sendMessage(InstructionText.text("  - Clock: undo your block edits from the last 15 seconds.", NamedTextColor.GRAY));
+        player.sendMessage(InstructionText.text("  - Compass: open the Hill Menu for friends, the campus map and help.", NamedTextColor.GRAY));
         if (blueprint != null && entry.isMember(participantKey(player))) {
-            player.sendMessage(Component.text("  - Emerald: send your build to staff for approval.", NamedTextColor.GRAY));
+            player.sendMessage(InstructionText.text("  - Emerald: send your build to staff for approval.", NamedTextColor.GRAY));
         }
-        player.sendMessage(Component.text("  - /party: invite a friend to build with you.", NamedTextColor.GRAY));
+        player.sendMessage(InstructionText.text("  - /party: invite a friend to build with you.", NamedTextColor.GRAY));
         player.sendMessage(Component.text("  - Type ", NamedTextColor.YELLOW).append(hubCommand())
                 .append(Component.text(" to go back to the lobby.")));
     }
@@ -3383,7 +3385,7 @@ public final class CompetitionModule {
     }
 
     private static void message(Player player, NamedTextColor color, String text) {
-        message(player, Component.text(text, color));
+        message(player, InstructionText.text(text, color));
     }
 
     private static void message(Player player, Component body) {

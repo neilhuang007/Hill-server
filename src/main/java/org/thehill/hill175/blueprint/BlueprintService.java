@@ -13,6 +13,7 @@ import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.data.CompetitionStore;
 import org.thehill.hill175.model.BuildRegion;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.WorldModule;
 
 import java.io.IOException;
@@ -438,7 +439,7 @@ public final class BlueprintService implements AutoCloseable {
             throw new IllegalStateException("Could not open the shared blueprint. Try again.");
         }
         competition.refreshMovementMode(player, player.getLocation());
-        player.sendMessage(Component.text("You are editing the shared blueprint. When you leave it, or use /blueprint save, your changes "
+        player.sendMessage(InstructionText.text("You are editing the shared blueprint. When you leave it, or use /blueprint save, your changes "
                 + "become one update and reach every student's campus.", NamedTextColor.GOLD));
     }
 
@@ -588,7 +589,7 @@ public final class BlueprintService implements AutoCloseable {
     private void tellEditors(String message) {
         for (UUID id : editors.keySet()) {
             Player player = Bukkit.getPlayer(id);
-            if (player != null) player.sendMessage(Component.text(message, NamedTextColor.GOLD));
+            if (player != null) player.sendMessage(InstructionText.text(message, NamedTextColor.GOLD));
         }
         plugin.getLogger().info(message);
     }
@@ -719,7 +720,7 @@ public final class BlueprintService implements AutoCloseable {
     }
 
     private void tell(CommandSender receiver, NamedTextColor color, String message) {
-        receiver.sendMessage(Component.text(message, color));
+        receiver.sendMessage(InstructionText.text(message, color));
     }
 
     private void withdrawInterruptedStaffChanges() throws IOException {
@@ -1172,7 +1173,7 @@ public final class BlueprintService implements AutoCloseable {
         List<ChangeAreas.Area> areas = shown.areas();
         List<BlueprintOutlines.Box> boxes = areas.stream().map(area -> BlueprintOutlines.Box.around(area, BlueprintOutlines.Tone.UPDATE)).toList();
         outlines.show(player, player.getWorld(), boxes, Duration.ofMinutes(2));
-        player.sendMessage(Component.text("Blue boxes show what blueprint update #" + number + " changed in your campus ("
+        player.sendMessage(InstructionText.text("Blue boxes show what blueprint update #" + number + " changed in your campus ("
                 + shown.positions().size() + " blocks in " + areas.size() + (areas.size() == 1 ? " area)." : " areas)."), NamedTextColor.AQUA));
     }
 
@@ -1460,7 +1461,7 @@ public final class BlueprintService implements AutoCloseable {
     }
 
     private void conflictNotice(Player player, int count) {
-        org.thehill.hill175.ui.BedrockChat.send(player, Component.text("The shared blueprint changed " + count + (count == 1 ? " block" : " blocks")
+        org.thehill.hill175.ui.BedrockChat.send(player, InstructionText.text("The shared blueprint changed " + count + (count == 1 ? " block" : " blocks")
                         + " that you also changed. You decide which version stays. ", NamedTextColor.LIGHT_PURPLE)
                 .append(Component.text("[Choose What to Keep]", NamedTextColor.GOLD).decorate(TextDecoration.UNDERLINED)
                         .clickEvent(ClickEvent.runCommand("/blueprint fix"))), "Blueprint changes");
@@ -1482,7 +1483,7 @@ public final class BlueprintService implements AutoCloseable {
     private void deliverNotices(Player player, Branch branch) throws IOException {
         if (branch.notifiedThrough >= branch.syncedThrough) return;
         long updates = branch.syncedThrough - branch.notifiedThrough;
-        org.thehill.hill175.ui.BedrockChat.send(player, Component.text((updates == 1 ? "The shared blueprint was updated" : "The shared blueprint got " + updates + " updates")
+        org.thehill.hill175.ui.BedrockChat.send(player, InstructionText.text((updates == 1 ? "The shared blueprint was updated" : "The shared blueprint got " + updates + " updates")
                         + " and your campus already has the changes. ", NamedTextColor.AQUA)
                 .append(Component.text("[Show Me]", NamedTextColor.GREEN).decorate(TextDecoration.UNDERLINED)
                         .clickEvent(ClickEvent.runCommand("/blueprint news"))), "Blueprint updates");

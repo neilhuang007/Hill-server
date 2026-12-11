@@ -88,6 +88,7 @@ import org.thehill.hill175.minigames.arena.CampusArenas;
 import org.thehill.hill175.minigames.plugins.BoatRaceLauncher;
 import org.thehill.hill175.model.Entry;
 import org.thehill.hill175.monitoring.DailyCounters;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.ui.MenuModule;
 import org.thehill.hill175.world.WorldModule;
 
@@ -997,7 +998,7 @@ public final class ServerListener implements Listener {
             return;
         }
         lastDenialMessage.put(player.getUniqueId(), now);
-        player.sendMessage(Component.text(text, NamedTextColor.RED));
+        player.sendMessage(InstructionText.text(text, NamedTextColor.RED));
     }
 
     private static String commandName(String rawCommand) {

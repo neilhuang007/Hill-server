@@ -36,6 +36,7 @@ import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.blueprint.BlueprintService;
 import org.thehill.hill175.model.Entry;
 import org.thehill.hill175.replay.BuildRecorder;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.HashSet;
 import java.util.Locale;
@@ -100,7 +101,7 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
             return true;
         }
         if (!validArguments(command, words)) {
-            player.sendMessage("Use //wand or mark corners with //pos1 and //pos2, then //set <block>, //replace <from> <to>, "
+            InstructionText.send(player, "Use //wand or mark corners with //pos1 and //pos2, then //set <block>, //replace <from> <to>, "
                     + "//walls <block>, //faces <block>, //copy, //paste [-a], //size, //undo or //redo.");
             return true;
         }
@@ -119,18 +120,18 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
             if (SELECTION_COMMANDS.contains(command)) {
                 Region selection = session.getSelection(BukkitAdapter.adapt(world));
                 if (!boundedSelection(entry, selection)) {
-                    player.sendMessage("Select up to " + MAX_BLOCKS + " blocks inside one editable area of your campus.");
+                    InstructionText.send(player, "Select up to " + MAX_BLOCKS + " blocks inside one editable area of your campus.");
                     return true;
                 }
             } else if (command.equals("paste") && session.getClipboard().getClipboard().getRegion().getVolume() > MAX_BLOCKS) {
-                player.sendMessage("The clipboard is larger than the campus WorldEdit limit of " + MAX_BLOCKS + " blocks.");
+                InstructionText.send(player, "The clipboard is larger than the campus WorldEdit limit of " + MAX_BLOCKS + " blocks.");
                 return true;
             }
         } catch (IncompleteRegionException exception) {
-            player.sendMessage("Stand at each corner and use //pos1 and //pos2 before editing.");
+            InstructionText.send(player, "Stand at each corner and use //pos1 and //pos2 before editing.");
             return true;
         } catch (EmptyClipboardException exception) {
-            player.sendMessage("Select an area and use //copy before pasting.");
+            InstructionText.send(player, "Select an area and use //copy before pasting.");
             return true;
         }
         EditScope scope = new EditScope(player, world, entry);

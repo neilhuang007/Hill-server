@@ -12,6 +12,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.ui.BedrockForms;
 import org.thehill.hill175.ui.BedrockSignInQr;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -201,24 +202,26 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
                     Runnable decline = () -> onCommand(player, command, label, new String[]{"decline", nonce});
                     if (!bedrock.show(player, "Personal campus download", DownloadTerms.TEXT, java.util.List.of("Accept", "Decline"),
                             index -> onCommand(player, command, label, new String[]{index == 0 ? "accept" : "decline", nonce}), decline))
-                        player.sendMessage("To accept, type /download accept " + nonce + ". Otherwise let the request expire.");
+                        player.sendMessage(Component.text("To accept, type ", InstructionText.BODY)
+                                .append(InstructionText.action("/download accept " + nonce))
+                                .append(Component.text(". Otherwise let the request expire.")));
                 }
             } else if (args.length == 2 && (args[0].equals("accept") || args[0].equals("decline"))) {
                 Prompt prompt;
                 synchronized (this) {
                     prompt = prompts.get(player.getUniqueId());
                     if (prompt == null || prompt.session() != player || !prompt.nonce().equals(args[1]) || !Instant.now().isBefore(prompt.expires())) {
-                        player.sendMessage("That choice is no longer active. Type /download to review the terms again.");
+                        InstructionText.send(player, "That choice is no longer active. Type /download to review the terms again.");
                         return true;
                     }
                     prompts.remove(player.getUniqueId());
                 }
                 if (args[0].equals("decline")) player.sendMessage("Download declined. No new copy or link was created.");
-                else if (!prompt.campus().equals(campuses.ownedCampus(player))) player.sendMessage("Your campus changed. Type /download to start again.");
+                else if (!prompt.campus().equals(campuses.ownedCampus(player))) InstructionText.send(player, "Your campus changed. Type /download to start again.");
                 else issueCopy(player, prompt.campus());
-            } else player.sendMessage("Type /download, then choose Accept or Decline in chat.");
+            } else InstructionText.send(player, "Type /download, then choose Accept or Decline in chat.");
         } catch (IOException | RuntimeException failure) {
-            player.sendMessage("Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff.");
+            InstructionText.send(player, "Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff.");
             System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Personal campus download unavailable: " + failure.getClass().getSimpleName());
         }
         return true;
@@ -226,14 +229,14 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
 
     private void issueCopy(Player player, String campus) throws IOException {
         if (Instant.now().isBefore(nextSnapshot) || builders.getActiveCount() >= builders.getMaximumPoolSize()) {
-            player.sendMessage("Campus downloads are busy. Try /download again in a moment.");
+            InstructionText.send(player, "Campus downloads are busy. Try /download again in a moment.");
             return;
         }
         MapDownloadTickets.Ticket ticket;
         try {
             ticket = tickets.reserve(player.getUniqueId(), Instant.now());
         } catch (IllegalStateException limit) {
-            player.sendMessage(limit.getMessage());
+            InstructionText.send(player, limit.getMessage());
             return;
         }
         nextSnapshot = Instant.now().plusSeconds(5);
@@ -280,7 +283,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         } catch (RejectedExecutionException busy) {
             synchronized (this) { builds.remove(ticket.token()); }
             discard(ticket, prepared);
-            player.sendMessage("Campus downloads are busy. Try /download again in a moment.");
+            InstructionText.send(player, "Campus downloads are busy. Try /download again in a moment.");
         }
     }
 
@@ -346,7 +349,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         catch (IOException auditError) { failure.addSuppressed(auditError); }
         System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "Personal campus download unavailable: " + failure.getClass().getSimpleName());
         try {
-            gameThread.execute(() -> player.sendMessage("Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff."));
+            gameThread.execute(() -> InstructionText.send(player, "Could not prepare your campus. Use /party home, then try /download again. If this continues, contact staff."));
         } catch (RuntimeException closing) {
             System.getLogger(getClass().getName()).log(System.Logger.Level.WARNING, "The player could not be told that the download failed.");
         }
@@ -373,7 +376,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         String url = publicBase.resolve(ticket.token()).toString();
         try {
             gameThread.execute(() -> {
-                player.sendMessage(Component.text("Your private personal-campus link (15 minutes): ").append(Component.text(url).clickEvent(ClickEvent.openUrl(url))));
+                player.sendMessage(InstructionText.text("Your private personal-campus link (15 minutes): ").append(Component.text(url, InstructionText.ACTION).clickEvent(ClickEvent.openUrl(url))));
                 player.sendMessage("Keep it private. Refresh the page while your ZIP is being prepared.");
                 if (bedrock != null && bedrock.isBedrock(player)) {
                     showBedrockDownload(player, ticket, url);
@@ -388,7 +391,7 @@ public final class StudentMapDownloadService implements CommandExecutor, AutoClo
         BedrockSignInQr.Panel qr = BedrockSignInQr.downloadPanel(url);
         Runnable copy = () -> {
             if (tickets.lookup(ticket.token(), Instant.now()) == null) {
-                player.sendMessage("This download link is no longer available. Use /download to request a new one.");
+                InstructionText.send(player, "This download link is no longer available. Use /download to request a new one.");
                 return;
             }
             bedrock.showText(player, "Personal campus download", "Copy this private link and open it in a browser within 15 minutes.",

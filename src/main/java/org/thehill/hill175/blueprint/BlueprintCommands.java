@@ -7,6 +7,7 @@ import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -27,7 +28,7 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
             if (command.getName().equalsIgnoreCase("review")) service.openReview(requirePlayer(sender));
             else execute(sender, arguments);
         } catch (IOException | UncheckedIOException | IllegalArgumentException | IllegalStateException | SecurityException exception) {
-            sender.sendMessage("Blueprint: " + exception.getMessage());
+            InstructionText.send(sender, "Blueprint: " + exception.getMessage());
         }
         return true;
     }
@@ -59,20 +60,20 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
     }
 
     private void help(CommandSender sender) {
-        sender.sendMessage("/blueprint or /blueprint visit — explore the shared blueprint (look only). No personal campus needed.");
-        sender.sendMessage("/blueprint list — waiting requests; /blueprint history — past decisions as well.");
+        InstructionText.send(sender, "/blueprint or /blueprint visit — explore the shared blueprint (look only). No personal campus needed.");
+        InstructionText.send(sender, "/blueprint list — waiting requests; /blueprint history — past decisions as well.");
         List<String> actions = service.allowedActions(sender);
         if (actions.contains("send")) {
-            sender.sendMessage("/blueprint send — fly to each change: green dye sends, red dye skips, Box Corners draw your own box.");
-            sender.sendMessage("/blueprint fix — choose what to keep where the blueprint changed blocks you also changed.");
-            sender.sendMessage("/blueprint news [version] — see an applied update in your campus. Omit the number for the latest applied update.");
+            InstructionText.send(sender, "/blueprint send — fly to each change: green dye sends, red dye skips, Box Corners draw your own box.");
+            InstructionText.send(sender, "/blueprint fix — choose what to keep where the blueprint changed blocks you also changed.");
+            InstructionText.send(sender, "/blueprint news [version] — see an applied update in your campus. Omit the number for the latest applied update.");
         }
         if (actions.contains("review")) {
-            sender.sendMessage("/review — fly to each waiting build on the blueprint; the hotbar has Accept and Reject. /review again stops.");
-            sender.sendMessage("/blueprint edit — build directly in the shared blueprint; /blueprint save (or leaving it) sends the edits to every campus.");
-            sender.sendMessage("Find waiting request IDs with /blueprint list. Advanced: /blueprint approve <id> confirm [keep-blueprint|use-student] or /blueprint reject <id> <reason>.");
+            InstructionText.send(sender, "/review — fly to each waiting build on the blueprint; the hotbar has Accept and Reject. /review again stops.");
+            InstructionText.send(sender, "/blueprint edit — build directly in the shared blueprint; /blueprint save (or leaving it) sends the edits to every campus.");
+            InstructionText.send(sender, "Find waiting request IDs with /blueprint list. Advanced: /blueprint approve <id> confirm [keep-blueprint|use-student] or /blueprint reject <id> <reason>.");
         }
-        if (actions.contains("backup")) sender.sendMessage("/blueprint backup or /blueprint backups — blueprint-only recovery snapshots; no broad restore command.");
+        if (actions.contains("backup")) InstructionText.send(sender, "/blueprint backup or /blueprint backups — blueprint-only recovery snapshots; no broad restore command.");
     }
 
     private void list(CommandSender sender, boolean history) throws IOException {
@@ -84,7 +85,7 @@ public final class BlueprintCommands implements CommandExecutor, TabCompleter {
         for (var submission : visible) {
             String line = submission.title() + " | " + submission.status() + " | " + submission.changedBlocks() + " blocks | "
                     + submission.createdAt() + (reviewer ? " | " + submission.id() : "");
-            Component message = Component.text(line);
+            Component message = InstructionText.text(line);
             if (reviewer) message = message.clickEvent(ClickEvent.runCommand("/review"));
             sender.sendMessage(message);
             bedrockForm.note(line);

@@ -41,6 +41,14 @@ class IconMenuTest {
     }
 
     @Test
+    void minigameCountsFitOnTheButtonAndTheFullInstructionsRemainVisible() {
+        Icon game = new Icon(Material.TNT, "TNT Run", "3 playing · 1 in queue\nKeep moving as the ground falls away.", () -> {});
+        IconMenu.BedrockLayout layout = IconMenu.bedrockLayout(null, List.of(game), List.of());
+        assertEquals("Choose an option.\n\nTNT Run\nKeep moving as the ground falls away.", layout.content());
+        assertEquals("TNT Run\n§8§4§l3§r§8 playing · §4§l1§r§8 in queue§r", layout.choices().getFirst().button().label());
+    }
+
+    @Test
     void handWrittenLoreUsesItsFirstLineAsTheSubtitle() {
         Icon revision = new Icon(Material.BRICKS, "Update #3", "", () -> { }).withLore(List.of("Fix the doors", "By Neil"));
         IconMenu.BedrockLayout layout = IconMenu.bedrockLayout(null, List.of(revision), List.of());
@@ -54,7 +62,7 @@ class IconMenuTest {
         Icon back = new Icon(Material.ARROW, "Go Back", "To Hill Menu", () -> { });
         Icon item = new Icon(Material.COMPASS, "Spawn", "Return to spawn.", () -> { });
         IconMenu.BedrockLayout layout = IconMenu.bedrockLayout(null, List.of(item), List.of(previous, next, back));
-        assertEquals(List.of("Spawn\n" + gray + "Return to spawn.", "Previous Page", "Next Page", "Go Back\n" + gray + "To Hill Menu", "Close"),
+        assertEquals(List.of("Spawn\n" + gray + "Return to spawn.", "Previous Page", "Next Page", "Go Back\n" + gray + "To §1§lHill Menu§r§8§r", "Close"),
                 layout.choices().stream().map(choice -> choice.button().label()).toList());
         assertEquals("textures/items/arrow", layout.choices().get(1).button().image());
     }

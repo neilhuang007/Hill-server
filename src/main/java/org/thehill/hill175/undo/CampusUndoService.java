@@ -1,6 +1,5 @@
 package org.thehill.hill175.undo;
 
-import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -25,6 +24,7 @@ import org.bukkit.event.player.*;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -265,7 +265,7 @@ public final class CampusUndoService implements Listener, AutoCloseable {
     }
 
     private void excluded(Player player) { unsupported.put(player.getUniqueId(), clock.getAsLong()); }
-    private void tell(Player player, String message) { player.sendMessage(Component.text(message, NamedTextColor.YELLOW)); }
+    private void tell(Player player, String message) { player.sendMessage(InstructionText.text(message, NamedTextColor.YELLOW)); }
     private void requireMainThread() {
         if (!plugin.getServer().isPrimaryThread()) throw new IllegalStateException("Campus undo must run on the server thread");
     }

@@ -45,6 +45,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Vector;
 import org.thehill.hill175.blueprint.CampusGameCopy;
 import org.thehill.hill175.minigames.arena.ParkourCourse;
+import org.thehill.hill175.ui.InstructionText;
 
 public final class ParkourGame implements Listener {
     private static final String COURSE = "hill175_campus_rooftops_v4";
@@ -171,7 +172,7 @@ public final class ParkourGame implements Listener {
             player.setAllowFlight(false);
             giveCheckpointItem(player);
             showLandmark(player, geometry.checkpointName(0));
-            player.sendMessage(welcome());
+            player.sendMessage(InstructionText.text(welcome()));
         } catch (RuntimeException failure) {
             hill.getLogger().log(Level.WARNING, "Could not start Parkour for " + player.getUniqueId(), failure);
             leave(player);
@@ -299,7 +300,7 @@ public final class ParkourGame implements Listener {
         ItemStack compass = new ItemStack(Material.RECOVERY_COMPASS);
         compass.editMeta(meta -> {
             meta.displayName(Component.text("Back to checkpoint", NamedTextColor.AQUA).decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(Component.text("Right-click to return to your last checkpoint", NamedTextColor.YELLOW)
+            meta.lore(List.of(InstructionText.text("Right-click to return to your last checkpoint", NamedTextColor.YELLOW)
                     .decoration(TextDecoration.ITALIC, false)));
             meta.getPersistentDataContainer().set(checkpointItemKey, PersistentDataType.BOOLEAN, true);
         });

@@ -9,6 +9,7 @@ import org.bukkit.entity.Player;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.model.Category;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.ui.MenuModule;
 
 import java.util.Arrays;
@@ -51,7 +52,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
         } else if (args.length == 3 && !competition.usesMicrosoftAuthentication()) {
             competition.register(player, args[0], args[1], args[2]);
         } else {
-            player.sendMessage("Usage: /register <password> <repeatPassword>");
+            InstructionText.send(player, "Usage: /register <password> <repeatPassword>");
         }
         return true;
     }
@@ -63,7 +64,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
             if (competition.usesMicrosoftAuthentication()) competition.resetSchoolPassword(player);
             else competition.verify(player);
         } else {
-            player.sendMessage("Usage: /verify [reset]");
+            InstructionText.send(player, "Usage: /verify [reset]");
         }
         return true;
     }
@@ -72,7 +73,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
         if (args.length == 0 && competition.usesMicrosoftAuthentication()) {
             competition.openSchoolPasswordForm(player);
         } else if (args.length != 1) {
-            player.sendMessage("Usage: /login <password>");
+            InstructionText.send(player, "Usage: /login <password>");
         } else {
             competition.login(player, args[0]);
         }
@@ -118,7 +119,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "create" -> {
                 if (args.length != 2) {
-                    player.sendMessage("Usage: /entry create <journey|place|people>");
+                    InstructionText.send(player, "Usage: /entry create <journey|place|people>");
                     return true;
                 }
                 Category.parse(args[1]).ifPresentOrElse(
@@ -154,7 +155,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                     );
             case "switch" -> {
                 if (args.length != 2) {
-                    player.sendMessage("Usage: /entry switch <journey|place|people>");
+                    InstructionText.send(player, "Usage: /entry switch <journey|place|people>");
                     return true;
                 }
                 Category.parse(args[1]).ifPresentOrElse(
@@ -167,14 +168,14 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
             }
             case "title" -> {
                 if (args.length < 2) {
-                    player.sendMessage("Usage: /entry title <project title>");
+                    InstructionText.send(player, "Usage: /entry title <project title>");
                     return true;
                 }
                 competition.setTitle(player, joinFrom(args, 1));
             }
             case "description", "desc" -> {
                 if (args.length < 2) {
-                    player.sendMessage("Usage: /entry description <short description>");
+                    InstructionText.send(player, "Usage: /entry description <short description>");
                     return true;
                 }
                 competition.setDescription(player, joinFrom(args, 1));
@@ -187,8 +188,8 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                     );
             case "unlock" -> competition.unlock(player);
             default -> {
-                player.sendMessage("Use /entry [home|list|visit|map|reset|delete|submit|unlock].");
-                player.sendMessage("/entry create|switch <journey|place|people>; /entry title <title>; /entry description <description>.");
+                InstructionText.send(player, "Use /entry [home|list|visit|map|reset|delete|submit|unlock].");
+                InstructionText.send(player, "/entry create|switch <journey|place|people>; /entry title <title>; /entry description <description>.");
             }
         }
         return true;
@@ -200,26 +201,26 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
             return true;
         }
         if (args.length == 0) {
-            player.sendMessage("Team commands: /team invite <nickname>, /team accept <nickname>, /team leave");
+            InstructionText.send(player, "Team commands: /team invite <nickname>, /team accept <nickname>, /team leave");
             return true;
         }
         switch (args[0].toLowerCase(Locale.ROOT)) {
             case "invite" -> {
                 if (args.length != 2) {
-                    player.sendMessage("Usage: /team invite <nickname>");
+                    InstructionText.send(player, "Usage: /team invite <nickname>");
                 } else {
                     competition.invite(player, args[1]);
                 }
             }
             case "accept" -> {
                 if (args.length != 2) {
-                    player.sendMessage("Usage: /team accept <inviterNickname>");
+                    InstructionText.send(player, "Usage: /team accept <inviterNickname>");
                 } else {
                     competition.acceptInvite(player, args[1]);
                 }
             }
             case "leave" -> competition.leaveTeam(player);
-            default -> player.sendMessage("Use /team invite <nickname>, /team accept <inviterNickname>, or /team leave.");
+            default -> InstructionText.send(player, "Use /team invite <nickname>, /team accept <inviterNickname>, or /team leave.");
         }
         return true;
     }
@@ -241,7 +242,7 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
             try {
                 menus.requestCameraSave(player, Integer.parseInt(args[1]));
             } catch (NumberFormatException ignored) {
-                player.sendMessage("Camera slot must be 1, 2, or 3.");
+                InstructionText.send(player, "Camera slot must be 1, 2, or 3.");
             }
             return true;
         }
@@ -255,23 +256,23 @@ public final class CommandModule implements CommandExecutor, TabCompleter {
                         competition.currentEntry(player).ifPresentOrElse(entry -> competition.previewCamera(player, entry, slot),
                                 () -> player.sendMessage("Open a build before previewing a camera."));
                     } catch (NumberFormatException ignored) {
-                        player.sendMessage("Camera slot must be 1, 2, or 3.");
+                        InstructionText.send(player, "Camera slot must be 1, 2, or 3.");
                     }
-                } else player.sendMessage("Usage: /camera preview [1-3]");
+                } else InstructionText.send(player, "Usage: /camera preview [1-3]");
             }
             case "exit" -> competition.exitCameraPreview(player);
             case "remove" -> {
                 if (args.length != 2) {
-                    player.sendMessage("Usage: /camera remove <1-3>");
+                    InstructionText.send(player, "Usage: /camera remove <1-3>");
                     return true;
                 }
                 try {
                     menus.requestCameraRemove(player, Integer.parseInt(args[1]));
                 } catch (NumberFormatException ignored) {
-                    player.sendMessage("Camera index must be 1, 2, or 3.");
+                    InstructionText.send(player, "Camera index must be 1, 2, or 3.");
                 }
             }
-            default -> player.sendMessage("Use /camera [list|exit], /camera save [1-3], /camera preview [1-3], or /camera remove <1-3>.");
+            default -> InstructionText.send(player, "Use /camera [list|exit], /camera save [1-3], /camera preview [1-3], or /camera remove <1-3>.");
         }
         return true;
     }

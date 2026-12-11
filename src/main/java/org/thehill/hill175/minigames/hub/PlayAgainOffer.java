@@ -13,6 +13,7 @@ import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.util.HashMap;
 import java.util.List;
@@ -84,7 +85,7 @@ final class PlayAgainOffer {
         paper.editMeta(meta -> {
             meta.displayName(Component.text("Play Again: " + game.title, NamedTextColor.GREEN)
                     .decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(Component.text("Right-click to play again!", NamedTextColor.YELLOW)
+            meta.lore(List.of(InstructionText.text("Right-click to play again!", NamedTextColor.YELLOW)
                     .decoration(TextDecoration.ITALIC, false)));
             meta.getPersistentDataContainer().set(marker, PersistentDataType.STRING, game.id);
         });

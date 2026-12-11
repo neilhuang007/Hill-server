@@ -155,8 +155,8 @@ final class SignInDialogs {
 
     private static List<DialogBody> javaBody(Prompt prompt, String notice) {
         List<DialogBody> body = new ArrayList<>();
-        if (notice != null && !notice.isBlank()) body.add(line(Component.text(notice, NamedTextColor.YELLOW)));
-        for (String text : instructions(prompt)) body.add(line(Component.text(text)));
+        if (notice != null && !notice.isBlank()) body.add(line(InstructionText.text(notice, NamedTextColor.YELLOW)));
+        for (String text : instructions(prompt)) body.add(line(InstructionText.text(text)));
         return body;
     }
 
@@ -260,7 +260,7 @@ final class SignInDialogs {
     private boolean showBedrockQr(Player player, Prompt prompt, String notice, Object token) {
         BedrockSignInQr.Panel panel = BedrockSignInQr.panel(prompt.url());
         if (panel == null) return showBedrockFields(player, prompt, bedrockContent(prompt, notice), token);
-        if (notice != null && !notice.isBlank()) player.sendMessage(Component.text(notice, NamedTextColor.YELLOW));
+        if (notice != null && !notice.isBlank()) player.sendMessage(InstructionText.text(notice, NamedTextColor.YELLOW));
         return forms.show(player, panel.title(), panel.content(), List.of(COPY_LINK_LABEL),
                 index -> respond(player, prompt.step(), token, () -> showBedrockCopy(player, prompt, token)),
                 () -> closed(player, prompt, token));

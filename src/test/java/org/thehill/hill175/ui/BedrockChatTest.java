@@ -40,7 +40,7 @@ class BedrockChatTest {
         BedrockChat.send(fixture.player, message, "Campus invitation");
         verify(fixture.player).sendMessage(message);
         assertEquals("Campus invitation", fixture.transport.title);
-        assertEquals("Join? [Accept & Join]", fixture.transport.content);
+        assertEquals("§7Join? [§b§lAccept & Join§r§7]§r", fixture.transport.content);
         assertEquals(List.of("Accept & Join", "Close"), fixture.transport.buttons.stream().map(BedrockForms.Button::label).toList());
         fixture.transport.response.accept(0);
         fixture.flush();

@@ -11,6 +11,7 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.ui.InstructionText;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -180,13 +181,13 @@ public final class CampusBackupService implements CommandExecutor, TabCompleter,
             case "list" -> showList(sender, arguments.length > 1 ? Integer.parseInt(arguments[1]) : 1);
             case "save" -> sender.sendMessage("Campus backup saved: " + capture("Manual backup requested by " + sender.getName()));
             case "restore" -> restore(sender, arguments);
-            default -> sender.sendMessage("Use /campusbackup list [page], /campusbackup save, or /campusbackup restore <backup> confirm.");
+            default -> InstructionText.send(sender, "Use /campusbackup list [page], /campusbackup save, or /campusbackup restore <backup> confirm.");
         }
     }
 
     private void showList(CommandSender sender, int page) throws IOException {
         List<String> available = snapshots.list();
-        if (available.isEmpty()) { sender.sendMessage("No campus backups yet. Recovery points are saved every five minutes."); return; }
+        if (available.isEmpty()) { InstructionText.send(sender, "No campus backups yet. Recovery points are saved every five minutes."); return; }
         int pageCount = Math.max(1, (available.size() + 9) / 10);
         if (page < 1 || page > pageCount) throw new IllegalArgumentException("Choose a backup page from 1 to " + pageCount + ".");
         var bedrockForm = org.thehill.hill175.ui.BedrockChat.batch(sender, "Campus backups")
