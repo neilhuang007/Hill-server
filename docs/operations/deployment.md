@@ -1,151 +1,181 @@
-# Build and deploy Hill: Minecraft Edition from source
+# Build and deploy Hill: Minecraft Edition
 
-This guide builds and deploys the plugin with either Microsoft school verification
-or explicitly acknowledged development authentication. The existing demo remains
-in development mode. For school mode, complete the [Hill IT setup](microsoft-sso-setup.md)
-and pilot through the real tenant, proxy and supported game clients.
+All deployment is on **mctest** (Minecraft Test), the school's Minecraft VM on
+The Hill School network. There is no other deployment host. The game server, the
+Bedrock bridge, the Java map pack server, the campus website and the nightly
+updater all run there as `hilladmin` user services. Players connect to
+`java.thehill.org` (Java) and `bedrock.thehill.org`, port `19132` (Bedrock).
 
 ## Routine deployment: start here
 
-1. Confirm you have permission to restart the game and have scheduled a player
-   outage. **Do not deploy an unreviewed working tree.** First check `git status
-   --short`; commit the reviewed changes on `main`, with no remaining output.
-2. For a *first* installation, complete [staged assets](#2-stage-separately-supplied-assets),
-   [host setup](#3-push-source-then-pull-on-the-server),
-   [Borg backups](#backups-and-recovery), and either the [IT Microsoft setup](microsoft-sso-setup.md)
-   or an explicitly permitted development-only environment. Existing player data
-   belongs to `/opt/hill175`, **not** Git.
-3. On your computer, select JDK 25 and run `./gradlew.bat clean test jar`
-   (Linux/macOS: `bash ./gradlew clean test jar`). Optionally run the
-   [isolated Docker smoke](#optional-isolated-deployment-smoke) before committing.
-4. Run **one** command on the local clean, committed `main` checkout:
+1. Commit the reviewed changes on `main`, then check `git status --short`.
+   Only committed, pushed work is deployed.
+2. Push to GitHub:
 
    ```powershell
-   ./ops/deploy.ps1 -Mode Development  # current controlled demo only
-   # OR ./ops/deploy.ps1 -Mode Microsoft  # only after the real IT pilot is ready
+   git push origin main
    ```
 
-   This wrapper pushes to GitHub, pulls the *same commit* over PuTTY, builds/tests,
-   takes a cold backup, installs and verifies the systemd service. Never copy edited
-   sources/JARs directly onto the server or treat a failed run as success.
-5. Run the [service and player checks](#5-verify-the-deployed-service). For errors,
-   read the retained root-only deployment log path printed by the wrapper; see
-   [failure recovery](#if-deployment-fails). Stop rather than retrying into a
-   partially restored world or bypassing a failed backup/security check.
+   Others push to `main` often. If the push is refused because GitHub has newer
+   commits, fetch them, rebase your commits onto them and push again.
+3. From a computer on the school network, run:
 
-`deploy.ps1` requires `git` and PuTTY `plink.exe` on PATH, the configured private
-key and a verified/cached server host key. It rejects dirty or diverged local and
-server checkouts. First use requires root SSH access, JDK 25 for local build,
-adequate free disk/RAM and the operator-provided maps; see the details below.
+   ```powershell
+   ./ops/deploy-mctest.ps1
+   ```
 
-## Versions and locations
+The script refuses to run unless the local checkout is exactly the pushed
+`origin/main`, because the VM installs what is on GitHub, not your working tree.
+It needs PuTTY `plink.exe` and `pscp.exe` on PATH and the key
+`%USERPROFILE%\.ssh\hillprk.ppk`. Each deployment restarts Paper. Connected
+players are disconnected and can rejoin once it is back up.
+
+| Option | Effect |
+| --- | --- |
+| `-SkipLobby` | Keep the sign-in lobby already on the VM. Without it, the script uploads `runtime\lobby-red-spawn\hill_auth` (or `-Lobby DIR`). |
+| `-SkipBedrockPack` | Keep the installed Bedrock campus map pack. Leave this off whenever the map form or `hill-buildings.yml` changes, so the pack is rebuilt. |
+| `-BedrockOnly` | Update only Geyser, Floodgate, ViaVersion, ViaBackwards, their settings and the Bedrock pack. The Hill plugin, lobby and Paper settings stay as they are. |
+| `-MinigameMaps DIR` | Also upload extra minigame maps: one folder per map, each with `level.dat` and `region/`. |
+| `-Tests` | Run the Gradle tests on the VM before building the jar. |
+| `-CheckOnly` | Test the connection and compare the VM checkout with GitHub. Changes nothing. |
+
+When the lobby and Bedrock pack are already current, as for most plugin
+changes, run `./ops/deploy-mctest.ps1 -SkipLobby -SkipBedrockPack`.
+
+## What a deployment does
+
+On your computer, `deploy-mctest.ps1` checks that the checkout matches
+`origin/main` and that the VM answers on SSH. Unless skipped, it builds the
+Bedrock pack from the pushed `origin/main`, using the map assets in
+`runtime\hill175-bedrock-sim\plugins\Hill175\gallery-assets` (`-MapAssets`).
+It uploads the lobby, pack and maps to `~/hill175-staging/deploy-<time>/` on
+the VM. On the VM it takes the shared update lock, pulls `main` with `--ff-only`
+into the source checkout and runs `ops/mctest-update.sh`, which:
+
+1. builds the plugin with JDK 25;
+2. prepares Geyser, Floodgate, ViaVersion and ViaBackwards and their settings
+   (`ops/install-bedrock.py`);
+3. checks the production settings described below and the Java map pack server.
+   A wrong value stops the deployment before Paper is touched;
+4. stops Paper, keeps the previous plugin jar and lobby template in
+   `<server>/assets/deploy-backups/<time>/`, installs the new jar, the minigame
+   plugins, arenas and settings, the lobby and the Bedrock layer, then starts
+   Paper;
+5. waits for Paper to finish starting, then checks the Java and Bedrock
+   listeners, ViaVersion and ViaBackwards, Hill's enable line and the minigame
+   arena.
+
+The last line names the deployed commit and the backup folder.
+
+## The server
 
 | Item | Value |
 | --- | --- |
-| Source | `https://github.com/neilhuang007/Hill-server.git` |
-| Build | JDK 25, checked-in Gradle wrapper |
-| Runtime | Paper 26.2 build 119; URL and checksum listed in `server-assets/server-binaries.env` |
-| Host | `135.181.78.188`, Debian/Ubuntu-style Linux x86-64 with systemd |
-| Checkout | `/opt/Hill-server` |
-| Server data | `/opt/hill175` owned by service user `hill175` |
-| Java | `/opt/java25` (installer stages the listed Temurin JDK) |
-| Service | `hill175.service` |
-| Current game port | TCP `25566`; existing TCP `25565` service stays separate |
-| Plugin output | `build/libs/Hill-server-1.0-SNAPSHOT.jar` |
+| VM | `mctest` (Minecraft Test), `10.99.47.102` on the school network |
+| Shell | `hilladmin` over SSH with PuTTY. There is no passwordless sudo. |
+| Source checkout | `~/hill175-staging/ms-link-source`, tracking GitHub `main` |
+| Server folder | `~/hill175-ms-link-preview`: Paper, plugins, worlds and `world-templates/` |
+| Game service | `hill175-ms-link-preview.service` (systemd user unit) |
+| Environment | `~/.config/hill175/mctest.env`, the unit's environment file |
+| Java runtime | JDK 25 in `/opt/java25`, not on PATH; the update scripts export it |
+| Paper | 26.2 build 119; URL and checksum in `server-assets/server-binaries.env` |
+| Java game | TCP `25565` on `10.99.47.102` (`java.thehill.org`) |
+| Bedrock | Geyser and Floodgate on UDP `19132` (`bedrock.thehill.org`) |
+| Java campus map pack | `hill175-lan-pack.service`, HTTP on `10.99.47.102:18789` |
+| Campus website | `campus-tour.service` on port `8788`, behind nginx |
+| Update lock | `~/hill175-staging/lan-update.lock` |
+| Nightly update | `hill175-nightly.timer`, 04:00 America/New_York |
 
-The service requests 4–8 GiB JVM heap. Allow additional memory for the OS, source
-build, and other services, plus disk for worlds and recoverable backups. A clean
-checkout builds the plugin without GIS dependencies or reconstruction runtime data.
+nginx on the VM (`/etc/nginx/conf.d/hill175-mctest.conf`) serves HTTPS. It sends
+`/` to the campus website, `/auth/` to Paper's Microsoft sign-in service on port
+`18087` and `/student-map/` to Paper's map downloads on port `8791`. A bare
+`/auth/` or `/student-map/` answers 404 when healthy; 502 means Paper is down or
+still starting. The live site uses the certificate in `/etc/hill175/tls/`. Never
+copy `ops/nginx/mctest-campus.conf` over the live file. Changing nginx or
+anything under `/etc` needs someone with sudo on the VM.
 
-## 1. Build and validate locally
+## Connect to the VM
 
-From the repository root with JDK 25 selected:
+From the school network:
 
 ```powershell
-.\gradlew.bat clean test jar
-git diff --check
-git status --short
+plink.exe -hostkey "SHA256:kZqoupB3yuZeNK7x7T86/B5R9tIxWs3OUobFY9BLvBQ" -i "$env:USERPROFILE/.ssh/hillprk.ppk" hilladmin@10.99.47.102
 ```
 
-Linux/macOS equivalent: `bash ./gradlew clean test jar`.
-The Gradle suite checks Java behavior; it is not a replacement for
-[in-game smoke testing](../SMOKE_TEST.md). The CI workflow repeats the source build
-and script syntax checks on a clean Linux runner.
+If `plink` times out, check that the computer is on the school network before
+suspecting the key. On the VM:
 
-For a local Paper demo on Windows, put the map folders below in
-`runtime/server/world-templates/`, then run `./ops/prepare-local-runtime.ps1`
-(Windows PowerShell 5.1 or PowerShell 7). `-Runtime <folder>` prepares another
-server folder. It uses an installed JDK 25 or newer, or downloads the listed one,
-and prints the command that starts Paper. Stop a running local Paper first. This
-helper uses development authentication. Never point it at a personal Minecraft save.
+```bash
+systemctl --user status hill175-ms-link-preview.service --no-pager
+journalctl --user -u hill175-ms-link-preview.service -n 100 --no-pager
+tail -n 100 ~/hill175-ms-link-preview/logs/latest.log
+```
 
-## 2. Stage separately supplied assets
+Stop or restart Paper only while holding the update lock, so a restart never
+collides with a deployment or the nightly update:
 
-### Personal campus mode
+```bash
+flock -n ~/hill175-staging/lan-update.lock systemctl --user restart hill175-ms-link-preview.service
+```
 
-`personal-campus.enabled` defaults to `true`. The first startup seeds a protected
-`hill_blueprint` world and immutable revision-0 export from the installed People
-template. Set `blueprint.source-folder` explicitly before that first startup to
-use a different approved, stopped-world copy, such as the existing shared campus.
-The source needs prepared region files and `hill-campus-template.yml` with campus
-bounds and spawn. Legacy structure imports are disabled in personal mode.
+After a stop, systemd reports Java's exit status 143 as "failed"; that is normal.
+Another deployer also works on this VM and takes the same lock. "Another update
+holds the lock" means a deployment or the nightly update is running: wait for it.
 
-Each student's first sign-in copies the approved export into a new personal world
-and records a separate baseline. Allow disk space for these full copies, proposal
-snapshots, approved exports, updated personal baselines and recovery copies. Copying and saving
-world folders can pause the server, so pilot with the real campus size before
-opening student admission. Keep these records and worlds together in operational
-backups. Existing shared worlds and competition entries are preserved, not
-silently adopted or overwritten. Replacing the staging template after blueprint
-initialization does not replace the approved revision.
+## Settings and secrets
 
-See [campus parties](campus-parties.md), [blueprint review](blueprint-review.md)
-and [chat safety](chat-safety.md). The filter and its licensed vocabulary are
-bundled in the plugin JAR, with no extra mod or external chat API. A separate
-survival server needs its own moderation policy before transfers are opened.
-To keep the optional legacy shared workflow instead, explicitly set
-`personal-campus.enabled: false` and `shared-campus.enabled: true`; this does not
-convert, delete or make personal-world ownership transferable.
+The sign-in settings and secrets live in `~/.config/hill175/mctest.env`. Each
+deployment requires `HILL175_AUTH_MODE=microsoft`, `HILL175_ENTRA_TENANT_ID`,
+`HILL175_ENTRA_CLIENT_ID`, `HILL175_ENTRA_CLIENT_SECRET` and
+`HILL175_AUTH_PUBLIC_URL`. When it is missing, the deployment sets
+`HILL175_CAMPUS_PACK_PUBLIC_URL=http://10.99.47.102:18789` in a drop-in for the
+game service. After editing the environment file, restart the game service under
+the lock. Never paste the file's contents into issues or chat. The
+[Hill IT guide](microsoft-sso-setup.md) explains each variable.
 
-### Template folders
+Deployments keep `server.properties`, the Paper settings, plugin data and worlds.
+They check, and stop on, the values that must differ from the defaults:
+`server-ip=10.99.47.102`, `server-port=25565`, a blank `resource-pack` (the map
+pack is offered when the map opens), `require-resource-pack` left false, and
+`commands.log: false` in `spigot.yml` so `/admin` passwords never reach the log.
+They also refuse a `plugins/Hill175/config.yml` that turns personal campuses
+off. Plugin defaults come from the jar (`src/main/resources/config.yml`).
 
-The campus is selected by the contents of the server's
-`world-templates/hill_people_template/` directory. The code does not pin a campus
-revision, archive name or region-file count. A prepared folder contains `region/`
-and optional `hill-campus-template.yml` bounds/spawn metadata. Replace the whole
-folder while Paper is stopped, preserving the old folder separately. New entries
-and explicit owner resets use it; existing participant worlds remain unchanged.
-Do not merge region files from different revisions.
+## Maps and world templates
 
-Stage the approved campus folder for this server. The folder contents select the
-initial template. The local inspection world has its own selection.
+Every map is read from a designated folder under
+`~/hill175-ms-link-preview/world-templates/`. The code names no map, version,
+archive or checksum; the folder's contents are the selection.
 
-Every map is read from a designated folder under the server folder
-(`/opt/hill175/` on Linux, the folder containing `paper.jar` on Windows). The code
-names no map, version, archive or checksum; the folder's contents are the selection.
-
-| Folder under `world-templates/` | Contents | Needed |
-| --- | --- | --- |
-| `hill_people_template/` | Campus: `region/` and optional metadata | Yes |
-| `hill_hub/` | Exhibition hub world save, `level.dat` directly inside | Yes |
-| `hill_auth/` | Sign-in lobby world save, `level.dat` directly inside | No |
+| Folder | Contents |
+| --- | --- |
+| `hill_people_template/` | Campus: `region/` and optional `hill-campus-template.yml` bounds and spawn |
+| `hill_hub/` | Hub world save, `level.dat` directly inside |
+| `hill_auth/` | Sign-in lobby world save, `level.dat` directly inside |
+| `hill_parkour_template/` | Optional newer campus release for the Parkour and Grand Prix copies |
 
 A hub or lobby folder is an ordinary Minecraft Java world save. Paper imports it
-when it next starts and records what it imported in
+on its next start and records what it imported in
 `plugins/Hill175/imported-worlds.yml`; unchanged folders are not imported again.
-The world it replaces is kept under `replaced-worlds/<name>-<UTC time>/`. Without
-a lobby folder the server keeps the lobby it already has, or builds its own plain
-one. To build a folder from a save or an exported ZIP, leaving player data behind:
+The world it replaces is kept under `replaced-worlds/<name>-<UTC time>/`. To
+build a folder from a save or an exported ZIP, leaving player data behind:
 
 ```powershell
-./ops/stage-world-template.ps1 -Source <save folder or zip> -Destination <server>\world-templates\hill_hub
+./ops/stage-world-template.ps1 -Source <save folder or zip> -Destination <folder>\hill_hub
 ```
 
+The lobby goes up with every deployment that does not pass `-SkipLobby`. To
+replace another map folder, copy it to the VM with `pscp.exe` (same host key and
+key file as `plink`). Then, holding the update lock, stop Paper, move the old
+folder aside, put the new one in place and start Paper. Never merge region files
+from different revisions. Existing participant worlds keep their terrain; new
+entries and owner resets use the new campus template.
+
 A map's coordinates travel with it in an optional `hill-world.yml` beside
-`level.dat`. Set `npcs.row` to the center and facing of the guide row. Leave a flat
-strip with room for one empty block between guides. On older maps, `minigames`
-or, failing that, `journey` supplies the center. Without a pose, the row stands
-four blocks in front of the hub arrival point.
+`level.dat`. Set `npcs.row` to the center and facing of the guide row, and leave
+a flat strip with room for one empty block between guides. On older maps,
+`minigames` or, failing that, `journey` supplies the center. Without a pose, the
+row stands four blocks in front of the hub arrival point.
 
 ```yaml
 spawn: [70.5, 66.1, 42.5, 0.0, 0.0]        # x, y, z and optional yaw, pitch
@@ -153,318 +183,93 @@ npcs:                                      # optional, hub only
   row: [70.5, 66.1, 44.5, 180.0, 0.0]
 ```
 
-For Windows, use [the asset folder instructions](windows-assets.md).
-Send the packet ZIP privately to the operator. Its README and `SHA256SUMS` explain
-placement and verification. It excludes internal construction notes, research,
-credentials and runtime account files. Deployment/SSO docs remain in GitHub.
-The optional Java resource-pack ZIP requires client installation or separate
-hosting; it does not install itself or provide Bedrock textures.
+### Personal campus mode
 
-Package the campus and hub folders selected for this installation. For example:
+`personal-campus.enabled` defaults to `true`. The first startup seeds a protected
+`hill_blueprint` world and an immutable revision-0 export from the installed
+People template. Each student's first sign-in copies the approved export into a
+new personal world and records a separate baseline. Allow disk space for these
+full copies, proposal snapshots, approved exports and recovery copies. Replacing
+the template after blueprint initialization does not replace the approved
+revision. See [campus parties](campus-parties.md),
+[blueprint review](blueprint-review.md) and [chat safety](chat-safety.md).
+
+## Verify the deployed service
+
+The deployment prints its own checks. Afterwards:
+
+1. Join with Java (`java.thehill.org`) and Bedrock (`bedrock.thehill.org`,
+   port `19132`). Check sign-in, arrival in the hub and the guide row.
+2. Open the hub menu and start a minigame.
+3. Open `https://minecraft.thehill.org/` and check that the campus website
+   answers.
+
+The [smoke checklist](../SMOKE_TEST.md) lists the fuller set of checks. Smoke
+bots (`ops/smoke-player.mjs`) create test accounts and entries, so run them
+against a local server, not mctest.
+
+## If a deployment fails
+
+- **Before Paper stops**, for example on a checkout mismatch, an unreachable VM,
+  a held lock or a `PROBLEM:` line, nothing on the server changed. Fix the cause
+  and run the deployment again.
+- **If Paper does not start** after the install, read
+  `~/hill175-ms-link-preview/logs/latest.log`. The previous jar is in
+  `<server>/assets/deploy-backups/<time>/Hill175.jar`. To put it back:
+
+  ```bash
+  cd ~/hill175-ms-link-preview
+  flock -n ~/hill175-staging/lan-update.lock sh -c 'cp -p assets/deploy-backups/<time>/Hill175.jar plugins/Hill175.jar && systemctl --user restart hill175-ms-link-preview.service'
+  ```
+
+  Previous Bedrock files are under `assets/bedrock-backups/`, replaced
+  minigame data under `assets/deploy-backups/<time>/minigames/` and replaced
+  worlds under `replaced-worlds/`.
+- Never reset the VM's source checkout, force-push `main` or copy a locally
+  built jar onto the VM. Fix the source, push and deploy again.
+
+## Backups
+
+No system backup timer runs on mctest; the nightly update is its only timer.
+Deployments keep the previous jar, lobby, Bedrock files and minigame data as
+described above, and Paper keeps replaced worlds in `replaced-worlds/`. Hill's
+own campus recovery and blueprint backups keep their files in `campus-backups/`
+and `blueprint-backups/` in the server folder; see the
+[shared campus guide](shared-campus.md) for campus recovery.
+
+## Nightly updates
+
+`hill175-nightly.timer` checks GitHub `main` every night at 04:00
+America/New_York. It builds the plugin, installs it and restarts Paper only when
+the jar changed, and rebuilds the campus website. See
+[nightly GitHub updates](automatic-updates.md). To deploy `main` on demand
+without the Windows script, run `systemctl --user start hill175-nightly.service`
+on the VM. Unlike `deploy-mctest.ps1`, it leaves the lobby, Bedrock layer and
+minigame plugins as they are.
+
+## Build and preview locally
+
+From the repository root with JDK 25 selected:
 
 ```powershell
-uv run --python 3.13 python ops/package-deployment-assets.py --campus-folder runtime/server/world-templates/hill_people_template --hub-folder runtime/server/world-templates/hill_hub --output runtime/handoff/Hill175-deployment-assets.zip
-```
-
-Use a new output filename for each handoff. The script preserves previous packets.
-Only map data, `hill-world.yml`, template metadata, optional resource-pack assets,
-checksums and the handoff README are included; player data is left out. Revision
-numbers and timestamps never select assets automatically. `--lobby-folder` adds a
-lobby map: use it only for a map the school may redistribute.
-
-For transfers to the existing Linux host, use PuTTY `plink.exe`/`pscp.exe` with a
-verified/cached host key. Transfer only assets; source changes still go through
-GitHub and `git pull`. The installer checks the designated folders before it
-stops Paper and never overwrites them.
-
-The installer downloads Paper, Java and Chunky from the URLs listed with their
-checksums in `server-assets/server-binaries.env`, and the survival datapacks from
-`server-assets/survival-worldgen-manifest.tsv`. To move to another build, change
-those lists; no script names a version. It downloads no map. The lobby used
-during smoke testing is no longer offered by its creator's listing and its
-public-use permission is unresolved, so it is not a deployment input:
-supply an approved lobby map in `world-templates/hill_auth/`, or run with the
-plugin's plain lobby.
-
-## 3. Push source, then pull on the server
-
-Inspect the staged changes before committing. Keep secrets and generated output
-out of Git; shared `.gitignore` and local `.git/info/exclude` cover them.
-
-```powershell
-git add <reviewed-source-paths>
-git diff --cached --stat
-git commit -m "Describe the server change"
-git push origin main
-plink.exe -i "C:/Users/neil_/.ssh/hetzner.ppk" root@135.181.78.188
-```
-
-Inside the SSH session, for a first checkout:
-
-```bash
-apt-get update
-apt-get install -y git curl ca-certificates tar gzip borgbackup util-linux python3 iproute2 nginx openssl
-git clone https://github.com/neilhuang007/Hill-server.git /opt/Hill-server
-cd /opt/Hill-server
-mkdir -p /opt/hill175
-```
-
-Then copy the packet's `world-templates` folder to `/opt/hill175/world-templates`.
-With the packet ZIP transferred to the host (no `unzip` package is needed):
-
-```bash
-python3 -m zipfile -e Hill175-deployment-assets.zip /root/hill175-assets
-(cd /root/hill175-assets && sha256sum --check --quiet SHA256SUMS)
-cp -a /root/hill175-assets/world-templates/. /opt/hill175/world-templates/
-```
-
-The installer names the missing folder and changes nothing if a required map is absent.
-
-A server installed before maps moved to these folders already has its campus in
-`world-templates/hill_people_template`. Leave that folder as it is and add only
-what is missing beside it:
-
-```bash
-cp -a /root/hill175-assets/world-templates/hill_hub /opt/hill175/world-templates/
-```
-
-Paper then imports the hub once on its next start and keeps the previous one
-under `replaced-worlds/`. Without a `hill_auth` folder the installed lobby stays,
-and players arrive at that world's own spawn point.
-
-For an existing checkout:
-
-```bash
-cd /opt/Hill-server
+.\gradlew.bat clean jar
+git diff --check
 git status --short
-git pull --ff-only origin main
-git rev-parse HEAD
 ```
 
-Stop if the remote checkout has unexplained edits or cannot fast-forward; preserve
-them rather than resetting. Record the previous and new commit IDs for recovery.
-Do not copy edited source or a local plugin JAR over the deployment checkout.
+Linux/macOS: `bash ./gradlew clean jar`. For a local Paper server on Windows,
+put the map folders in `runtime/server/world-templates/` and run
+`./ops/prepare-local-runtime.ps1` (`-Runtime <folder>` prepares another folder).
+It uses an installed JDK 25 or downloads the listed one, prints the command that
+starts Paper and uses development authentication. Never point it at a personal
+Minecraft save. With Docker running,
+`uv run --python 3.13 python ops/smoke-deployment-sandbox.py` boots the built
+jar in a disposable container with a synthetic campus.
 
-## 4. Back up, build, install
+## Scripts not used for deployment
 
-After initial host setup, use one command from a clean, committed local `main`:
-
-```powershell
-./ops/deploy.ps1 -Mode Microsoft
-# Current controlled demo instead:
-./ops/deploy.ps1 -Mode Development
-```
-
-This checks the checkout, pushes GitHub, connects through PuTTY, pulls with
-`--ff-only`, requires that exact commit, and runs the installer. An unrecognized
-SSH host key fails in PuTTY batch mode; verify/cache the host fingerprint during
-initial access. Dirty or diverged checkouts are preserved and rejected. Deployment
-output is retained in a root-only `/opt/hill175-deploy-<UTC>.log` on the server.
-
-Schedule the restart around active users. Upgrades automatically take a cold Borg
-snapshot and keep Paper stopped until installation is complete. A failed backup
-blocks the upgrade. Configure and initialize Borg once as described below; the
-rollback directories do not replace the full data backup. Deployment and scheduled
-Hill backups share a lock, preventing overlapping service/world changes.
-
-For school verification, prepare `/etc/hill175/hill175.env` from
-[.env.example](../../.env.example) and follow the [IT guide](microsoft-sso-setup.md).
-Run the installer as root:
-
-```bash
-cd /opt/Hill-server
-bash ops/install-server.sh --microsoft
-```
-
-For the controlled logistics demo only:
-
-```bash
-cd /opt/Hill-server
-bash ops/install-server.sh --allow-development-auth
-```
-
-The demo flag explicitly acknowledges automatic development identity approval.
-It creates a development environment file only if none exists. Neither mode
-overwrites an existing environment file; mode mismatches are rejected. Microsoft
-mode sets `online-mode=true` and missing/invalid SSO configuration stops Paper.
-
-The installer builds and tests the plugin from the pulled source, checks staged
-assets, stops Paper before world/config changes, preserves replaced maps, installs
-the template and pinned worldgen inputs, then starts the service and verifies it.
-In Microsoft mode it also downloads checksum-pinned Geyser/Floodgate, generates
-their configuration, verifies the UDP listener, and installs/reloads the protected
-nginx site from the environment. The nginx HTTPS certificate and key and the
-trusted proxy ranges are validated before the outage. Managed Bedrock files
-participate in startup rollback. Secret rotation needs no source changes; run
-the same command after updating the host file.
-It writes `eula=true`; the operator must accept Minecraft's EULA before using it.
-
-The installer waits 180 seconds for Paper to report ready and restores the previous
-files if it does not. A first start on a slow host can be given longer:
-`HILL175_STARTUP_WAIT_SECONDS=600 bash ops/install-server.sh --microsoft`.
-
-Configuration is deployed from `server-config/` and `src/main/resources/config.yml`.
-Local edits to the deployed defaults are overwritten on installation. Persistent
-accounts, entries, inventories, worlds, and the generated survival seed stay under
-the runtime. Authentication mode and credentials live in the separate root-owned
-`/etc/hill175/hill175.env` (mode `0600`), loaded by systemd at startup. This file is
-required by the installed unit and must be backed up separately from server data.
-
-The new campus is a template for newly created People worlds. Existing entries
-are preserved; an owner-requested reset recreates an entry using the current template.
-The installer adds the pinned ViaVersion-Early fork for vanilla Java 26.4 clients and ViaBackwards for older clients. Both join the existing Paper 26.2 world; there is no client mod or world conversion. Bedrock remains optional. See the [player guide](player-guide.md#which-version-should-i-launch) for client versions. Do not replace or downgrade an active player's world to choose a different campus template.
-
-## 5. Verify the deployed service
-
-```bash
-systemctl is-active hill175.service
-bash /opt/Hill-server/ops/verify-server.sh
-journalctl -u hill175.service -n 100 --no-pager
-systemctl status hill175-backup.timer --no-pager
-```
-
-Check for a new Paper ready marker, enabled Hill: Minecraft Edition plugin, no startup errors,
-the expected commit and plugin build, and the pinned template checksum/counts.
-The log check reports the preserved map's specific optional Forge gravity and
-step height attribute warnings separately. Different registry failures, error
-levels, exceptions and datapack failures still stop deployment.
-Then run the [smoke checklist](../SMOKE_TEST.md), especially:
-
-1. Restricted lobby and authentication for the selected mode. In full Microsoft
-   mode, check automatic admission after browser sign-in on first and later visits
-   with Java and Bedrock. Use only the link from your own lobby connection. Test
-   existing server passwords and optional password setup or replacement with
-   `/verify reset` separately. In development mode, check demo registration and
-   password login.
-2. Hub navigation, Journey/Place creation, permissions and submission lock.
-3. New People entry with the installed campus terrain, safe ground spawn, campus chart, reset/reentry.
-4. Owner and visitor camera previews: exit item selected, right/left-click exits,
-   `/camera exit`, no visitor camera removal.
-5. Existing People worlds and survival inventories remain intact after restart.
-
-For bot checks, prepare `ops/prepare-smoke-bot.ps1` locally, set
-`HILL175_SMOKE_HOST`, `HILL175_SMOKE_PORT`, and for remote runs
-`HILL175_SMOKE_SKIP_LOCAL_WORLD_FILES=1`, then run
-`node ops/smoke-player.mjs camera-view` or `people-campus-template`.
-Bots create test accounts/entries: use a controlled runtime and do not treat their
-success as real Java/Bedrock client or Microsoft SSO acceptance.
-
-## Optional isolated deployment smoke
-
-After `clean test jar`, with Docker Engine/Desktop running, run:
-
-```powershell
-uv run --python 3.13 python ops/smoke-deployment-sandbox.py
-```
-
-The helper checks the exact pinned Paper/WorldEdit/LuckPerms/Restic checksums,
-boots Paper 26.2 with Temurin 25, generates a new **synthetic** hub and campus
-region, initializes its own Restic repository, then starts the built Hill: Minecraft Edition JAR
-and checks for Paper readiness, Hill: Minecraft Edition enablement and startup errors. It uses a
-random disposable container with no published ports, host mounts, personal map,
-production secrets or real student data, and removes the container afterward.
-Network access is needed to fetch verified dependencies and Paper's vanilla
-server on its first start. On Windows it finds the standard Docker Desktop CLI;
-elsewhere it uses `docker` on PATH. If Docker is unavailable, do **not** claim
-this check passed: rely on `clean test jar`, static validation and a separately
-approved isolated in-game smoke. This test cannot prove the Linux systemd/Borg/
-nginx installer, external Cloudflare/Entra/Bedrock access or player gameplay;
-the real deployment's verify step and real-client checks remain mandatory.
-
-Student map downloads require personal campus mode and a protected HTTPS route.
-Remove the obsolete shared export setting and publish school instructions only in Veracross; see [map download operations](student-map-downloads.md)
-before enabling the `/download` command. Staff incident review is described in
-[incident replay operations](incident-replay.md); only authorized staff may
-inspect recordings. Players have no survival route; `/survival` and the survival
-guide were removed. Each feature
-has its own operational prerequisites; do not mistake a plugin JAR build for a
-completed server/web/firewall setup.
-
-## If deployment fails
-
-1. Stop and read the root-only `/opt/hill175-deploy-<UTC>.log` path printed by
-   the wrapper. To inspect from your machine, use **PuTTY** `plink.exe -i
-   "C:/Users/neil_/.ssh/hetzner.ppk" root@135.181.78.188`, then
-   `journalctl -u hill175.service -n 100 --no-pager` and
-   `systemctl status hill175.service --no-pager` on the host. Never paste secrets
-   from `/etc/hill175/hill175.env` into issue reports.
-2. A local dirty tree, wrong Git branch/remote, unrecognized SSH host key or
-   non-fast-forward server checkout is a deliberate *preflight refusal*. Review
-   and preserve changes; do not `git reset --hard`, force-push or copy a JAR.
-3. Missing/invalid map packets, bad checksums, invalid Microsoft or web proxy
-   configuration or missing Borg repository must be corrected at the documented
-   source **before** rerunning. Never disable a safety check to get the server up.
-4. If Paper failed during startup after an outage, consult the
-   [rollback procedure](#backups-and-recovery) and inspect the preserved
-   `assets/install-rollback.*` / `replaced-worlds/` folders. A Microsoft-mode
-   failure intentionally leaves the service **stopped** until school admission
-   safety has been reviewed. Confirm an actual cold backup exists before any
-   manual world restoration; preserve the failed runtime for diagnosis.
-
-## Backups and recovery
-
-Shared campus recovery uses Restic for compressed, deduplicated snapshots every
-five minutes and WorldEdit for restoring individual areas while players remain
-connected. LuckPerms controls staff access, including access to one named area.
-The installer includes their pinned, checksum verified releases. Commands,
-repository protection and the Java and Bedrock restore smoke test are documented
-in the [shared campus guide](shared-campus.md).
-
-The installer enables a daily cold Borg backup timer at 04:25 with up to 30 minutes
-jitter. Configure `/etc/minecraft-backup.env` for the existing backup script;
-protect it with root-only permissions. The script requires `BORG_REPO_PATH` and
-any repository unlock credentials through Borg's supported environment mechanism.
-Read `ops/backup-hill175.sh` for retention/runtime overrides. Initialize the Borg
-repository deliberately and test restore; a scheduled timer alone proves no backup.
-Hill runtime/service/retention settings are resolved from `HILL175_*` after loading
-the credential file. Generic `SRV_DIR` or `SERVICE_NAME` values belonging to another
-Minecraft installation must not select the Hill backup target. Check the archive
-log and stored paths for `/opt/hill175`, not just a successful Borg exit code.
-
-On startup/verification failure, the installer attempts to restore prior config,
-plugin and imported hub/authentication worlds. The operator-managed map folders are never replaced by installation. It retains failed replacements when needed
-for recovery. Inspect the error, `/opt/hill175/replaced-worlds/` and the
-`/opt/hill175/assets/` recovery paths before retrying; do not delete the rollback evidence or restart repeatedly into bad data.
-Microsoft-mode failures leave Paper stopped after restoring recoverable files;
-they never automatically restart an older JAR that might lack school verification.
-Confirm the restored plugin supports SSO and the environment/proxy remain valid
-before reopening admission.
-
-For manual recovery: stop `hill175.service`, preserve the failed runtime, restore
-a coherent snapshot (plugin/config/data/worlds together), correct ownership, then
-restart and repeat verification. Rebuild an earlier source revision only with its
-matching program list and maps. Never downgrade converted world files without restoring their
-pre-conversion snapshot. Keep the other Minecraft service on port 25565 untouched.
-
-After an intentional personal campus reset, the operator can write the absolute
-path of its rollback archive to `/etc/hill175/retired-personal-campus-archive.txt`.
-Keep the pointer root-only and the archive intact, including `reset-manifest.json`
-and the preserved `world/dimensions/minecraft/` folders. Verification accepts
-missing old personal campuses only when their exact saved worlds are present in
-that archive. Other migrated dimensions must still be present in the live world.
-
-## Network and Microsoft SSO
-
-Current demo game traffic uses TCP 25566. In Microsoft mode the installer installs
-the pinned Geyser/Floodgate stack when Bedrock is enabled; IT supplies the UDP
-firewall rule and real-client pilot described in the [IT guide](microsoft-sso-setup.md).
-Do not put Minecraft ports behind the ordinary Cloudflare HTTP proxy.
-
-Browser authentication must go through a trusted HTTPS proxy to nginx and then
-reach the identity service over loopback. Restrict origin firewall ingress to the
-trusted proxy's addresses. nginx requires an HTTPS server certificate and key,
-not an inbound proxy client certificate. If using Cloudflare, use Full (strict)
-with a server certificate it trusts. The nginx source IP allowlist defaults
-to Cloudflare ranges; for a school proxy such as FortiGate, set explicit
-CIDRs for its actual source addresses. See the
-[IT guide](microsoft-sso-setup.md#3-protect-the-browser-endpoint) for both setups
-and the [SSO architecture](../architecture/microsoft-sso.md) for application details.
-
-## Optional automatic updates
-
-After a successful initial deployment and backup setup, enable the
-[nightly GitHub updater](automatic-updates.md) with
-`bash ops/enable-auto-update.sh` on the host. It checks `main` at 04:00 server time
-and uses the same build, backup, installation and verification workflow when
-deployment inputs change. Enabling the timer is a separate operator action;
-routine installation alone does not schedule automatic restarts.
+`ops/deploy.ps1`, `ops/install-server.sh`, `ops/update-server.sh`,
+`ops/enable-auto-update.sh`, `ops/backup-hill175.sh` and the `hill175.service`,
+`hill175-update` and `hill175-backup` systemd units belong to a standalone root
+install under `/opt`. They are not used for the live server. Do not run them
+against mctest.

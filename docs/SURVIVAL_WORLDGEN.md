@@ -13,10 +13,12 @@ Chunky is installed separately as a Paper/Bukkit server plugin only for operator
 
 ## Runtime Layout
 
+`<runtime>` is the Paper runtime folder. On the school VM it is `~/hill175-ms-link-preview`. The survival installer, `ops/install-survival-worldgen.sh`, is not run by `ops/deploy-mctest.ps1`, so no school procedure installs these packs yet.
+
 Paper reads datapacks from the primary world configured by `server.properties -> level-name=world`, so installers place the zips in:
 
 ```text
-/opt/hill175/world/datapacks/
+<runtime>/world/datapacks/
 ```
 
 The survival area now uses Paper's primary world trio so Terralith, Incendium Legacy, and Nullscape dimension JSON overrides apply during generation:
@@ -30,7 +32,7 @@ world_the_end
 The survival seed is generated once by the installer and persisted outside Git at:
 
 ```text
-/opt/hill175/assets/survival-worldgen/survival-seed.txt
+<runtime>/assets/survival-worldgen/survival-seed.txt
 ```
 
 The same seed is written to runtime `server.properties` as `level-seed` before Paper starts. It is also injected into the runtime plugin config as a fallback, and the plugin's survival world names are rewritten to `world`, `world_nether`, and `world_the_end`. The source config remains seedless so a repository checkout does not accidentally pin or leak the production survival seed.
@@ -40,21 +42,21 @@ The same seed is written to runtime `server.properties` as `level-seed` before P
 The first primary-trio transition is tracked by:
 
 ```text
-/opt/hill175/assets/survival-worldgen/primary-trio-managed.env
+<runtime>/assets/survival-worldgen/primary-trio-managed.env
 ```
 
 If that marker is missing, the installer recoverably archives these exact live world targets when they exist:
 
 ```text
-/opt/hill175/world
-/opt/hill175/world_nether
-/opt/hill175/world_the_end
-/opt/hill175/hill_survival
-/opt/hill175/hill_survival_nether
-/opt/hill175/hill_survival_the_end
-/opt/hill175/world/dimensions/minecraft/hill_survival
-/opt/hill175/world/dimensions/minecraft/hill_survival_nether
-/opt/hill175/world/dimensions/minecraft/hill_survival_the_end
+<runtime>/world
+<runtime>/world_nether
+<runtime>/world_the_end
+<runtime>/hill_survival
+<runtime>/hill_survival_nether
+<runtime>/hill_survival_the_end
+<runtime>/world/dimensions/minecraft/hill_survival
+<runtime>/world/dimensions/minecraft/hill_survival_nether
+<runtime>/world/dimensions/minecraft/hill_survival_the_end
 ```
 
 The archive destination is `assets/survival-worldgen-archives/primary-trio-transition-<timestamp>/`. The installer keeps the full archived `world` recoverable, then copies safe primary-world state into the new `world` before Paper starts:
@@ -77,7 +79,7 @@ The installer records this plan in `assets/survival-worldgen/pregen-plan.txt` bu
 
 Before students enter the world:
 
-1. Start Paper 26.2 from a clean runtime after `ops/install-server.sh` or `ops/prepare-local-runtime.ps1`.
+1. Start Paper 26.2 from a clean runtime after the survival datapacks are installed. No school procedure installs them yet, so this needs an approved procedure first.
 2. Confirm `/datapack list` shows the seven selected packs and no Tectonic pack.
 3. Enter through the Survival Guide and confirm the destination is the primary `world`.
 4. Confirm mobs, damage, hunger, death drops, explosions, fire behavior, and PvP follow normal survival rules.

@@ -141,7 +141,7 @@ and a broader privacy review of third-party plugins are not implemented here.
 
 ## Deployment and failure behavior
 
-Use `HILL175_AUTH_MODE=microsoft` in the root-owned systemd environment file.
+Use `HILL175_AUTH_MODE=microsoft` in the environment file of the Paper service (on the school VM, `~/.config/hill175/mctest.env`).
 Missing/invalid configuration, an unreadable/corrupt identity file, unavailable
 loopback port or invalid game authentication configuration prevents safe startup.
 Microsoft failures reject authentication; there is no development fallback.

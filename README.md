@@ -30,15 +30,14 @@ explains the hotbar controls, recording coverage and retention.
 
 **Status: logistics and controlled testing.** The plugin implements Microsoft
 school verification and shared participant ownership across Java/Floodgate accounts.
-Hill IT configures it through environment variables; the existing deployed demo
-continues to use development authentication until IT setup and a real-client pilot.
+Hill IT configures it through environment variables.
 
-For the existing Linux host, after the
-[one-time host and IT setup](docs/operations/microsoft-sso-setup.md), deploy
-a clean, committed `main` checkout with `./ops/deploy.ps1 -Mode Microsoft`.
-It pushes to GitHub, pulls on the host, builds/tests, backs up, installs pinned
-Java/Bedrock components, configures nginx, restarts and verifies the service.
-Use `-Mode Development` for the current demo.
+All deployment is on `mctest`, the school's Minecraft VM on The Hill School
+network, which runs with full Microsoft verification. Push `main` to GitHub, then
+run `./ops/deploy-mctest.ps1` from the school network. It pulls on the VM, builds
+the plugin, installs the pinned Java/Bedrock components, restarts Paper and
+verifies the service. GitHub `main` is also deployed nightly at 04:00
+America/New_York. See [Build and deploy](docs/operations/deployment.md).
 
 ## Start here
 

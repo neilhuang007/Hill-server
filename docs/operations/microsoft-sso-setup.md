@@ -4,19 +4,20 @@ The plugin includes a Microsoft authentication service. IT supplies the values i
 [.env.example](../../.env.example); no source changes are needed. Do not treat configuration guidance as evidence that a real Hill tenant is
 configured or that a pilot has been accepted.
 
-Routine deployment is one local command from a clean, committed `main` checkout:
+Routine deployment runs from the school network. From a clean checkout of `main` that
+matches the pushed `origin/main`, run:
 
 ```powershell
-./ops/deploy.ps1 -Mode Microsoft
+./ops/deploy-mctest.ps1
 ```
 
-The command pushes to GitHub, pulls that exact revision through PuTTY, then builds,
-tests, takes a cold backup, installs Java/Bedrock components, configures nginx and
-verifies startup. No plugin downloads or nginx edits are needed by the operator.
+The script takes the shared update lock, pulls on the school VM `mctest` and runs
+`ops/mctest-update.sh`. That script builds the plugin, installs the pinned Geyser and
+Floodgate components, checks production settings, installs the jar, restarts Paper and
+verifies the listeners and startup log. The deployment makes no nginx edits.
 The one-time work below remains with IT: Entra registration and staff role assignments,
 the protected environment file, DNS/TLS, and firewall rules for web and game traffic.
-The existing host already has the map assets and Borg backup repository; a new host
-also needs the [initial host and asset setup](deployment.md).
+The VM already has the map assets.
 
 ## 1. Register the school application
 
@@ -52,22 +53,23 @@ The school account is separate from the student's Minecraft/Xbox account.
 
 ## 2. Install the environment file
 
-After pushing locally and pulling the source in `/opt/Hill-server`, use a root shell
-on the server. The [deployment guide](deployment.md) describes PuTTY access, assets,
-backup and source builds.
+On the school VM, the sign-in settings live in `~/.config/hill175/mctest.env`. The
+Paper user service `hill175-ms-link-preview.service` reads that file through its
+`EnvironmentFile`, so no root step is needed. The source checkout is
+`~/hill175-staging/ms-link-source`. Create the file only when it does not exist yet,
+then edit it in place:
 
 ```bash
-install -d -m 0700 -o root -g root /etc/hill175
-install -m 0600 -o root -g root /opt/Hill-server/.env.example /etc/hill175/hill175.env
-editor /etc/hill175/hill175.env
-python3 /opt/Hill-server/ops/check-auth-config.py --expect-mode microsoft
+mkdir -p ~/.config/hill175
+install -m 0600 ~/hill175-staging/ms-link-source/.env.example ~/.config/hill175/mctest.env   # first setup only
+editor ~/.config/hill175/mctest.env
 ```
 
-Run the copy command only when first creating the file; upgrades preserve it.
 Use `KEY=value` or `KEY='value'`, one assignment per line. Do not add `export`, shell
 commands, substitutions, inline comments, escapes, or multiline values. systemd
-reads the file directly; the installer never executes it. Keep it root-owned with
-mode `0600`; systemd passes the variables to the `hill175` service account.
+reads the file directly and never executes it. Keep it private to `hilladmin` with
+mode `0600`. The deploy checks read the unit's environment and stop the update if
+Microsoft mode or any required Entra setting is missing.
 
 | Variable | Required value / default |
 | --- | --- |
@@ -79,8 +81,6 @@ mode `0600`; systemd passes the variables to the `hill175` service account.
 | `HILL175_AUTH_PUBLIC_URL` | Approved HTTPS origin, e.g. `https://auth.example.org`, without a path |
 | `HILL175_AUTH_PORT` | `8087`, bound to `127.0.0.1` only; allowed range 1024–65535 |
 | `HILL175_MAX_LINKED_ACCOUNTS` | `4` game accounts per student; allowed range 2–20 |
-| `HILL175_ORIGIN_CERT` | nginx HTTPS server certificate, `/etc/hill175/tls/origin.pem` |
-| `HILL175_ORIGIN_KEY` | `/etc/hill175/tls/origin.key`, root-owned mode `0600` |
 | `HILL175_TRUSTED_PROXY_RANGES` | `cloudflare` by default, or a comma-separated list of trusted proxy CIDRs |
 | `HILL175_BEDROCK_ENABLED` | `true` in Microsoft mode; development deployment skips Bedrock |
 | `HILL175_BEDROCK_PORT` | Base port `19132`; allowed range 1024–65534. WebRTC uses the next UDP port. |
@@ -89,7 +89,7 @@ Existing environment files may still contain `HILL175_AOP_CA` and
 `HILL175_REQUIRE_PROXY_CLIENT_CERT`; both are accepted but ignored.
 
 The Java process reads environment variables at startup. Editing the file requires
-a service restart. A `.env` file in the checkout is not automatically loaded.
+a restart of the game service under the update lock; see [Connect to the VM](deployment.md#connect-to-the-vm). A `.env` file in the checkout is not automatically loaded.
 Local developers can set these variables in their shell before starting Paper;
 Microsoft mode still requires online-mode game authentication and the trusted
 HTTPS proxy. Missing or invalid Microsoft settings stop startup; there is no
@@ -123,45 +123,47 @@ Ranges broader than IPv4 `/8` or IPv6 `/16` are rejected. The same proxy policy
 applies to the optional gallery and Bedrock signaling sites, which must use
 distinct hostnames covered by the origin certificate.
 
-Install `nginx` and `openssl` and place the HTTPS server certificate and private
-key at the configured paths. The certificate must be trusted by the chosen proxy;
-it does not have to be Cloudflare-issued. nginx does not request or verify inbound
-proxy client certificates (Authenticated Origin Pulls).
-Before stopping Paper, the installer checks the certificate hostname, expiry and
-key match. It generates `/etc/nginx/conf.d/hill175-auth.conf` with canonical Host
-and SNI checks, the proxy peer allowlist and a loopback upstream, then tests and
-reloads nginx during deployment. A failed site update restores the previous
-managed configuration. Existing manual files at that path are preserved and must
-be reviewed before adoption. Bypass edge caching and query-string logging on the
-entire auth hostname and do not add analytics to the pages.
+The certificate must be trusted by the chosen proxy; it does not have to be
+Cloudflare-issued. nginx does not request or verify inbound proxy client certificates
+(Authenticated Origin Pulls). On the school VM, nginx is maintained by root outside the
+deployment scripts. The live site is `/etc/nginx/conf.d/hill175-mctest.conf`. It uses
+the certificate at `/etc/hill175/tls/origin.pem` and routes `/` to the campus website
+on 127.0.0.1:8788, `/auth/` to the sign-in service on 127.0.0.1:18087 and
+`/student-map/` to Paper on 127.0.0.1:8791. The deployment does not edit nginx. The
+repository file `ops/nginx/mctest-campus.conf` is a reference only and must never be
+copied over the live file. Changes to nginx need someone with sudo. Bypass edge
+caching and query-string logging on the entire auth hostname and do not add analytics
+to the pages.
 
-Never expose port 8087 publicly. The plugin has no public endpoint that can mark a
+Never expose the sign-in service port publicly (18087 on the school VM). The plugin has no public endpoint that can mark a
 UUID authenticated. No database or separate identity daemon is required: the
 embedded service and plugin share a process, while Microsoft network calls and
 link persistence run away from the game tick thread.
 
 ## 4. Build and enable Microsoft mode
 
-The installer backs up the demo runtime before switching authentication modes. Existing demo
+The school VM accepts only Microsoft mode; the deploy check rejects a unit that does not set `HILL175_AUTH_MODE=microsoft`. Existing demo
 records are not proof of school identity and are not automatically reassigned by
 nickname. Preserve them for reviewed recovery; the online UUID may also differ
 from a prior offline UUID. Never rename player-data files by guesswork.
 
-```bash
-cd /opt/Hill-server
-bash ops/install-server.sh --microsoft
-bash ops/verify-server.sh
+```powershell
+./ops/deploy-mctest.ps1
 ```
 
-The installer builds and tests from the pulled source, preserves the environment
-file, sets `online-mode=true`, installs the pinned Bedrock transport and nginx site,
-then checks the authentication mode and listeners. Java players need a verified
-Minecraft Java account. This release targets a
-direct Paper installation, not a proxy network with offline backend servers.
+After the deploy, confirm the mode in the service journal on the VM:
 
-For the controlled demo, use `HILL175_AUTH_MODE=development` and
-`bash ops/install-server.sh --allow-development-auth`. A mismatch between the flag
-and the existing environment file is rejected before the server is stopped.
+```bash
+journalctl --user -u hill175-ms-link-preview.service | grep 'enabled with Microsoft school verification'
+```
+
+The deploy script builds the plugin from the pulled source (with `-Tests` it also runs
+the test suite), installs the pinned Bedrock transport, checks the authentication mode
+and production settings, and verifies the Java and Bedrock listeners. The school VM's
+nightly job (`hill175-nightly.timer`, 04:00 America/New_York) also rebuilds from GitHub
+`main` and restarts Paper only when the verified plugin build changes. Java players need
+a verified Minecraft Java account. This release targets a
+direct Paper installation, not a proxy network with offline backend servers.
 
 ## 5. Bedrock transport and game ports
 
@@ -170,13 +172,13 @@ SHA-256 hashes in [the manifest](../../server-assets/bedrock-manifest.json), wit
 Geyser authentication set to Floodgate and Paper online mode enabled. Both plugins
 run in the same server; Floodgate's separate account-linking feature is disabled
 because Hill owns the school identity mapping. The installer preserves generated
-keys and refuses to overwrite manually changed transport files. Set the UDP port
-in the environment file rather than editing plugin configuration. Setting enabled
+keys and refuses to overwrite manually changed transport files. On the school VM the deploy script
+installs the transport for UDP 19132, the port players use at `bedrock.thehill.org`. Setting enabled
 to `false` skips initial installation; disabling an existing installation requires
 an explicit maintenance removal/archive of its managed files.
 
-Allow Java TCP `25566` and, when Bedrock is enabled, UDP `19132` for legacy RakNet
-and UDP `19133` for WebRTC (or the configured base port and the next port). Route
+Allow Java TCP `25565`, bound to the VM's LAN address `10.99.47.102`, and UDP `19132` for legacy RakNet
+and UDP `19133` for WebRTC. Route
 these directly as game traffic rather than through the HTTPS proxy. Current
 Bedrock clients also need a distinct `HILL175_BEDROCK_PUBLIC_URL` for HTTPS
 signaling through the trusted proxy. Keep direct public TCP access to the Bedrock
@@ -230,7 +232,7 @@ service health without probing the public edge or attempting a tenant sign-in.
 Back up the protected v2 `plugins/Hill175/school-identities.json` with competition
 data and worlds. It contains student identity mappings, names and per-game salted
 PBKDF2 password verifiers; restrict it and its backups.
-Back up `/etc/hill175/hill175.env` separately in protected secret storage, never Git.
+Back up `~/.config/hill175/mctest.env` separately in protected secret storage, never Git.
 Changing tenant/client values is a migration, not routine credential rotation.
 
 An existing game account cannot silently move to another student. For an ownership
