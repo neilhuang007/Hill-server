@@ -2,7 +2,7 @@
 
 ## What can I do on the server?
 
-**Play minigames.** Race ice boats downhill around Alumni Chapel or try the Athey–Wendell rooftop parkour. Type `/hub` and choose **Minigames** to play.
+**Play minigames.** Race the Hill Grand Prix on ice through campus or try the Hill Rooftop Run parkour course. Type `/hub` and choose **Minigames** to play.
 
 **Build your campus however you want.** Choose **My Campus** to build in Creative. No approval needed.
 
@@ -17,8 +17,8 @@
 
 Type `/hub` and choose **Minigames**.
 
-- **Parkour:** Climb Athey’s ledges and cross the real Athey and Wendell roofs. Sparks mark the next landing on the harder jumps.
-- **F1 Boat Racing:** Follow the clear rails downhill around Alumni Chapel, try the bubble lane, and hit spray plates to briefly obscure your rivals’ view.
+- **Parkour:** Hill Rooftop Run takes you from the Quad up Athey’s porch and along its ridge, through the garden, and onto the Alumni Chapel tower in nine checkpoints. Sparks mark the next landing.
+- **Hill Grand Prix:** Race three laps of ice through campus, using boost pads and DRS zones when you are close behind a rival. Bubble pools launch you, and falling off the track returns you to your last gate in a new boat.
 - **Spleef:** Dig the snow out from under your friends on the snow court beside Wendell.
 - **TNT Run:** Keep moving as the floor falls away.
 - **TNT Jump:** Bounce off gold plates and outlast the other jumpers.

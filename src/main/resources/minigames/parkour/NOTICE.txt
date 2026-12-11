@@ -1,8 +1,9 @@
-Athey–Wendell Rooftop Run
+Hill Rooftop Run
 
 Parkour uses a full-size copy of the selected Hill campus. Its course follows
-native Athey and Wendell roof surfaces, with added architectural ledges and
-checkpoints. The source map and players’ campus worlds remain unchanged.
+native Athey roof surfaces, the Athey garden and the Alumni Chapel buttresses
+and tower, with added architectural ledges, a scaffold and checkpoints. The
+source map and players’ campus worlds remain unchanged.
 
 The installed Parkour 7.2.8 plugin by A5H73Y runs the course.
 https://github.com/A5H73Y/Parkour/tree/4867f7d7bd4ce5ed3685d8493464e926e40ab8d5

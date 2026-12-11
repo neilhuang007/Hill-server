@@ -17,7 +17,7 @@ enum Minigame {
             List.of("WendellSnow"), List.of("Spleef_reloaded")),
     BLOCK_PARTY("block_party", "Block Party", Material.MAGENTA_WOOL, "Find the called color before the dance floor drops at Athey’s Winter Ball.",
             List.of("AtheyWinterBall"), List.of("BlockParty")),
-    PARKOUR("parkour", "Parkour", Material.LEATHER_BOOTS, "Run the real Athey and Wendell rooflines. Follow the sparks through precision turns and sprint gaps.",
+    PARKOUR("parkour", "Parkour", Material.LEATHER_BOOTS, "Climb Athey from the Quad: porch scaffold, ridge chimneys and cupola, fire escape, garden walls, then up the Chapel tower.",
             List.of(), List.of("Parkour")),
     F1_BOATS("f1_boats", "F1 Boat Racing", Material.OAK_BOAT, "The Hill Grand Prix: from Athey down Hunt Hill to the Arts Center, up the Bubble Tower and over the Wendell Skyway.",
             List.of(), List.of());
