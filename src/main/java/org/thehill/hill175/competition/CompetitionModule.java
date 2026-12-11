@@ -79,19 +79,14 @@ public final class CompetitionModule {
     private org.thehill.hill175.blueprint.BlueprintService blueprint;
     private java.util.function.Predicate<String> textAllowed = text -> true;
     private Predicate<Player> hubTravelBlocked = player -> false;
-    private java.util.function.Consumer<Player> hubInventoryReady = player -> { };
 
     public void hubTravelBlocked(Predicate<Player> blocked) {
         hubTravelBlocked = Objects.requireNonNull(blocked);
     }
 
-    public void hubInventoryReady(java.util.function.Consumer<Player> restore) {
-        hubInventoryReady = Objects.requireNonNull(restore);
-    }
-
     public boolean allowHubTravel(Player player) {
         if (!hubTravelBlocked.test(player)) return true;
-        message(player, NamedTextColor.YELLOW, "Use Exit Queue before leaving the hub.");
+        message(player, NamedTextColor.YELLOW, "Use /leave to exit your minigame first.");
         return false;
     }
 
@@ -1185,8 +1180,21 @@ public final class CompetitionModule {
         player.setAllowFlight(true);
         player.setFlying(false);
         giveHubItems(player);
-        hubInventoryReady.accept(player);
         if (showTip) sendHubTip(player);
+    }
+
+    /** The hub state of {@link #teleportHub} without the teleport, for players who return from a minigame on their own. */
+    public void restoreHubState(Player player) {
+        if (!isAuthenticated(player)) {
+            return;
+        }
+        currentEntryByPlayer.remove(player.getUniqueId());
+        pendingPeopleEntryByPlayer.remove(player.getUniqueId());
+        player.setGravity(true);
+        player.setGameMode(GameMode.ADVENTURE);
+        player.setAllowFlight(true);
+        player.setFlying(false);
+        giveHubItems(player);
     }
 
     public void handleSurvivalRespawn(Player player) {

@@ -12,6 +12,8 @@ from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "server-assets/minigames/plugins.json"
+# Plugins that earlier releases installed. Renaming the jar stops Paper loading it and keeps its data folder.
+RETIRED = {"MinigamesCore"}
 
 
 def digest(path):
@@ -69,7 +71,14 @@ def install(plugins, offline):
     if plugins is None:
         return
     plugins.mkdir(parents=True, exist_ok=True)
-    installed = [(p, plugin_name(p)) for p in plugins.glob("*.jar")]
+    installed = []
+    for path in plugins.glob("*.jar"):
+        name = plugin_name(path)
+        if name in RETIRED:
+            os.replace(path, path.with_name(path.name + ".retired"))
+            print(f"Retired {path.name}")
+        else:
+            installed.append((path, name))
     targets = []
     for entry in entries:
         matches = [p for p, name in installed if name == entry["name"]]

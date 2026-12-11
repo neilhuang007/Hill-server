@@ -45,12 +45,9 @@ final class BlueprintWorldFiles {
 
     /** Checks the current export and the blueprint world on disk. Pure file work, so it may run on a worker thread. */
     static Path validatedTemplate(Path blueprintState, Path blueprintWorld) throws IOException {
-        Properties current = BlueprintFiles.readProperties(blueprintState.resolve("current.properties"));
-        if (Long.parseLong(current.getProperty("revision")) < 0) throw new IOException("Invalid accepted revision.");
-        Path export = BlueprintFiles.child(blueprintState.resolve("exports"), current.getProperty("export"));
-        validateWorld(export);
+        BlueprintExport export = BlueprintExport.current(blueprintState);
         validateWorld(blueprintWorld);
-        return export;
+        return export.folder();
     }
 
     /** New campuses are copied from this export. Server thread only: it changes the plugin configuration. */
@@ -143,7 +140,7 @@ final class BlueprintWorldFiles {
         }
     }
 
-    private static void deleteTree(Path folder) throws IOException {
+    static void deleteTree(Path folder) throws IOException {
         if (!Files.exists(folder)) return;
         try (var paths = Files.walk(folder)) {
             for (Path path : paths.sorted(java.util.Comparator.reverseOrder()).toList()) Files.deleteIfExists(path);

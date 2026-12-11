@@ -1,0 +1,43 @@
+arenas:
+  AtheyWinterBall:
+    activada: true
+    mundo: hill175_quad_party
+    suelo:
+      x1: 83
+      z1: 22
+      x2: 109
+      z2: 48
+      y: 82
+    sala-espera:
+      ==: org.bukkit.Location
+      world_key: minecraft:hill175_quad_party
+      x: 96.5
+      y: 83.0
+      z: 35.5
+      pitch: 0.0
+      yaw: 0.0
+    inicio:
+      ==: org.bukkit.Location
+      world_key: minecraft:hill175_quad_party
+      x: 96.5
+      y: 83.0
+      z: 35.5
+      pitch: 0.0
+      yaw: 0.0
+    espectadores:
+      ==: org.bukkit.Location
+      world_key: minecraft:hill175_quad_party
+      x: 96.5
+      y: 88.0
+      z: 18.5
+      pitch: 10.0
+      yaw: 0.0
+    carteles: []
+    salida:
+      ==: org.bukkit.Location
+      world_key: minecraft:hill_hub
+      x: 70.5
+      y: 66.1
+      z: 42.5
+      pitch: 0.0
+      yaw: 0.0

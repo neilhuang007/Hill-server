@@ -1656,7 +1656,15 @@ public final class WorldModule {
         if (configured == null) {
             return WorldPlacement.NONE;
         }
-        Path folder = configured.toPath();
+        return installSuppliedWorld(worldName, configured.toPath());
+    }
+
+    /** Installs a minigame map from its own folder, as a supplied hub map would be, before its world loads. */
+    public void installMinigameWorld(String worldName, Path folder) {
+        installSuppliedWorld(worldName, folder);
+    }
+
+    private WorldPlacement installSuppliedWorld(String worldName, Path folder) {
         if (!SceneryTemplate.isWorldSave(folder)) {
             if (Files.exists(folder)) {
                 plugin.getLogger().warning("Ignoring " + folder

@@ -25,7 +25,7 @@ import java.util.UUID;
  * Paper deliberately does not expose a public API for spawning a player. The
  * implementation therefore confines the version-specific bridge to this
  * class and keeps the rest of the plugin on the Bukkit API. The bridge is
- * targeted at the pinned Paper 26.2 runtime used by this project.
+ * used by both the shared Paper 26.2 and native Paper 26.4 runtimes.
  */
 final class SyntheticPlayerNpc {
     private final JavaPlugin plugin;
@@ -133,7 +133,7 @@ final class SyntheticPlayerNpc {
             return npc;
         } catch (ReflectiveOperationException | RuntimeException exception) {
             throw new IllegalStateException(
-                    "Unable to spawn a real Player NPC. Verify the server is the pinned Paper 26.2 runtime.",
+                    "Unable to spawn a real Player NPC. Check that the Paper build matches the Hill plugin's target.",
                     exception
             );
         }

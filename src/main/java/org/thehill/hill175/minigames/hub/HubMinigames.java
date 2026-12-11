@@ -1,19 +1,19 @@
 package org.thehill.hill175.minigames.hub;
 
-import com.destroystokyo.paper.event.player.PlayerStartSpectatingEntityEvent;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Bukkit;
-import org.bukkit.Material;
+import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.World;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
-import org.bukkit.event.entity.EntityPickupItemEvent;
-import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
@@ -25,103 +25,166 @@ import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.thehill.hill175.competition.CompetitionModule;
-import org.thehill.hill175.minigames.plugins.PublishedArenas;
+import org.thehill.hill175.minigames.plugins.BlockPartyLauncher;
+import org.thehill.hill175.minigames.plugins.BoatRaceLauncher;
+import org.thehill.hill175.minigames.plugins.GameLauncher;
+import org.thehill.hill175.minigames.plugins.JumpPadAccess;
+import org.thehill.hill175.minigames.plugins.MinigameWorlds;
+import org.thehill.hill175.minigames.plugins.ParkourLauncher;
+import org.thehill.hill175.minigames.plugins.SpleefLauncher;
+import org.thehill.hill175.minigames.plugins.TntJumpPads;
+import org.thehill.hill175.minigames.plugins.TntRunLauncher;
 import org.thehill.hill175.ui.BedrockForms;
 import org.thehill.hill175.ui.IconMenu;
 import org.thehill.hill175.world.WorldModule;
 
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
-import java.util.UUID;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
+import java.util.function.Function;
 import java.util.logging.Level;
+import java.util.stream.Stream;
 
+/**
+ * The Minigames guide. Clicking a game joins an arena that is already counting down, or waits in the hub queue until a
+ * round can form; the published plugin owns the rounds and finish. Parkour is solo and starts at once. Hill restores
+ * the hub kit when the player comes back and offers Play Again.
+ */
 public final class HubMinigames implements Listener, AutoCloseable {
-    private static final int COUNTDOWN_SECONDS = 10;
-    private static final Set<String> GAME_PLUGINS = Set.of("MinigamesCore", "BlockParty", "JumpPad", "Parkour");
-    private static final String OFFLINE = "Minigames are offline. Please try again later.";
-    private static final String STAY = "Use Exit Queue before leaving the hub.";
+    private static final Set<String> GAME_PLUGINS = Set.of("TNTRun_reloaded", "Spleef_reloaded", "BlockParty", "Parkour");
+    private static final Set<String> LEAVE_COMMANDS = Set.of("leave", "hub", "lobby");
+    private static final Set<String> COMMANDS_IN_GAME = Set.of("help", "rules");
+    private static final String HUB_ONLY = "Use the Minigames guide in the hub to play.";
+    private static final String LEAVE_FIRST = "Use /leave to return to the hub before using this command.";
+    private static final long LOBBY_DELAY_TICKS = 40L;
+    private static final long LEAVE_GRACE_TICKS = 10L;
+    private static final long RESTORE_DELAY_TICKS = 2L;
+    private static final Set<InventoryAction> ITEM_DROPS = Set.of(InventoryAction.DROP_ALL_SLOT, InventoryAction.DROP_ONE_SLOT,
+            InventoryAction.DROP_ALL_CURSOR, InventoryAction.DROP_ONE_CURSOR, InventoryAction.CLONE_STACK);
 
     private final JavaPlugin plugin;
     private final CompetitionModule competition;
     private final WorldModule worlds;
-    private final PublishedArenas arena;
-    private final Map<UUID, Player> participants = new HashMap<>();
-    private boolean ready;
-    private final QueueInventory inventory;
-    private final MatchQueues queues = new MatchQueues();
-    private final Map<UUID, Player> players = new HashMap<>();
+    private final MinigameWorlds mapWorlds;
+    private final Map<Minigame, GameLauncher> launchers = new EnumMap<>(Minigame.class);
+    private record Session(Minigame game) { }
+
+    private final Map<UUID, Session> active = new HashMap<>();
+    private final Set<UUID> returning = new HashSet<>();
+    private final PlayAgainOffer playAgain;
+    private final MinigameQueue queue;
     private final BedrockForms forms;
     private final IconMenu menus;
-    private final BukkitTask timer;
-    private Minigame counting;
-    private int remaining;
+    private final JumpPadAccess jumpPads;
+    private final TntJumpPads launchPads;
+    private final BukkitTask lobbyTask;
 
     public HubMinigames(JavaPlugin plugin, CompetitionModule competition, WorldModule worlds, boolean configured) {
         this.plugin = plugin;
         this.competition = competition;
         this.worlds = worlds;
-        inventory = new QueueInventory(plugin);
-        arena = configured ? new PublishedArenas(plugin, worlds.hubSpawn()) : null;
-        if (arena != null) Bukkit.getScheduler().runTask(plugin, () -> {
-            try {
-                arena.prepare();
-                ready = true;
-            } catch (RuntimeException failure) {
-                plugin.getLogger().log(Level.SEVERE, "Could not prepare the minigame arena.", failure);
-            }
-        });
+        playAgain = new PlayAgainOffer(plugin);
+        mapWorlds = configured ? new MinigameWorlds(plugin, worlds) : null;
+        if (mapWorlds != null) mapWorlds.load();
         forms = configured ? new BedrockForms(plugin) : null;
         menus = configured ? new IconMenu(plugin, forms, this::eligible, competition::participantKey) : null;
-        timer = configured ? Bukkit.getScheduler().runTaskTimer(plugin, this::tick, 20L, 20L) : null;
+        if (configured) createLaunchers();
+        queue = new MinigameQueue(plugin, launchers, this::eligible, this::send);
+        launchPads = launchers.containsKey(Minigame.TNT_JUMP) ? new TntJumpPads(plugin, Minigame.TNT_JUMP.arenas(plugin.getConfig()).stream().filter(mapWorlds::arenaPrepared).toList()) : null;
+        jumpPads = launchPads != null ? new JumpPadAccess(plugin, launchPads::owns) : null;
+        lobbyTask = configured ? Bukkit.getScheduler().runTaskLater(plugin, this::linkLobbies, LOBBY_DELAY_TICKS) : null;
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
     }
 
-    public boolean holding(Player player) {
-        return queues.contains(player.getUniqueId());
+    private void createLaunchers() {
+        for (Minigame game : Minigame.values()) {
+            if (!game.plugins.stream().allMatch(Bukkit.getPluginManager()::isPluginEnabled)) continue;
+            try {
+                launchers.put(game, create(game));
+            } catch (RuntimeException | LinkageError failure) {
+                plugin.getLogger().log(Level.WARNING, "Could not prepare " + game.title, failure);
+            }
+        }
+    }
+
+    private GameLauncher create(Minigame game) {
+        List<String> arenas = game.arenas(plugin.getConfig()).stream().filter(mapWorlds::arenaPrepared).toList();
+        return switch (game) {
+            case TNT_RUN, TNT_JUMP -> new TntRunLauncher(game.title, arenas);
+            case SPLEEF -> new SpleefLauncher(arenas);
+            case BLOCK_PARTY -> new BlockPartyLauncher(plugin, arenas);
+            case PARKOUR -> new ParkourLauncher(plugin, mapWorlds.require(MinigameWorlds.PARKOUR_WORLD), worlds.hubSpawn());
+            case F1_BOATS -> new BoatRaceLauncher(plugin, mapWorlds.require(MinigameWorlds.BOAT_WORLD), worlds.hubSpawn());
+        };
+    }
+
+    private void linkLobbies() {
+        Location hub = worlds.hubSpawn();
+        for (GameLauncher launcher : launchers.values()) {
+            try {
+                launcher.returnTo(hub);
+            } catch (RuntimeException | LinkageError failure) {
+                plugin.getLogger().log(Level.WARNING, "Could not point a minigame lobby at the hub.", failure);
+            }
+        }
+        // The deployment scripts read these two lines to confirm every game came up.
+        List<String> ready = Arrays.stream(Minigame.values())
+                .filter(game -> launchers.containsKey(game) && launchers.get(game).available())
+                .map(game -> game.id).toList();
+        if (ready.size() == Minigame.values().length) plugin.getLogger().info("Minigame arena ready in the hub server.");
+        else plugin.getLogger().warning("Available minigames: " + ready);
     }
 
     public boolean blocksTravel(Player player) {
-        return holding(player) || participants.containsKey(player.getUniqueId());
+        return inGame(player) && !returning.contains(player.getUniqueId());
     }
 
     public boolean ownsWorld(World world) {
-        return arena != null && arena.ownsWorld(world);
+        return mapWorlds != null && mapWorlds.owns(world);
     }
 
-    public void restoreAfterSignIn(Player player) {
-        try {
-            inventory.restoreAfterSignIn(player);
-        } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not restore the hub inventory for " + player.getUniqueId(), exception);
-        }
+    private boolean inGame(Player player) {
+        return ownsWorld(player.getWorld());
+    }
+
+    public boolean allowsCommand(Player player, String message) {
+        Session session = active.get(player.getUniqueId());
+        PluginCommand target = Bukkit.getPluginCommand(commandRoot(message));
+        return inGame(player) && session != null && target != null && GAME_PLUGINS.contains(target.getPlugin().getName())
+                && session.game().plugins.contains(target.getPlugin().getName());
     }
 
     public void open(Player player) {
         if (menus == null || !eligible(player)) return;
-        Minigame current = queues.game(player.getUniqueId());
         var menu = menus.screen("Minigames");
-        if (current != null) {
-            menu.header(new IconMenu.Icon(current.icon, current.title, status(current), null));
-            menu.add(new IconMenu.Icon(Material.BARRIER, "Exit Queue", "Leave this minigame queue.",
-                    () -> leave(player, "You left the " + current.title + " queue."))
-                    .withClick("Click to leave!").withColor(NamedTextColor.RED));
-        } else {
-            boolean online = ready;
-            if (!online) menu.header(new IconMenu.Icon(Material.REDSTONE, "Minigames Offline",
-                    "Please try again later.", null).withColor(NamedTextColor.RED));
-            for (Minigame game : Minigame.values()) {
-                boolean available = online && arena.supports(game.id);
-                String description = game.description + (available ? "\n" + status(game) : "\nCurrently unavailable.");
-                menu.add(new IconMenu.Icon(game.icon, game.title, description, available ? () -> join(player, game) : null)
-                        .withClick(available ? "Click to join!" : null));
-            }
-        }
+        for (Minigame game : Minigame.values()) menu.add(icon(player, game));
         menu.show(player);
+    }
+
+    private IconMenu.Icon icon(Player player, Minigame game) {
+        GameLauncher launcher = launchers.get(game);
+        if (launcher == null || !launcher.available()) {
+            return new IconMenu.Icon(game.icon, game.title, game.description + "\nCurrently unavailable.", null)
+                    .withColor(NamedTextColor.DARK_GRAY);
+        }
+        return new IconMenu.Icon(game.icon, game.title, game.description + "\n" + occupancy(game, launcher),
+                () -> join(player, game)).withClick("Click to play!");
+    }
+
+    private String occupancy(Minigame game, GameLauncher launcher) {
+        String playing = launcher.playing() + " playing";
+        return game.solo() ? playing : playing + " · " + queue.size(game) + " in queue";
     }
 
     private boolean eligible(Player player) {
@@ -129,314 +192,315 @@ public final class HubMinigames implements Listener, AutoCloseable {
                 && !competition.isCameraPreviewing(player) && player.getWorld().equals(worlds.hubWorld());
     }
 
-    private String status(Minigame game) {
-        return queues.size(game) + " / " + MatchQueues.CAPACITY + " queued"
-                + (counting == game ? ". Starts in " + remaining + "s." : ".");
+    private String blockedReason(Player player) {
+        if (!player.isOnline() || player.isDead()) return "You can't join a minigame right now.";
+        if (!competition.isAuthenticated(player)) return "Sign in before joining a minigame.";
+        if (competition.isCameraPreviewing(player)) return "Exit the camera preview before joining a minigame.";
+        if (inGame(player)) return "You are already in a minigame. Use /leave to exit it.";
+        if (!player.getWorld().equals(worlds.hubWorld())) return "Return to the hub to join a minigame. Use /hub.";
+        return null;
+    }
+
+    public void play(Player player, String[] arguments) {
+        if (menus == null) {
+            tell(player, "Minigames are not enabled on this server.", NamedTextColor.YELLOW);
+            return;
+        }
+        if (arguments.length > 0) {
+            Optional<Minigame> game = Minigame.find(arguments[0]);
+            if (game.isPresent()) join(player, game.get());
+            else tell(player, "Unknown minigame. Choose one of: " + String.join(", ", gameIds()) + ".", NamedTextColor.YELLOW);
+            return;
+        }
+        String reason = blockedReason(player);
+        if (reason == null) open(player);
+        else tell(player, reason, NamedTextColor.YELLOW);
+    }
+
+    public List<String> complete(String[] arguments) {
+        if (arguments.length != 1) return List.of();
+        String prefix = arguments[0].toLowerCase(Locale.ROOT);
+        return gameIds().stream().filter(id -> id.startsWith(prefix)).toList();
+    }
+
+    private List<String> gameIds() {
+        return Stream.of(Minigame.values()).map(game -> game.id).toList();
     }
 
     private void join(Player player, Minigame game) {
-        if (!eligible(player)) return;
-        if (holding(player)) {
-            tell(player, "You are already in a minigame queue.", NamedTextColor.YELLOW);
+        String reason = blockedReason(player);
+        if (reason != null) {
+            tell(player, reason, NamedTextColor.YELLOW);
             return;
         }
-        if (!ready || !arena.supports(game.id)) {
-            tell(player, OFFLINE, NamedTextColor.RED);
+        GameLauncher launcher = launchers.get(game);
+        if (launcher == null || !launcher.available()) {
+            tell(player, game.title + " is unavailable right now. Please try again later.", NamedTextColor.YELLOW);
             return;
         }
-        UUID playerId = player.getUniqueId();
-        if (queues.size(game) >= MatchQueues.CAPACITY) {
-            tell(player, "The " + game.title + " queue is full.", NamedTextColor.RED);
+        if (game.solo()) {
+            start(player, game, launcher::join);
             return;
         }
-        try {
-            inventory.recover(player);
-            inventory.equip(player);
-        } catch (RuntimeException exception) {
-            recover(player);
-            plugin.getLogger().log(Level.WARNING, "Could not equip a minigame queue control.", exception);
-            tell(player, "Your minigame queue could not be opened. Please try again later.", NamedTextColor.RED);
-            return;
-        }
-        if (!queues.join(game, playerId)) {
-            recover(player);
-            return;
-        }
-        players.put(playerId, player);
+        if (queue.holds(player, game) || !joinForming(player, game, launcher)) waitInQueue(player, game);
+    }
+
+    /** Joins an arena that is counting down. A refusal is not reported: the player simply waits in the queue instead. */
+    private boolean joinForming(Player player, Minigame game, GameLauncher launcher) {
+        return launcher.startingArena().map(opening -> enter(player, game, opening::join, false).joined()).orElse(false);
+    }
+
+    private void waitInQueue(Player player, Minigame game) {
         competition.cancelHubTravel(player);
-        tell(player, "You joined the " + game.title + " queue. Use Exit Queue to leave.", NamedTextColor.GREEN);
-        updateStatus();
+        playAgain.withdraw(player);
+        queue.enqueue(player, game);
     }
 
-    private void leave(Player player, String message) {
-        if (!remove(player)) return;
-        recover(player);
-        if (!player.isOnline() || message == null) return;
-        tell(player, message, NamedTextColor.YELLOW);
-        player.sendActionBar(Component.empty());
+    private void start(Player player, Minigame game, Function<Player, GameLauncher.JoinResult> entry) {
+        GameLauncher.JoinResult result = enter(player, game, entry, true);
+        if (!result.joined()) tell(player, result.message(), NamedTextColor.YELLOW);
     }
 
-    private boolean remove(Player player) {
-        UUID playerId = player.getUniqueId();
-        if (!players.remove(playerId, player)) return false;
-        Minigame game = queues.game(playerId);
-        queues.leave(playerId);
-        if (game == counting && queues.size(game) < MatchQueues.MINIMUM) counting = null;
-        return true;
+    private GameLauncher.JoinResult send(Player player, Minigame game, GameLauncher.Opening opening) {
+        String reason = blockedReason(player);
+        if (reason != null) return GameLauncher.JoinResult.failure(reason);
+        return enter(player, game, opening::join, true);
     }
 
-    private boolean recover(Player player) {
+    /**
+     * Moves the player into the game. Their Play Again paper and Leave Queue dye come out first so the game plugin never
+     * saves them; after a refusal the dye returns, and so does the paper unless {@code reofferOnFailure} is false.
+     */
+    private GameLauncher.JoinResult enter(Player player, Minigame game, Function<Player, GameLauncher.JoinResult> entry,
+                                          boolean reofferOnFailure) {
+        competition.cancelHubTravel(player);
+        Optional<Minigame> offered = playAgain.withdraw(player);
+        queue.clearTicket(player);
+        GameLauncher.JoinResult result = attempt(player, entry);
+        if (!result.joined()) {
+            if (reofferOnFailure) offered.ifPresent(previous -> playAgain.offer(player, previous));
+            queue.restoreTicket(player);
+            return result;
+        }
+        queue.remove(player);
+        active.put(player.getUniqueId(), new Session(game));
+        player.playSound(player.getLocation(), Sound.ENTITY_EXPERIENCE_ORB_PICKUP, 0.6f, 1.2f);
+        return result;
+    }
+
+    private GameLauncher.JoinResult attempt(Player player, Function<Player, GameLauncher.JoinResult> entry) {
         try {
-            if (inventory.recover(player)) player.saveData();
-            return true;
-        } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not restore the queue inventory for " + player.getUniqueId(), exception);
-            return false;
-        }
-    }
-
-    private void tick() {
-        for (UUID id : queues.players()) {
-            Player player = players.get(id);
-            if (!eligible(player)) leave(player, null);
-        }
-        if (queues.players().isEmpty()) {
-            counting = null;
-            return;
-        }
-        if (!ready) {
-            for (Player player : List.copyOf(players.values())) leave(player, OFFLINE);
-            counting = null;
-            return;
-        }
-        Minigame next = queues.next(game -> !arena.busy(game.id));
-        if (next != counting) {
-            counting = next;
-            remaining = COUNTDOWN_SECONDS;
-        } else if (counting != null && --remaining == 0) {
-            dispatch(counting);
-        }
-        updateStatus();
-    }
-
-    private void dispatch(Minigame game) {
-        List<Player> roster = queues.roster(game).stream().map(players::get).toList();
-        counting = null;
-        for (Player player : roster) {
-            remove(player);
-            participants.put(player.getUniqueId(), player);
-            tell(player, "Joining " + game.title + ". Use /leave to return to the hub.", NamedTextColor.GREEN);
-        }
-        try {
-            for (Player player : roster) player.getInventory().clear();
-            arena.start(game.id, roster, this::returnToHub);
-        } catch (RuntimeException failure) {
-            plugin.getLogger().log(Level.WARNING, "Could not start " + game.title, failure);
-            for (Player player : roster) {
-                tell(player, "The match could not start. Returning to the hub.", NamedTextColor.YELLOW);
-                returnToHub(player);
-            }
+            return entry.apply(player);
+        } catch (RuntimeException | LinkageError failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not send " + player.getUniqueId() + " into a minigame.", failure);
+            return GameLauncher.JoinResult.failure("That minigame could not be opened. Please try again later.");
         }
     }
 
     public void leaveGame(Player player) {
-        if (participants.containsKey(player.getUniqueId())) {
-            // Native finish handlers may still be restoring their inventory. Their callback owns the final hub return.
-            if (!arena.requestLeave(player)) returnToHub(player);
-        } else if (holding(player)) leave(player, "You left the minigame queue.");
-        else tell(player, "You are not in a minigame or queue.", NamedTextColor.YELLOW);
-    }
-
-    private void returnToHub(Player player) {
-        if (!participants.remove(player.getUniqueId(), player)) return;
-        arena.detach(player);
-        if (!player.isOnline()) {
-            saveForReconnect(player);
+        if (!inGame(player)) {
+            if (!queue.leave(player)) tell(player, "You are not in a minigame.", NamedTextColor.YELLOW);
             return;
         }
-        competition.teleportHub(player);
-        if (ownsWorld(player.getWorld())) {
-            participants.put(player.getUniqueId(), player);
-            tell(player, "Your return was interrupted. Use /hub to try again.", NamedTextColor.YELLOW);
-        } else {
-            recover(player);
+        Session leaving = active.get(player.getUniqueId());
+        launchers.values().stream().filter(launcher -> launcher.playing(player)).findFirst()
+                .ifPresent(launcher -> launcher.leave(player));
+        if (inGame(player)) Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (active.get(player.getUniqueId()) == leaving) returnIfStillInside(player);
+        }, LEAVE_GRACE_TICKS);
+    }
+
+    private void returnIfStillInside(Player player) {
+        if (!player.isOnline() || !inGame(player)) return;
+        UUID playerId = player.getUniqueId();
+        returning.add(playerId);
+        try {
+            competition.teleportHub(player);
+        } finally {
+            returning.remove(playerId);
         }
+    }
+
+    private static String commandRoot(String message) {
+        String stripped = message.strip();
+        if (stripped.startsWith("/")) stripped = stripped.substring(1);
+        return stripped.split("\\s+", 2)[0].toLowerCase(Locale.ROOT);
+    }
+
+    private static boolean isGameCommand(String root) {
+        if (root.isEmpty()) return false;
+        PluginCommand target = Bukkit.getPluginCommand(root);
+        return target != null && GAME_PLUGINS.contains(target.getPlugin().getName());
+    }
+
+    static void tell(Player player, String message, NamedTextColor color) {
+        player.sendMessage(Component.text(message, color));
     }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
-    public void onMatchCommand(PlayerCommandPreprocessEvent event) {
+    public void onCommand(PlayerCommandPreprocessEvent event) {
         Player player = event.getPlayer();
-        String command = event.getMessage().strip();
-        if (command.length() < 2) return;
-        var target = Bukkit.getPluginCommand(command.substring(1).split(" ", 2)[0]);
-        if (target != null && GAME_PLUGINS.contains(target.getPlugin().getName())) {
-            event.setCancelled(true);
-            tell(player, "Use the Minigames guide in the hub to join, or /leave to exit.", NamedTextColor.YELLOW);
-            return;
-        }
-        if (!participants.containsKey(player.getUniqueId())) return;
-        if (command.equalsIgnoreCase("/leave") || command.equalsIgnoreCase("/hub") || command.equalsIgnoreCase("/lobby")) {
+        String root = commandRoot(event.getMessage());
+        if (root.isEmpty()) return;
+        boolean playing = inGame(player);
+        if (LEAVE_COMMANDS.contains(root) && (playing || queue.gameOf(player).isPresent())) {
             event.setCancelled(true);
             leaveGame(player);
-        } else if (!command.equalsIgnoreCase("/help") && !command.equalsIgnoreCase("/rules")) {
+            return;
+        }
+        boolean gameCommand = isGameCommand(root);
+        if (!playing && gameCommand) {
             event.setCancelled(true);
-            tell(player, "Use /leave to return to the hub before using this command.", NamedTextColor.YELLOW);
+            tell(player, HUB_ONLY, NamedTextColor.YELLOW);
+        } else if (playing && !COMMANDS_IN_GAME.contains(root) && !allowsCommand(player, event.getMessage())) {
+            event.setCancelled(true);
+            tell(player, LEAVE_FIRST, NamedTextColor.YELLOW);
         }
-    }
-
-    private void updateStatus() {
-        for (Minigame game : Minigame.values()) {
-            if (queues.size(game) == 0) continue;
-            String detail = "";
-            if (queues.size(game) < MatchQueues.MINIMUM) detail = " Waiting for at least two players.";
-            else if (counting != game) {
-                detail = arena.busy(game.id) ? " Waiting for this game to finish." : " Waiting to start.";
-            }
-            Component status = Component.text(game.title + "  " + status(game) + detail, NamedTextColor.AQUA);
-            for (UUID id : queues.roster(game)) players.get(id).sendActionBar(status);
-        }
-    }
-
-    private static void tell(Player player, String message, NamedTextColor color) {
-        player.sendMessage(Component.text(message, color));
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onJoin(PlayerJoinEvent event) {
-        Player player = event.getPlayer();
-        try {
-            if (inventory.recover(player)) inventory.saveForReconnect(player);
-        } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not recover the queue inventory for " + player.getUniqueId(), exception);
-        }
+        playAgain.removeItems(event.getPlayer());
+        queue.clearTicket(event.getPlayer());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onQuit(PlayerQuitEvent event) {
         Player player = event.getPlayer();
+        UUID playerId = player.getUniqueId();
+        active.remove(playerId);
+        returning.remove(playerId);
+        playAgain.withdraw(player);
+        queue.remove(player);
         if (forms != null) forms.clear(player);
-        releaseForReconnect(player);
-    }
-
-    private void releaseForReconnect(Player player) {
-        boolean active = participants.remove(player.getUniqueId(), player);
-        if (!remove(player) && !active) return;
-        if (active) arena.detach(player);
-        saveForReconnect(player);
-    }
-
-    private void saveForReconnect(Player player) {
-        try {
-            inventory.recover(player);
-            inventory.saveForReconnect(player);
-        } catch (RuntimeException exception) {
-            plugin.getLogger().log(Level.SEVERE, "Could not save the queue inventory for " + player.getUniqueId(), exception);
-        }
     }
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
         Player player = event.getPlayer();
-        if (player.getWorld().equals(worlds.authenticationSpawn().getWorld())) {
-            releaseForReconnect(player);
-        }
-        if (!player.getWorld().equals(worlds.hubWorld())) {
+        World now = player.getWorld();
+        boolean inHub = now.equals(worlds.hubWorld());
+        if (!inHub) {
+            playAgain.withdraw(player);
+            leaveQueueFor(player, now);
             if (forms != null) forms.clear(player);
-            leave(player, null);
         }
+        if (!ownsWorld(event.getFrom()) || ownsWorld(now)) return;
+        Session session = active.remove(player.getUniqueId());
+        if (inHub) restoreHubLater(player, session == null ? null : session.game());
+        else Bukkit.getScheduler().runTask(plugin, () -> sendToHub(player));
+    }
+
+    /** Leaving the hub for a game is silent; leaving it for anywhere else tells the player they left the queue. */
+    private void leaveQueueFor(Player player, World destination) {
+        if (ownsWorld(destination)) queue.remove(player);
+        else queue.leave(player);
+    }
+
+    /** The game plugins restore the inventory they saved as they send the player back, so the kit follows them. */
+    private void restoreHubLater(Player player, Minigame game) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!player.isOnline() || !player.getWorld().equals(worlds.hubWorld())) return;
+            competition.restoreHubState(player);
+            boolean busy = active.containsKey(player.getUniqueId()) || queue.gameOf(player).isPresent();
+            if (game != null && !busy) playAgain.offer(player, game);
+        }, RESTORE_DELAY_TICKS);
+    }
+
+    private void sendToHub(Player player) {
+        World world = player.getWorld();
+        boolean elsewhere = !ownsWorld(world) && !world.equals(worlds.hubWorld())
+                && !world.equals(worlds.authenticationSpawn().getWorld());
+        if (player.isOnline() && elsewhere) competition.teleportHub(player);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onTeleport(PlayerTeleportEvent event) {
-        if (event.getTo() == null) return;
+        Location to = event.getTo();
+        if (to == null || to.getWorld() == null) return;
         Player player = event.getPlayer();
-        World destination = event.getTo().getWorld();
-        boolean active = participants.containsKey(player.getUniqueId());
+        World origin = event.getFrom().getWorld();
+        World destination = to.getWorld();
         if (ownsWorld(destination)) {
-            if (!active || !competition.isAuthenticated(player)) event.setCancelled(true);
+            if (!mayEnter(player, origin)) event.setCancelled(true);
             return;
         }
-        if (!active && !holding(player) || destination.equals(worlds.authenticationSpawn().getWorld())) return;
-        if (active && destination.equals(worlds.hubWorld())
-                && event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN) return;
+        if (!active.containsKey(player.getUniqueId()) || !ownsWorld(origin)) return;
+        if (destination.equals(worlds.authenticationSpawn().getWorld())) return;
+        if (destination.equals(worlds.hubWorld()) && event.getCause() == PlayerTeleportEvent.TeleportCause.PLUGIN) return;
         event.setCancelled(true);
-        tell(player, active ? "Use /leave to return to the hub." : STAY, NamedTextColor.YELLOW);
+        tell(player, "Use /leave to return to the hub.", NamedTextColor.YELLOW);
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onPortal(PlayerPortalEvent event) { onTeleport(event); }
+    public void onPortal(PlayerPortalEvent event) {
+        onTeleport(event);
+    }
 
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onSpectate(PlayerStartSpectatingEntityEvent event) {
-        if (holding(event.getPlayer())) {
-            event.setCancelled(true);
-            tell(event.getPlayer(), STAY, NamedTextColor.YELLOW);
-        }
+    private boolean mayEnter(Player player, World origin) {
+        return competition.isAuthenticated(player) && origin != null
+                && (origin.equals(worlds.hubWorld()) || ownsWorld(origin));
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onRespawn(PlayerRespawnEvent event) {
-        if (holding(event.getPlayer())) event.setRespawnLocation(worlds.hubSpawn());
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onDeath(PlayerDeathEvent event) {
-        Player player = event.getEntity();
-        if (!holding(player)) return;
-        event.setKeepInventory(true);
-        event.getDrops().clear();
-        leave(player, "You left the minigame queue.");
+        if (!inGame(event.getPlayer())) return;
+        World target = event.getRespawnLocation().getWorld();
+        if (!ownsWorld(target) && !worlds.hubWorld().equals(target)) event.setRespawnLocation(worlds.hubSpawn());
     }
 
     @EventHandler(priority = EventPriority.LOWEST)
     public void onUse(PlayerInteractEvent event) {
+        Optional<Minigame> offered = playAgain.gameOf(event.getItem());
+        boolean leaving = queue.ticketGame(event.getItem()).isPresent();
+        if (offered.isEmpty() && !leaving) return;
+        event.setCancelled(true);
+        if (event.getHand() != EquipmentSlot.HAND || !event.getAction().isRightClick()) return;
         Player player = event.getPlayer();
-        if (!holding(player)) return;
-        event.setCancelled(true);
-        if (event.getHand() == EquipmentSlot.HAND && inventory.isExit(event.getItem())) {
-            leave(player, "You left the minigame queue.");
-        }
+        if (leaving) leaveQueueWithItem(player);
+        else join(player, offered.get());
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    private void leaveQueueWithItem(Player player) {
+        if (!queue.leave(player)) queue.clearTicket(player);
+    }
+
+    private boolean isHubTicket(ItemStack item) {
+        return playAgain.gameOf(item).isPresent() || queue.ticketGame(item).isPresent();
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onClick(InventoryClickEvent event) {
-        if (!(event.getWhoClicked() instanceof Player player) || !holding(player)) return;
-        event.setCancelled(true);
-        if (event.getClickedInventory() == player.getInventory() && inventory.isExit(event.getCurrentItem())) {
-            plugin.getServer().getScheduler().runTask(plugin, () -> leave(player, "You left the minigame queue."));
+        if (!(event.getWhoClicked() instanceof Player player)) return;
+        boolean involved = isHubTicket(event.getCurrentItem()) || isHubTicket(event.getCursor());
+        if (involved && (ITEM_DROPS.contains(event.getAction()) || event.getClickedInventory() != player.getInventory())) {
+            event.setCancelled(true);
         }
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onDrag(InventoryDragEvent event) {
-        if (event.getWhoClicked() instanceof Player player && holding(player)) event.setCancelled(true);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onDrop(PlayerDropItemEvent event) {
-        if (holding(event.getPlayer())) event.setCancelled(true);
+        if (isHubTicket(event.getItemDrop().getItemStack())) event.setCancelled(true);
     }
 
-    @EventHandler(priority = EventPriority.HIGHEST)
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onSwap(PlayerSwapHandItemsEvent event) {
-        if (holding(event.getPlayer())) event.setCancelled(true);
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST)
-    public void onPickup(EntityPickupItemEvent event) {
-        if (event.getEntity() instanceof Player player && holding(player)) event.setCancelled(true);
+        if (isHubTicket(event.getMainHandItem()) || isHubTicket(event.getOffHandItem())) event.setCancelled(true);
     }
 
     @Override
     public void close() {
-        if (timer != null) timer.cancel();
-        if (plugin.getServer().isStopping()) {
-            for (Player player : plugin.getServer().getOnlinePlayers()) releaseForReconnect(player);
-        }
-        for (Player player : List.copyOf(players.values())) leave(player, null);
+        if (lobbyTask != null) lobbyTask.cancel();
+        HandlerList.unregisterAll(this);
+        playAgain.close();
+        queue.close();
+        if (jumpPads != null) jumpPads.close();
+        if (launchPads != null) launchPads.close();
+        launchers.values().forEach(GameLauncher::close);
+        launchers.clear();
         if (menus != null) menus.close();
         if (forms != null) forms.close();
-        for (Player player : List.copyOf(participants.values())) returnToHub(player);
-        if (arena != null) arena.close();
+        active.clear();
+        returning.clear();
     }
 }

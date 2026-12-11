@@ -64,6 +64,13 @@ On Linux/macOS: `bash ./gradlew clean test jar`. Output:
 Java, Chunky) are listed with their checksums in `server-assets/server-binaries.env`.
 Maps are supplied separately from GitHub.
 
+Vanilla **Java Edition 26.4** players can join the shared server through ViaVersion-Early; no client mod is required.
+To run a separate **native 26.4 server**, build with `./gradlew -PminecraftVersion=26.4 test jar`.
+This puts the plugin in `build/paper-26.4/libs/` for Paper **26.4 build 60 (alpha)**.
+The [Java-only setup](docs/operations/windows-assets.md#native-java-264) uses a separate world folder.
+The shared server stays on 26.2 so it can run the required survival datapacks and
+[Geyser for Bedrock 26.70](docs/operations/bedrock-smoke.md).
+
 In full Microsoft mode, sign in to your Hill account in the browser to enter
 Minecraft automatically, on your first or a later Java or Bedrock connection.
 Only open your own private sign-in link: completing sign-in admits the connection

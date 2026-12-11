@@ -1,49 +1,8 @@
-Parkour Masters by Nordic_Studios
+Athey–Wendell Rooftop Run
 
-Source release
-https://www.curseforge.com/minecraft/worlds/parkour-masters/files/5353095
-
-Source license
-https://www.curseforge.com/minecraft/worlds/parkour-masters/license
-
-Original ZIP SHA256
-c9518a5a4d89cbfa4df0171aca43ac126ac1841ad00763be35c40390f0ac8183
-
-Bundled parkour-masters.tsv.gz SHA256
-104b6ad13372af014d716bc731e83efad10c8349fc8044397eaa3d245122a6bf
-
-The bundle contains the first ten levels of the original checkpoint lane.
-Each row lists the relative X, Y, and Z coordinates and the Minecraft block
-state, using tabs. The extraction uses the overworld region data for X from
--5 through 1 and Z from -173 through 9, and adds 59 to the source Y coordinates.
-The indented entrance wall at X 1, Z 8 and 9 is removed. Four existing oak
-landing tiles at X -2, Y -60 and Z -28, -64, -100 and -136 are changed to
-emerald to mark checkpoints. The original gold checkpoint tile is the finish.
-The bundle excludes the original command block and its pressure plate and
-contains no entities or scripts. The original chain states use the current
-Minecraft block name iron_chain.
-
-MIT License
-
-Copyright (c) 2024 Nordic_Studios
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in
-all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+Parkour uses a full-size copy of the selected Hill campus. Its course follows
+native Athey and Wendell roof surfaces, with added architectural ledges and
+checkpoints. The source map and players’ campus worlds remain unchanged.
 
 The installed Parkour 7.2.8 plugin by A5H73Y runs the course.
 https://github.com/A5H73Y/Parkour/tree/4867f7d7bd4ce5ed3685d8493464e926e40ab8d5

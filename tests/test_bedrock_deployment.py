@@ -43,16 +43,26 @@ class BedrockDeploymentTest(unittest.TestCase):
         bedrock.prepare(self.runtime, self.manifest, 19132)
         return bedrock.install(self.runtime, self.manifest, 19132)
 
-    def test_manifest_uses_official_exact_builds(self):
+    def test_manifest_uses_exact_release_builds(self):
         manifest = bedrock.load_manifest()
         for artifact in manifest["artifacts"]:
             self.assertNotIn("latest", artifact["url"])
             self.assertEqual(64, len(artifact["sha256"]))
         self.assertEqual("26.2", manifest["java_minecraft"])
-        self.assertEqual("26.40-26.66", manifest["bedrock_minecraft"])
-        geyser = next(artifact for artifact in manifest["artifacts"] if artifact["project"] == "geyser")
-        self.assertEqual("2.12.1", geyser["version"])
+        self.assertEqual("26.3", manifest["bridge_java_minecraft"])
+        self.assertEqual("26.40-26.70", manifest["bedrock_minecraft"])
+        artifacts = {artifact["project"]: artifact for artifact in manifest["artifacts"]}
+        geyser = artifacts["geyser"]
+        self.assertEqual(("2.12.2", 1333), (geyser["version"], geyser["build"]))
         self.assertIn(f"https://github.com/GeyserMC/Geyser/commit/{geyser['source_commit']}", manifest["sources"])
+        for project, repo, version, asset_id in (
+            ("viaversion", "AshleyThew/ViaVersion-Early", "5.13.0-mc26.4-6", 858265727),
+            ("viabackwards", "ViaVersion/ViaBackwards", "5.12.3", 788428616),
+        ):
+            with self.subTest(project=project):
+                artifact = artifacts[project]
+                self.assertEqual((version, asset_id), (artifact["version"], artifact["build"]))
+                self.assertIn(f"https://api.github.com/repos/{repo}/releases/assets/{asset_id}", manifest["sources"])
 
     def test_generated_configuration_authenticates_bedrock_and_defers_linking_to_hill(self):
         data = bedrock.config_bytes(19135)

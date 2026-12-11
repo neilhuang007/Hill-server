@@ -40,7 +40,14 @@ def stage(draft, output):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--draft", type=Path, required=True)
+    parser.add_argument("--draft", type=Path, help="Source draft; defaults to the server's selected campus release.")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    stage(args.draft, args.output)
+    draft = args.draft
+    if draft is None:
+        root = Path(__file__).resolve().parents[1]
+        selection = json.loads((root / "server-assets/shared-campus-source.json").read_text(encoding="utf-8"))
+        draft = root / selection["workspace"] / selection["draft"]
+        if draft.name != selection["revision"]:
+            parser.error("The selected campus directory does not match its release revision.")
+    stage(draft, args.output)

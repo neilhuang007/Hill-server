@@ -125,6 +125,11 @@ public final class CampusSiteServer implements AutoCloseable {
         if (exchange.getRequestURI().getRawQuery() != null) { notFound(exchange); return; }
         if (path.equals("/health")) { respond(exchange, 200, "application/json; charset=utf-8", "{\"status\":\"ok\"}"); return; }
         if (path.equals("/robots.txt")) { respond(exchange, 200, "text/plain; charset=utf-8", "User-agent: *\nDisallow: /\n"); return; }
+        if (path.equals("/player-faq.html")) {
+            exchange.getResponseHeaders().set("Location", "/#player-faq");
+            exchange.sendResponseHeaders(301, -1);
+            return;
+        }
         if (path.equals("/") || path.equals("/visit/")) {
             boolean tour = path.equals("/visit/");
             String page = tour ? "/campus-site/visit.html" : "/campus-site/landing.html";

@@ -17,6 +17,7 @@ packet-replay:
 
 minigames:
   enabled: true
+  template-worlds: []
 
 incident-replay:
   enabled: true

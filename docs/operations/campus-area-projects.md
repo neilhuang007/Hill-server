@@ -25,7 +25,7 @@ This revision is for local inspection only. Neil requested local addresses and n
 
 Both editions join the same Paper server. Geyser translates the connection; Floodgate supplies the Bedrock identity. The entry, blocks, permissions, submission state and team rules live once on Paper. Microsoft mode associates each edition with the same school participant after verification. Demo nickname accounts remain separate identities.
 
-The pinned deployment uses Paper 26.2, Geyser 2.12.1 build 1276, Floodgate 2.2.5 build 141 and ViaVersion 5.12.2. Geyser currently emulates Java 26.3 and supports Bedrock 26.40 through 26.60. ViaVersion connects that client protocol to Paper 26.2. See the [Geyser version documentation](https://geysermc.org/wiki/geyser/supported-versions/) and [ViaVersion release](https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2).
+The shared deployment uses Paper 26.2. ViaVersion translates Geyser's Java 26.3 connection to that server. See the [bridge compatibility guide](bedrock-smoke.md) for the pinned builds and supported Bedrock clients.
 
 Java uses inventory buttons and Bedrock uses native forms with the same actions. Identical client rendering is not possible: resource packs, camera presentation, controls and some edition mechanics differ. Custom head textures need explicit Bedrock mappings and a generated pack, according to [Geyser's skull documentation](https://geysermc.org/wiki/geyser/custom-skulls/). Essential controls therefore use clear labels and ordinary item icons.
 

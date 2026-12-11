@@ -14,7 +14,7 @@ import java.util.UUID;
 import java.util.logging.Logger;
 
 /**
- * Pinned Paper 26.2 bridge for Java's client camera packet.
+ * Paper bridge for Java's client camera packet.
  *
  * Bukkit only exposes spectator targeting, which also mutates server-side
  * spectator state. This bridge sends the same camera packet directly so the

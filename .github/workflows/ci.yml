@@ -18,6 +18,8 @@ jobs:
           java-version: '25'
       - name: Build and test plugin
         run: bash ./gradlew clean test jar --no-daemon
+      - name: Build and test against Paper 26.4
+        run: bash ./gradlew -PminecraftVersion=26.4 test jar --no-daemon
       - name: Check operation script syntax
         run: |
           for script in ops/*.sh; do bash -n "$script"; done

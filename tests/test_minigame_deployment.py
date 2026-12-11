@@ -28,11 +28,11 @@ class MinigameDeploymentTest(unittest.TestCase):
 
     def test_full_manual_deploy_installs_all_pinned_dependencies_before_stopping_paper(self):
         manifest = json.loads((ROOT / "server-assets/minigames/plugins.json").read_text(encoding="utf-8"))
-        self.assertEqual({"BlockParty", "JumpPad", "MinigamesCore", "Parkour"}, {plugin["name"] for plugin in manifest})
+        self.assertEqual({"BlockParty", "JumpPad", "Parkour", "Spleef_reloaded", "TNTRun_reloaded"}, {plugin["name"] for plugin in manifest})
         for plugin in manifest:
             self.assertRegex(plugin["sha256"], r"^[0-9a-f]{64}$")
             self.assertTrue(plugin["url"].startswith("https://"))
         update = (ROOT / "ops/mctest-update.sh").read_text(encoding="utf-8")
         pre_stop = update[update.index('step "Install"'):update.index('systemctl --user stop "${UNIT}"')]
         self.assertIn('if [[ "${BEDROCK_ONLY}" == 0 ]]; then\n  python3 ops/install-minigame-plugins.py '
-                      '--offline --plugins "${RUNTIME}/plugins"\nfi', pre_stop)
+                      '--offline --plugins "${RUNTIME}/plugins"\n  python3 ops/install-minigame-data.py --check', pre_stop)

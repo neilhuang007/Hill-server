@@ -77,14 +77,19 @@ def load_manifest(path=MANIFEST):
         if pair != (artifact.get("plugin_name"), artifact.get("filename")):
             raise ValueError("Unexpected Bedrock artifact name")
         version, build = artifact.get("version", ""), artifact.get("build")
-        if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version) or type(build) is not int or build < 1:
-            raise ValueError("Bedrock artifacts must pin an exact version and build")
+        early = re.fullmatch(r"([0-9]+\.[0-9]+\.[0-9]+)-(mc[0-9]+\.[0-9]+)-([0-9]+)", version) if project == "viaversion" else None
+        if not (early or re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version)) or type(build) is not int or build < 1:
+            raise ValueError("Bedrock artifacts must pin an exact version and build or release asset ID")
         url = f"https://download.geysermc.org/v2/projects/{project}/versions/{version}/builds/{build}/downloads/spigot"
-        if project in JAVA_PLUGINS:
+        if early:
+            base, game, revision = early.groups()
+            url = (f"https://github.com/AshleyThew/ViaVersion-Early/releases/download/{game}-{revision}/"
+                   f"ViaVersion-{base}-{game}-SNAPSHOT.jar")
+        elif project in JAVA_PLUGINS:
             name = JAVA_PLUGINS[project]
             url = f"https://github.com/ViaVersion/{name}/releases/download/{version}/{name}-{version}.jar"
         if artifact.get("url") != url or not re.fullmatch(r"[0-9a-f]{64}", artifact.get("sha256", "")):
-            raise ValueError("Bedrock artifacts require official immutable URLs and SHA-256")
+            raise ValueError("Protocol plugins require a pinned release URL from an approved project and SHA-256")
     return manifest
 
 
@@ -104,7 +109,7 @@ def config_bytes(port, lan_address=None):
         if not parsed.is_private or parsed.is_loopback or parsed.is_unspecified:
             raise ValueError("A LAN address must be a private IPv4 address")
     # Geyser's YAML loader supports JSON. Floodgate needs its native YAML template.
-    # Only settings that differ from Geyser 2.12.1's built-in defaults are written;
+    # Only settings that differ from Geyser 2.12.2 build 1333's defaults are written;
     # Geyser fills in the rest and rewrites the file only when config-version changes.
     # RakNet and WebRTC require separate UDP ports.
     bedrock = {"webrtc-port": port + 1, "transport": "both"}

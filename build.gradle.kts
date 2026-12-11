@@ -11,6 +11,18 @@ repositories {
     }
 }
 
+val minecraftVersion = providers.gradleProperty("minecraftVersion").getOrElse("26.2")
+val paperApi = "io.papermc.paper:paper-api:" + when (minecraftVersion) {
+    "26.2" -> "26.2.build.119-stable"
+    "26.4" -> "26.4.build.60-alpha"
+    else -> error("No pinned Paper API for Minecraft $minecraftVersion")
+}
+if (minecraftVersion != "26.2") {
+    layout.buildDirectory.set(layout.projectDirectory.dir("build/paper-$minecraftVersion"))
+}
+
+sourceSets.main { java.srcDir("src/paper-$minecraftVersion/java") }
+
 val pluginCache = layout.projectDirectory.dir("runtime/minigame-libs")
 val minigamePlugins = tasks.register<Exec>("fetchMinigamePlugins") {
     val windows = System.getProperty("os.name").startsWith("Windows")
@@ -27,7 +39,7 @@ val minigameApi by tasks.registering(Sync::class) {
     val manifest = providers.fileContents(layout.projectDirectory.file("server-assets/minigames/plugins.json")).asText.get()
     val plugins = groovy.json.JsonSlurper().parseText(manifest) as List<*>
     for (entry in plugins) from(zipTree(pluginCache.file((entry as Map<*, *>)["file"] as String)))
-    include("io/github/a5h73y/parkour/**", "dev/yours4nty/**", "net/xtb7/jumpPad/**", "de/leonhard/storage/**")
+    include("io/github/a5h73y/parkour/**", "tntrun/**", "spleef/**", "net/xtb7/jumpPad/**", "de/leonhard/storage/**")
     into(layout.buildDirectory.dir("minigame-api"))
 }
 
@@ -38,9 +50,9 @@ dependencies {
     implementation("com.nimbusds:oauth2-oidc-sdk:11.38.2")
     implementation("io.nayuki:qrcodegen:1.8.0")
     implementation("com.modernmt.text:profanity-filter:1.0.1") // Multilingual chat moderation vocabulary
-    compileOnly("io.papermc.paper:paper-api:26.2.build.119-stable")
+    compileOnly(paperApi)
     compileOnly("maven.modrinth:worldedit:YFnqiUlL") // Official WorldEdit Bukkit 7.4.6
-    testImplementation("io.papermc.paper:paper-api:26.2.build.119-stable")
+    testImplementation(paperApi)
     testImplementation("maven.modrinth:worldedit:YFnqiUlL")
     testImplementation(platform("org.junit:junit-bom:6.0.1"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -78,7 +90,8 @@ tasks {
     }
 
     processResources {
-        val props = mapOf("version" to version)
+        val props = mapOf("version" to version, "minecraftVersion" to minecraftVersion)
+        inputs.properties(props)
         filesMatching("plugin.yml") {
             expand(props)
         }

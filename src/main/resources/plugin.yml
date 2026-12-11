@@ -1,9 +1,9 @@
 name: Hill175
 version: '${version}'
 main: org.thehill.hill175.Hill175Plugin
-api-version: '26.2'
+api-version: '${minecraftVersion}'
 load: POSTWORLD
-softdepend: [floodgate, Geyser-Spigot, WorldEdit, LuckPerms, FlashbackServer, BlockParty, Parkour, MinigamesCore, JumpPad]
+softdepend: [floodgate, Geyser-Spigot, WorldEdit, LuckPerms, FlashbackServer, BlockParty, Parkour, TNTRun_reloaded, Spleef_reloaded, JumpPad]
 authors: [The Hill School]
 description: "Hill: Minecraft Edition competition server"
 commands:
@@ -43,6 +43,9 @@ commands:
   leave:
     description: Leave your minigame or queue
     usage: /leave
+  play:
+    description: Open the Minigames menu or join a minigame
+    usage: /play [game]
   hub:
     description: Return to the exhibition hub
     usage: /hub

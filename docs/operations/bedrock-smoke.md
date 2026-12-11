@@ -6,12 +6,27 @@ accounts without requiring a separate Java account. Two independent game servers
 are unnecessary for this setup. See the [official Geyser overview](https://geysermc.org/)
 and [Floodgate setup](https://geysermc.org/wiki/floodgate/setup/).
 
-The deployment manifest pins **Geyser 2.12.1 build 1318**, **Floodgate 2.2.5
-build 141**, **ViaVersion and ViaBackwards 5.12.2**, and Paper **26.2**. ViaVersion provides the
-Java 26.3 protocol required by the bridge; ViaBackwards lets older Java clients join the same world. The [pinned Geyser source](https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2)
-uses configuration schema 12 and accepts `both` or `nethernet` transport.
+The [bridge manifest](../../server-assets/bedrock-manifest.json) pins **Geyser 2.12.2
+build 1333**, **Floodgate 2.2.5 build 141**, **ViaVersion-Early mc26.4-6**, and **ViaBackwards 5.12.3**.
+The pinned Geyser build accepts **Bedrock 26.40–26.70** and emulates a **Java 26.3**
+client, as shown by its [protocol registrations](https://github.com/GeyserMC/Geyser/blob/52e8a8ae5e476e8bd41b16c7b961c8e005c774ea/core/src/main/java/org/geysermc/geyser/network/bedrock/GameProtocol.java)
+and [MCProtocolLib dependency](https://github.com/GeyserMC/Geyser/blob/52e8a8ae5e476e8bd41b16c7b961c8e005c774ea/gradle/libs.versions.toml).
+See also [Geyser’s supported versions and ViaVersion setup](https://geysermc.org/wiki/geyser/supported-versions/).
+
+**The shared Java/Bedrock server remains on Paper 26.2.** The server-side
+[ViaVersion-Early release](https://github.com/AshleyThew/ViaVersion-Early/releases/tag/mc26.4-6)
+accepts vanilla Java 26.4 (protocol 778) and Geyser's 26.3 connection. It is an
+unofficial fork installed **instead of** upstream ViaVersion, under the same plugin
+name. Keep ViaBackwards for older clients. When upstream adds 26.4, the installer
+also accepts its regular pinned releases. Once the updated pins are on `origin/main`, use
+`.\ops\deploy-mctest.ps1 -BedrockOnly` on the school network to update the
+shared server's bridge without replacing its Paper core or worlds.
+
+Geyser uses configuration schema 12 and accepts `both` or `nethernet` transport.
 The smoke fixture uses `both`, loopback binds and disabled STUN discovery.
-The manifest records immutable download URLs and SHA-256.
+On December 10, 2026, loopback discovery on Paper 26.2 build 119 advertised
+Bedrock **26.70** (protocol **2259**) and rejected an unsigned NetherNet offer
+with HTTP 401. The gameplay fixture below exercises an older supported client.
 
 ## Run the script
 
@@ -55,7 +70,7 @@ forms. Its `1.26.51` packet schema is protocol 2193; its login reports game
 version `1.26.52`, which the pinned Geyser source maps to that same codec.
 Clientbound item display data is not echoed as a serverbound item
 descriptor; those encodings differ in current Bedrock. Inventory actions use
-server-provided stack IDs. The [pinned Geyser codec](https://github.com/GeyserMC/Geyser/blob/f66329d9d21b3c836edc014fbb9d8312fbe34285/core/src/main/java/org/geysermc/geyser/network/bedrock/CodecProcessor.java)
+server-provided stack IDs. The [pinned Geyser codec](https://github.com/GeyserMC/Geyser/blob/52e8a8ae5e476e8bd41b16c7b961c8e005c774ea/core/src/main/java/org/geysermc/geyser/network/bedrock/CodecProcessor.java)
 documents the distinction.
 
 ## What the automation measures

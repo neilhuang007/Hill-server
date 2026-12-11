@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGIN = "https://github.com/neilhuang007/Hill-server.git"
-PUBLISHED_PLUGINS = ("BlockParty", "MinigamesCore", "JumpPad", "Parkour")
+PUBLISHED_PLUGINS = ("BlockParty", "TNTRun_reloaded", "Spleef_reloaded", "JumpPad", "Parkour")
 
 
 @unittest.skipUnless(os.name == "posix", "requires Linux flock and Bash")
@@ -84,7 +84,7 @@ class NightlyPluginUpdateTest(unittest.TestCase):
             *InvocationID*) echo test-invocation ;;
             "--user restart "*)
                 if [[ "$(cat "$RUNTIME/plugins/Hill175.jar")" != previous ]]; then
-                    for plugin in BlockParty MinigamesCore JumpPad Parkour; do
+                    for plugin in BlockParty TNTRun_reloaded Spleef_reloaded JumpPad Parkour; do
                         [[ -f "$RUNTIME/plugins/$plugin.jar" ]] || exit 91
                     done
                 fi

@@ -214,11 +214,18 @@ public final class Hill175Plugin extends JavaPlugin {
             return true;
         });
         leaveGame.setTabCompleter((sender, command, alias, args) -> List.of());
+        var playGame = Objects.requireNonNull(getCommand("play"));
+        playGame.setExecutor((sender, command, label, args) -> {
+            if (sender instanceof Player player) minigames.play(player, args);
+            else sender.sendMessage("Use /play in game.");
+            return true;
+        });
+        playGame.setTabCompleter((sender, command, alias, args) -> minigames.complete(args));
         competition.hubTravelBlocked(minigames::blocksTravel);
-        competition.hubInventoryReady(minigames::restoreAfterSignIn);
         if (minigamesConfigured) hubNpcs.minigamesGuide(minigames::open);
         ServerListener serverListener = new ServerListener(this, competition, menus, worlds, gameActivity);
         serverListener.minigameWorld(minigames::ownsWorld);
+        serverListener.minigameCommand(minigames::allowsCommand);
         CommandModule commands = new CommandModule(competition, menus);
 
         PluginManager pluginManager = getServer().getPluginManager();

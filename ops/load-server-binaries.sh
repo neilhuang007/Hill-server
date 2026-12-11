@@ -14,10 +14,10 @@ load_server_binaries() {
     name="${line%%=*}"
     value="${line#*=}"
     case "${name}" in
-      PAPER_URL|JAVA_LINUX_X64_URL|JAVA_WINDOWS_X64_URL|CHUNKY_URL)
+      PAPER_URL|PAPER_26_4_URL|JAVA_LINUX_X64_URL|JAVA_WINDOWS_X64_URL|CHUNKY_URL)
         [[ "${value}" =~ ^https://[A-Za-z0-9._~/%+-]+$ ]] || { echo "Invalid ${name} in ${manifest}" >&2; return 1; }
         ;;
-      PAPER_SHA256|JAVA_LINUX_X64_SHA256|JAVA_WINDOWS_X64_SHA256)
+      PAPER_SHA256|PAPER_26_4_SHA256|JAVA_LINUX_X64_SHA256|JAVA_WINDOWS_X64_SHA256)
         [[ "${value}" =~ ^[0-9a-f]{64}$ ]] || { echo "Invalid ${name} in ${manifest}" >&2; return 1; }
         ;;
       CHUNKY_SHA512)

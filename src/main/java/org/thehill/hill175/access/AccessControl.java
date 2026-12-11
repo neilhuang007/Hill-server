@@ -19,6 +19,7 @@ import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.auth.sso.SsoException;
 import org.thehill.hill175.auth.sso.VerifiedSession;
+import org.thehill.hill175.compat.PaperRuntime;
 
 import java.io.IOException;
 import java.nio.file.Path;
@@ -111,9 +112,7 @@ public final class AccessControl implements Listener, CommandExecutor, TabComple
         store = new AccessStore(file);
     }
     private static String configuredHash(JavaPlugin plugin, Path file) throws IOException {
-        if (plugin.getServer().spigot().getSpigotConfig().getBoolean("commands.log", true)) {
-            throw new IOException("Sensitive authentication requires commands.log=false in spigot.yml.");
-        }
+        PaperRuntime.requirePrivateCommands(plugin.getServer());
         return AdminUnlockKey.load(file.toAbsolutePath().getParent(), System.getenv("HILL175_ADMIN_UNLOCK_SHA256"));
     }
 

@@ -1,0 +1,14 @@
+# JumpPad settings that differ from its defaults. ops/install-minigame-data.py applies them on deploy.
+disable-bstats: true
+disable-update-check: true
+jumppad-materials: [LIGHT_WEIGHTED_PRESSURE_PLATE]
+implicit-jumppads: true
+default-jumppad.vectors.y: 0.75
+default-jumppad.vectors.z: 0.65
+default-jumppad.sound.type: ENTITY_FIREWORK_ROCKET_LAUNCH
+default-jumppad.sound.active: true
+default-jumppad.sound.volume: 0.8
+default-jumppad.sound.pitch: 1.2
+default-jumppad.particles.activated.active: true
+default-jumppad.particles.activated.type: CLOUD
+default-jumppad.particles.activated.count: 12

@@ -1,6 +1,6 @@
 # Hill: Minecraft Edition server smoke test
 
-Run against Minecraft Java Edition 26.2.
+Run the shared-server checklist against Minecraft Java Edition 26.2. For a native 26.4 client, use the separate [Java-only runtime](operations/windows-assets.md#native-java-264); its worlds and installed plugins differ from the cross-play server.
 
 The password steps below apply to controlled development mode. Microsoft SSO
 requires a real Hill tenant; see the [IT setup guide](operations/microsoft-sso-setup.md).

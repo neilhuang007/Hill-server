@@ -1,0 +1,18 @@
+# BlockParty settings that differ from its defaults. ops/install-minigame-data.py applies them on deploy.
+sala-espera.cuenta-atras: 10
+sala-espera.cuenta-atras-llena: 5
+rondas.musica-inicial: 7
+rondas.musica-minima: 2
+rondas.reaccion-inicial: 3
+rondas.reaccion-minima: 1
+rondas.rondas-hasta-minimo: 10
+rondas.memoria.probabilidad: 15
+rondas.memoria.desde-ronda: 4
+suelo.patrones.casillas: 100
+suelo.patrones.franjas: 0
+suelo.patrones.anillos: 0
+suelo.patrones.ajedrez: 0
+suelo.patrones.diagonales: 0
+potenciadores.probabilidad: 20
+potenciadores.tipos.teletransporte: 0
+potenciadores.tipos.empuje: 0

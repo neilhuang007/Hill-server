@@ -5,21 +5,35 @@ param(
     # Server folder to prepare. Default: runtime\server in this checkout.
     [string]$Runtime = '',
     # Download cache for Paper, Chunky and (when needed) Java. Default: beside the server folder.
-    [string]$Assets = ''
+    [string]$Assets = '',
+    [ValidateSet('26.2', '26.4')][string]$MinecraftVersion = '26.2'
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 $Root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-if (-not $Runtime) { $Runtime = Join-Path $Root 'runtime\server' }
+$NativeJava = $MinecraftVersion -eq '26.4'
+if (-not $Runtime) {
+    $Runtime = if ($NativeJava) { Join-Path $Root 'runtime\server-26.4' } else { Join-Path $Root 'runtime\server' }
+}
 $Runtime = [IO.Path]::GetFullPath($Runtime)
 if (-not $Assets) { $Assets = Join-Path (Split-Path -Parent $Runtime) 'assets' }
 $Assets = [IO.Path]::GetFullPath($Assets)
+$NativeMarker = Join-Path $Runtime '.hill-native-paper-26.4'
+if (Test-Path -LiteralPath $NativeMarker -PathType Leaf) {
+    if (-not $NativeJava) { throw 'This is a native 26.4 runtime. Refusing to downgrade its worlds.' }
+} elseif ($NativeJava -and (Test-Path -LiteralPath $Runtime)) {
+    if (@(Get-ChildItem -LiteralPath $Runtime -Force | Where-Object Name -ne 'world-templates').Count) {
+        throw 'Prepare native 26.4 in a separate folder containing only world-templates, not an existing server.'
+    }
+}
 
 function Read-ServerBinaries([string]$Path) {
     $Formats = @{
         PAPER_URL = '^https://[A-Za-z0-9._~/%+-]+$'
         PAPER_SHA256 = '^[0-9a-f]{64}$'
+        PAPER_26_4_URL = '^https://[A-Za-z0-9._~/%+-]+$'
+        PAPER_26_4_SHA256 = '^[0-9a-f]{64}$'
         JAVA_WINDOWS_X64_URL = '^https://[A-Za-z0-9._~/%+-]+$'
         JAVA_WINDOWS_X64_SHA256 = '^[0-9a-f]{64}$'
         CHUNKY_FILENAME = '^[A-Za-z0-9._-]+\.jar$'
@@ -139,6 +153,7 @@ try {
         Write-Host "No lobby map in $LobbyFolder; the plugin keeps an installed lobby or builds its plain one."
     }
 
+    if ($NativeJava) { Set-Content -LiteralPath $NativeMarker -Value $MinecraftVersion }
     New-Item -ItemType Directory -Force -Path $Runtime, $Assets, (Join-Path $Runtime 'plugins') | Out-Null
     $ConnectionPluginInstaller = Join-Path $Root 'ops\install-bedrock.py'
     $ConnectionPluginState = Join-Path $Runtime 'assets\bedrock-managed.json'
@@ -147,9 +162,10 @@ try {
         $ManagedFiles = (Get-Content -LiteralPath $ConnectionPluginState -Raw | ConvertFrom-Json).files
         $PreserveBedrock = $null -ne $ManagedFiles.'plugins/Geyser-Spigot.jar'
     }
+    if ($NativeJava -and $PreserveBedrock) { throw 'The pinned Bedrock bridge does not support native Paper 26.4.' }
     if ($PreserveBedrock) {
         Write-Host 'Preserving the existing Bedrock installation. To update the connection plugins, run ops/install-bedrock.py prepare and install without --java-only, using the existing Bedrock port and settings.'
-    } else {
+    } elseif (-not $NativeJava) {
         & uv run --python 3.13 python $ConnectionPluginInstaller prepare --runtime $Runtime --java-only
         if ($LASTEXITCODE -ne 0) { throw 'Java connection plugin preparation failed.' }
     }
@@ -159,40 +175,48 @@ try {
     $env:JAVA_HOME = $JavaHome
     $env:Path = (Join-Path $JavaHome 'bin') + [IO.Path]::PathSeparator + $env:Path
 
-    & .\gradlew.bat clean test jar
+    & .\gradlew.bat "-PminecraftVersion=$MinecraftVersion" clean test jar
     if ($LASTEXITCODE -ne 0) { throw 'Plugin build or tests failed.' }
 
-    $PaperAsset = Join-Path $Assets 'paper-pinned.jar'
-    Get-VerifiedDownload $Binaries.PAPER_URL $PaperAsset 'SHA256' $Binaries.PAPER_SHA256
+    $PaperKey = if ($NativeJava) { 'PAPER_26_4' } else { 'PAPER' }
+    $PaperAsset = if ($NativeJava) { Join-Path $Assets 'paper-26.4-pinned.jar' } else { Join-Path $Assets 'paper-pinned.jar' }
+    Get-VerifiedDownload $Binaries["${PaperKey}_URL"] $PaperAsset 'SHA256' $Binaries["${PaperKey}_SHA256"]
     Copy-Item -LiteralPath $PaperAsset -Destination (Join-Path $Runtime 'paper.jar') -Force
 
-    $ChunkyFilename = $Binaries.CHUNKY_FILENAME
-    $ChunkyAsset = Join-Path $Assets $ChunkyFilename
-    Get-VerifiedDownload $Binaries.CHUNKY_URL $ChunkyAsset 'SHA512' $Binaries.CHUNKY_SHA512
-
-    Copy-Item -LiteralPath 'build\libs\Hill-server-1.0-SNAPSHOT.jar' -Destination (Join-Path $Runtime 'plugins\Hill175.jar') -Force
-    foreach ($ExistingChunky in Get-ChildItem -LiteralPath (Join-Path $Runtime 'plugins') -Filter '*chunky*.jar' -File -ErrorAction SilentlyContinue) {
-        if ($ExistingChunky.Name -ne $ChunkyFilename) {
-            throw "Unexpected Chunky plugin jar already exists: $($ExistingChunky.FullName). Remove it deliberately before installing pinned $ChunkyFilename."
+    $PluginBuild = if ($NativeJava) { "build\paper-$MinecraftVersion" } else { 'build' }
+    Copy-Item -LiteralPath (Join-Path $PluginBuild 'libs\Hill-server-1.0-SNAPSHOT.jar') -Destination (Join-Path $Runtime 'plugins\Hill175.jar') -Force
+    if ($NativeJava) {
+        (Get-Content -LiteralPath 'server-config\server.properties') -replace '^server-ip=.*', 'server-ip=127.0.0.1' -replace '^server-port=.*', 'server-port=25574' |
+            Set-Content -Encoding Ascii -LiteralPath (Join-Path $Runtime 'server.properties')
+    } else {
+        $ChunkyFilename = $Binaries.CHUNKY_FILENAME
+        $ChunkyAsset = Join-Path $Assets $ChunkyFilename
+        Get-VerifiedDownload $Binaries.CHUNKY_URL $ChunkyAsset 'SHA512' $Binaries.CHUNKY_SHA512
+        foreach ($ExistingChunky in Get-ChildItem -LiteralPath (Join-Path $Runtime 'plugins') -Filter '*chunky*.jar' -File -ErrorAction SilentlyContinue) {
+            if ($ExistingChunky.Name -ne $ChunkyFilename) {
+                throw "Unexpected Chunky plugin jar already exists: $($ExistingChunky.FullName). Remove it deliberately before installing pinned $ChunkyFilename."
+            }
         }
+        Copy-Item -LiteralPath $ChunkyAsset -Destination (Join-Path $Runtime "plugins\$ChunkyFilename") -Force
+        Copy-Item -LiteralPath 'server-config\server.properties' -Destination (Join-Path $Runtime 'server.properties') -Force
     }
-    Copy-Item -LiteralPath $ChunkyAsset -Destination (Join-Path $Runtime "plugins\$ChunkyFilename") -Force
-    Copy-Item -LiteralPath 'server-config\server.properties' -Destination (Join-Path $Runtime 'server.properties') -Force
     Copy-Item -LiteralPath 'server-config\spigot.yml' -Destination (Join-Path $Runtime 'spigot.yml') -Force
     $PluginData = Join-Path $Runtime 'plugins\Hill175'
     New-Item -ItemType Directory -Force -Path $PluginData | Out-Null
     Copy-Item -LiteralPath 'src\main\resources\config.yml' -Destination (Join-Path $PluginData 'config.yml') -Force
     Set-Content -LiteralPath (Join-Path $Runtime 'eula.txt') -Value 'eula=true'
-    if (-not $PreserveBedrock) {
-        & uv run --python 3.13 python $ConnectionPluginInstaller install --runtime $Runtime --java-only
-        if ($LASTEXITCODE -ne 0) { throw 'Java connection plugin installation failed.' }
-    }
-    & uv run --python 3.13 python (Join-Path $Root 'ops/install-campus-recovery.py') install --runtime $Runtime
-    if ($LASTEXITCODE -ne 0) { throw 'Campus recovery dependency installation failed.' }
+    if (-not $NativeJava) {
+        if (-not $PreserveBedrock) {
+            & uv run --python 3.13 python $ConnectionPluginInstaller install --runtime $Runtime --java-only
+            if ($LASTEXITCODE -ne 0) { throw 'Java connection plugin installation failed.' }
+        }
+        & uv run --python 3.13 python (Join-Path $Root 'ops/install-campus-recovery.py') install --runtime $Runtime
+        if ($LASTEXITCODE -ne 0) { throw 'Campus recovery dependency installation failed.' }
 
-    & (Join-Path $Root 'ops\prepare-local-survival-worldgen.ps1') `
-        -Runtime $Runtime `
-        -Manifest (Join-Path $Root 'server-assets\survival-worldgen-manifest.tsv')
+        & (Join-Path $Root 'ops\prepare-local-survival-worldgen.ps1') `
+            -Runtime $Runtime `
+            -Manifest (Join-Path $Root 'server-assets\survival-worldgen-manifest.tsv')
+    }
 
     Write-Host "Prepared local runtime at $Runtime"
     Write-Host 'Paper imports the lobby and hub maps from world-templates\ when it starts.'

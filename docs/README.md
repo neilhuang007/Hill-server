@@ -4,6 +4,7 @@
 - [Build, install, backup and recovery](operations/deployment.md)
 - [Microsoft SSO setup for Hill IT](operations/microsoft-sso-setup.md)
 - [Authentication architecture and limits](architecture/microsoft-sso.md)
+- [Player Q&A: map downloads, friend invites, building, minigames and build approval](operations/player-faq.md)
 - [Player workflow and commands](operations/player-guide.md)
 * [Blueprint requests and campus sync](operations/blueprint-review.md)
 * [Staff incident timeline and visual recordings](operations/incident-replay.md)

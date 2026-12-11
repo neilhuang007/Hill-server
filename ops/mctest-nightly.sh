@@ -19,7 +19,7 @@ replace_jar() {
 }
 
 restart_and_verify() {
-  local invocation logs deadline inspect_minigames=${1:-0}
+  local invocation logs deadline settle= inspect_minigames=${1:-0}
   systemctl --user restart "$unit" || return 1
   invocation=$(systemctl --user show "$unit" -p InvocationID --value) || return 1
   [[ -n "$invocation" ]] || return 1
@@ -28,12 +28,18 @@ restart_and_verify() {
     systemctl --user is-active --quiet "$unit" || return 1
     [[ "$(systemctl --user show "$unit" -p InvocationID --value)" == "$invocation" ]] || return 1
     logs=$(journalctl --user -u "$unit" "_SYSTEMD_INVOCATION_ID=$invocation" -o cat --no-pager |
-      sed -n '/\[Hill175\].*enabled with Microsoft school verification\./p; /Available minigames:/p; /]: Done (/p') || return 1
+      sed -n '/\[Hill175\].*enabled with Microsoft school verification\./p; /Available minigames:/p; /Minigame arena ready in the hub server\./p; /]: Done (/p') || return 1
     if [[ "$logs" == *"[Hill175]"*"enabled with Microsoft school verification."* &&
           "$logs" == *"]: Done ("* ]]; then
       if [[ "$inspect_minigames" == 1 && "$logs" == *"Available minigames:"* ]]; then
         echo "$logs" >&2
         return 1
+      fi
+      # Hill reports its minigames a few seconds after Paper's Done line, and not at all when they are disabled.
+      settle=${settle:-$((SECONDS + 30))}
+      if [[ "$inspect_minigames" == 1 && "$logs" != *"Minigame arena ready in the hub server."* ]] && (( SECONDS < settle )); then
+        sleep 3
+        continue
       fi
       return 0
     fi

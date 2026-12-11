@@ -6,10 +6,16 @@
     "name": "BlockParty"
   },
   {
-    "file": "MinigamesCore-1.0.0.jar",
-    "url": "https://github.com/YourS4nty/MiniGames-Core/releases/download/V1.0/MinigamesCore-1.0.0.jar",
-    "sha256": "093d1c73f898d1f86f87dfe8e32e2f1c392702fd9a8636c8114982476a8a47df",
-    "name": "MinigamesCore"
+    "file": "TNTRun_reloaded-9.34-SNAPSHOT.jar",
+    "url": "https://github.com/steve4744/TNTRun/releases/download/v9.34-SNAPSHOT.142/TNTRun_reloaded-9.34-SNAPSHOT.jar",
+    "sha256": "fd1303753675811992d3391d21e128fe61a28c4c52d035847b37e9b45a4ffae8",
+    "name": "TNTRun_reloaded"
+  },
+  {
+    "file": "Spleef_reloaded-1.4-SNAPSHOT.jar",
+    "url": "https://github.com/steve4744/Spleef/releases/download/v1.4-SNAPSHOT.14/Spleef_reloaded-1.4-SNAPSHOT.jar",
+    "sha256": "cda2bc27304e318080ba37ff173fab9890f98b070b55b7d74b9cd442fbf0cd5a",
+    "name": "Spleef_reloaded"
   },
   {
     "file": "JumpPad-1.1.1-all.jar",

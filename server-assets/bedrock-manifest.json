@@ -1,26 +1,30 @@
 {
   "schema": 1,
-  "checked_on": "2026-12-03",
+  "checked_on": "2026-12-11",
   "java_minecraft": "26.2",
-  "bedrock_minecraft": "26.40-26.66",
+  "bridge_java_minecraft": "26.3",
+  "bedrock_minecraft": "26.40-26.70",
   "sources": [
     "https://geysermc.org/wiki/geyser/supported-versions/",
     "https://geysermc.org/wiki/floodgate/setup/",
-    "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1318",
-    "https://github.com/GeyserMC/Geyser/commit/dad26db885a0a5ef53f244a4e1b635b5f275d7a2",
-    "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2",
-    "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.2"
+    "https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1333",
+    "https://github.com/GeyserMC/Geyser/commit/52e8a8ae5e476e8bd41b16c7b961c8e005c774ea",
+    "https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/141",
+    "https://github.com/AshleyThew/ViaVersion-Early/releases/tag/mc26.4-6",
+    "https://api.github.com/repos/AshleyThew/ViaVersion-Early/releases/assets/858265727",
+    "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.3",
+    "https://api.github.com/repos/ViaVersion/ViaBackwards/releases/assets/788428616"
   ],
   "artifacts": [
     {
       "project": "geyser",
       "plugin_name": "Geyser-Spigot",
-      "version": "2.12.1",
-      "build": 1318,
-      "source_commit": "dad26db885a0a5ef53f244a4e1b635b5f275d7a2",
+      "version": "2.12.2",
+      "build": 1333,
+      "source_commit": "52e8a8ae5e476e8bd41b16c7b961c8e005c774ea",
       "filename": "Geyser-Spigot.jar",
-      "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1318/downloads/spigot",
-      "sha256": "665869e0b9d0a039a2610f5173b80a6ce44e4e1cf7277d9e90e083729d3dc7f8"
+      "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1333/downloads/spigot",
+      "sha256": "619df9192645e3a79f4f5444495f3feb8800224085c101e1f423e7ee7ce30dc7"
     },
     {
       "project": "floodgate",
@@ -35,21 +39,21 @@
     {
       "project": "viaversion",
       "plugin_name": "ViaVersion",
-      "version": "5.12.2",
-      "build": 425626612,
+      "version": "5.13.0-mc26.4-6",
+      "build": 858265727,
+      "source_commit": "05baf6eb15110a49631e809de70dc3eb9c57a6aa",
       "filename": "ViaVersion.jar",
-      "url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar",
-      "sha256": "24e4876fefe73e08a4c87cd6c457ee0916e62dd69656631caf41e26f909d504b"
+      "url": "https://github.com/AshleyThew/ViaVersion-Early/releases/download/mc26.4-6/ViaVersion-5.13.0-mc26.4-SNAPSHOT.jar",
+      "sha256": "e43de7658336a48cc2081797db285dbe7542a54ba3d752a1aec8a10758ac399b"
     },
     {
       "project": "viabackwards",
       "plugin_name": "ViaBackwards",
-      "version": "5.12.2",
-      "build": 682679701,
+      "version": "5.12.3",
+      "build": 788428616,
       "filename": "ViaBackwards.jar",
-      "url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar",
-      "sha256": "9a148a80ea22074f4bd1626cdbe254a4cd998bf44e7ceaff4e285a1b6b35da42"
+      "url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.3/ViaBackwards-5.12.3.jar",
+      "sha256": "181f3aadbd172ddc1819e2114d0c2aeccc640f2f1adf6d92144bfbedf1a96e83"
     }
-  ],
-  "bridge_java_minecraft": "26.3"
+  ]
 }

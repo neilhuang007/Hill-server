@@ -6,12 +6,12 @@
         <meta name="theme-color" content="#171615" />
         <meta name="description" content="How to join The Hill School Minecraft server." />
         <title>Hill: Minecraft Edition</title>
-        <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-        <link rel="stylesheet" href="/home.css" />
-        <script src="/launcher.js" defer></script>
+        <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+        <link rel="stylesheet" href="home.css" />
+        <script src="launcher.js" defer></script>
     </head>
     <body>
-        <main>
+        <main class="campus-home">
             <p class="eyebrow">Hill: Minecraft Edition · Java and Bedrock</p>
             <h1>Join the server</h1>
             <p>Join instructions for the server are on the school portal. Sign in, then open the page for your group.</p>
@@ -19,6 +19,11 @@
                 <a class="download-action" href="https://portals.veracross.com/thehill/student/pages/Minecraft">Student Portal</a>
                 <a class="download-action" href="https://portals.veracross.com/thehill/faculty/pages/Minecraft">Employee Portal</a>
             </div>
+            <section class="tour-feature" aria-labelledby="tour-heading">
+                <h2 id="tour-heading">Fly through campus</h2>
+                <p>Explore The Hill School in 3D, built block by block in Minecraft, right in your browser.</p>
+                <a class="download-action" href="/visit/">Start the flythrough</a>
+            </section>
             <section class="edition-picker" aria-labelledby="launcher-heading">
                 <h2 id="launcher-heading">Don’t have Minecraft?</h2>
                 <p>Hill launcher for Java Edition 26.2</p>
@@ -37,8 +42,61 @@
                 <h3>Official Minecraft editions</h3>
                 <p class="edition-stores">Get <a href="https://www.minecraft.net/en-us/store/minecraft-java-bedrock-edition-pc">Java Edition</a> for Windows, Mac, or Linux, or <a href="https://www.xbox.com/en-US/games/store/minecraft-for-windows/9NBLGGH2JHXJ">Bedrock Edition</a> for Windows. On a phone or tablet, look for Minecraft by Mojang in your app store.</p>
             </section>
-            <p><strong>Save your campus:</strong> After signing in to the server, type <code>/download</code> in Minecraft chat. Accept the terms to get a private link to a Java Edition copy of your own map.</p>
-            <p class="tour-link"><a href="/visit/">Or explore the campus in your browser</a></p>
+            <section class="player-faq" id="player-faq" aria-labelledby="faq-heading">
+                <h2 id="faq-heading">Frequently asked questions</h2>
+                <details>
+                    <summary>What can I do on the server?</summary>
+                    <p><strong>Play minigames.</strong> Race ice boats downhill around Alumni Chapel or try the Athey–Wendell rooftop parkour. Type <code>/hub</code> and choose <strong>Minigames</strong> to play.</p>
+                    <p><strong>Build your campus however you want.</strong> Choose <strong>My Campus</strong> to build in Creative. No approval needed.</p>
+                    <h3>Need ideas?</h3>
+                    <ul>
+                        <li><strong>Alien invasion:</strong> Crash a UFO on the field. Leave crop circles as clues.</li>
+                        <li><strong>Underground Hill:</strong> Dig dorms under the school and ride a minecart to class.</li>
+                        <li><strong>Floating campus:</strong> Put the dining hall on a sky island. Make breakfast a parkour challenge.</li>
+                        <li><strong>Midnight library:</strong> Hide a lost city behind a bookshelf. Leave a map for the next explorer.</li>
+                    </ul>
+                </details>
+                <details class="featured-minigames">
+                    <summary>Which minigames can I play?</summary>
+                    <p>Type <code>/hub</code> and choose <strong>Minigames</strong>.</p>
+                    <ul>
+                        <li><strong>Parkour:</strong> Climb Athey’s ledges and cross the real Athey and Wendell roofs. Sparks mark the next landing on the harder jumps.</li>
+                        <li><strong>F1 Boat Racing:</strong> Follow the clear rails downhill around Alumni Chapel, try the bubble lane, and hit spray plates to briefly obscure your rivals’ view.</li>
+                        <li><strong>Spleef:</strong> Dig the snow out from under your friends on the snow court beside Wendell.</li>
+                        <li><strong>TNT Run:</strong> Keep moving as the floor falls away.</li>
+                        <li><strong>TNT Jump:</strong> Bounce off gold plates and outlast the other jumpers.</li>
+                        <li><strong>Block Party:</strong> Find the called color before the Winter Ball dance floor drops.</li>
+                    </ul>
+                </details>
+                <details>
+                    <summary>How do I download the map?</summary>
+                    <ol>
+                        <li>Open <strong>My Campus</strong> and type <code>/download</code> to save a copy of your campus.</li>
+                        <li>Read the terms. If you agree, choose <strong>Accept</strong> and open your private link within <strong>15 minutes</strong>. If the map isn’t ready yet, refresh the page.</li>
+                        <li>Choose <strong>Download your map (ZIP)</strong>. Extract the <code>world</code> folder into your Java Edition 26.2 <code>saves</code> folder, then open the world in <strong>Singleplayer</strong>.</li>
+                    </ol>
+                    <p>Bedrock players can request a copy too, but the world opens in Java Edition. Keep the link and world private. Offline edits won’t sync back.</p>
+                </details>
+                <details>
+                    <summary>How do I invite a friend to build?</summary>
+                    <p>Once you’re both signed in, open <strong>My Campus</strong>. Type <code>/invite</code> followed by your friend’s Minecraft name, or choose <strong>Hill Menu → Friends → Invite a Friend</strong>.</p>
+                    <p>Your friend selects <strong>Accept &amp; Join</strong> to build on your campus. Next time, they can return through <strong>Friends’ Campuses</strong> without a new invite.</p>
+                </details>
+                <details>
+                    <summary>Can Java and Bedrock players build together?</summary>
+                    <p>Yes. Stay on your own editions and use <strong>Invite a Friend</strong>. You’ll build on the same campus.</p>
+                </details>
+                <details>
+                    <summary>How do I get my build approved?</summary>
+                    <p>Want your build on everyone’s campus? The campus owner can send it to staff for review.</p>
+                    <ol>
+                        <li>On your campus, use the <strong>Send My Build</strong> emerald or type <code>/blueprint send</code>.</li>
+                        <li>Use <strong>Box Corner</strong> at opposite corners, from the lowest block to the highest. Only changes inside the box count.</li>
+                        <li>Choose <strong>Send</strong>. Keep building while staff review it. Approved changes join the shared blueprint and appear on everyone’s campus.</li>
+                    </ol>
+                    <p>Send again to replace a pending request. Use <code>/blueprint cancel</code> to withdraw it without undoing your build.</p>
+                </details>
+            </section>
         </main>
     </body>
 </html>

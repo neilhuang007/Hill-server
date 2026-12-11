@@ -48,6 +48,23 @@ code names a map, a version or an archive: the folder's contents are the selecti
 This helper sets up development sign-in for a demonstration. It is not a school
 SSO or Windows service installer.
 
+## Native Java 26.4
+
+For a local Java-only server, copy the handoff's `world-templates` into a new
+`runtime\server-26.4` folder, then run:
+
+```powershell
+.\ops\prepare-local-runtime.ps1 -MinecraftVersion 26.4
+```
+
+The helper installs Paper **26.4 build 60 (alpha)** and the matching Hill plugin.
+Start it with the command it prints, then join `127.0.0.1:25574` with Java 26.4.
+It uses fresh worlds and development sign-in. It omits the 26.2 survival datapacks,
+Chunky, campus recovery dependencies and protocol translators. The optional hardened
+packet recorder is 26.2-only; leave it disabled. Use the normal 26.2 profile for
+school cross-play: none of the seven pinned survival packs lists 26.4, and the
+[current Geyser bridge](bedrock-smoke.md) needs Java 26.3 protocol support.
+
 ## Changing a map
 
 Stop Paper, move the old folder aside as a backup, and put the new one in its

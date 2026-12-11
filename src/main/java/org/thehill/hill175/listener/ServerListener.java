@@ -83,6 +83,9 @@ import org.bukkit.event.inventory.InventoryPickupItemEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.blueprint.CampusGameCopy;
+import org.thehill.hill175.minigames.arena.CampusArenas;
+import org.thehill.hill175.minigames.plugins.BoatRaceLauncher;
 import org.thehill.hill175.model.Entry;
 import org.thehill.hill175.monitoring.DailyCounters;
 import org.thehill.hill175.ui.MenuModule;
@@ -104,7 +107,7 @@ public final class ServerListener implements Listener {
     private static final String CAMERA_MARKER_TAG = "hill175_camera_marker";
     private static final Set<String> AUTH_COMMANDS = Set.of("hillmenu", "login", "register", "verify", "rules", "help", "admin");
     private static final Set<String> COMPETITION_COMMANDS = Set.of(
-            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "leave", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "staff", "download", "hillreplay", "admin"
+            "hillmenu", "hill175", "h175", "competition", "entry", "team", "party", "invite", "blueprint", "review", "camera", "hub", "lobby", "leave", "play", "rules", "login", "register", "verify", "help", "campus", "campusbackup", "hillstaff", "staff", "download", "hillreplay", "admin"
     );
     private static final Set<Material> TNT_IGNITERS = Set.of(Material.FLINT_AND_STEEL, Material.FIRE_CHARGE);
 
@@ -117,6 +120,7 @@ public final class ServerListener implements Listener {
     private final Set<UUID> survivalDeaths = new HashSet<>();
     private Predicate<World> minigameWorld = world -> false;
     private BiPredicate<Player, String> worldEditCommands = (player, command) -> false;
+    private BiPredicate<Player, String> minigameCommand = (player, command) -> false;
 
     @EventHandler
     public void onCameraChunkLoad(ChunkLoadEvent event) {
@@ -242,6 +246,10 @@ public final class ServerListener implements Listener {
         worldEditCommands = handler;
     }
 
+    public void minigameCommand(BiPredicate<Player, String> predicate) {
+        minigameCommand = predicate;
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent event) {
         if (worldEditCommands.test(event.getPlayer(), event.getMessage())) {
@@ -257,6 +265,9 @@ public final class ServerListener implements Listener {
         if (commandName.equals("help")) {
             event.setCancelled(true);
             competition.sendHelp(event.getPlayer());
+            return;
+        }
+        if (minigameCommand.test(event.getPlayer(), event.getMessage())) {
             return;
         }
         Set<String> allowed = competition.isAuthenticated(event.getPlayer()) ? COMPETITION_COMMANDS : AUTH_COMMANDS;
@@ -342,6 +353,11 @@ public final class ServerListener implements Listener {
         Player player = event.getPlayer();
         if (!competition.isAuthenticated(player)) {
             event.setCancelled(true);
+            return;
+        }
+        if (CampusGameCopy.isProtectedCourse(player.getWorld())
+                || event.getClickedBlock() != null && CampusArenas.isCampusScenery(event.getClickedBlock())) {
+            event.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
             return;
         }
         if (minigameWorld.test(player.getWorld()) || worlds.isSurvivalWorld(player.getWorld())) {
@@ -551,6 +567,10 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent event) {
+        if (CampusGameCopy.isProtectedCourse(event.getBlock().getWorld()) || CampusArenas.isCampusScenery(event.getBlock())) {
+            event.setCancelled(true);
+            return;
+        }
         if (minigameWorld.test(event.getBlock().getWorld()) || worlds.isSurvivalWorld(event.getBlock().getWorld())) {
             return;
         }
@@ -562,6 +582,10 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
+        if (CampusGameCopy.isProtectedCourse(event.getBlockPlaced().getWorld()) || CampusArenas.isCampusScenery(event.getBlockPlaced())) {
+            event.setCancelled(true);
+            return;
+        }
         if (minigameWorld.test(event.getBlockPlaced().getWorld()) || worlds.isSurvivalWorld(event.getBlockPlaced().getWorld())) {
             return;
         }
@@ -812,7 +836,7 @@ public final class ServerListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onVehicleCreate(VehicleCreateEvent event) {
-        if (worlds.isSurvivalWorld(event.getVehicle().getWorld())) {
+        if (worlds.isSurvivalWorld(event.getVehicle().getWorld()) || BoatRaceLauncher.isRaceBoat(event.getVehicle())) {
             return;
         }
         if (competition.entryAt(event.getVehicle().getLocation()).isEmpty()) {

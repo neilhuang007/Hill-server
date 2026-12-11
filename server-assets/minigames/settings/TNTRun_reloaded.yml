@@ -1,0 +1,21 @@
+# TNTRun_reloaded settings that differ from its defaults. ops/install-minigame-data.py applies them on deploy.
+special.BossBarColor: YELLOW
+special.CheckForNewVersion: false
+special.Metrics: false
+gamemode: ADVENTURE
+shop.enabled: false
+freedoublejumps.enabled: true
+freedoublejumps.amount: 5
+commandsonwin: []
+broadcastwinlevel: 1
+parties.enabled: false
+items.vote.use: false
+items.info.use: false
+items.shop.use: false
+items.stats.use: false
+items.heads.use: false
+items.doublejump.use: true
+scoreboard.header: '&e&lTNT GAMES'
+scoreboard.displaydoublejumps: true
+scoreboard.waiting: ['&7Hill Minigames', '&a ', '&fMap: &a{ARENA}', '&fPlayers: &a{PS}/{MPS}', '&b ', '&fStarting in &a{COUNT}s', '&c ', '&eHill: Minecraft Edition', '&e ', '&fDouble Jumps: &6&l{DJ}']
+scoreboard.playing: ['&7Hill Minigames', '&a ', '&fMap: &a{ARENA}', '&fAlive: &a{PS}', '&fOut: &c{LOST}', '&b ', '&fTime left: &a{LIMIT}', '&c ', '&eHill: Minecraft Edition', '&e ', '&fDouble Jumps: &6&l{DJ}']

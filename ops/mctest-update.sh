@@ -2,7 +2,7 @@
 # Update the school LAN server (VM "mctest") in place. Run on the VM as the service user,
 # from the server source checkout, normally through ops/deploy-mctest.ps1:
 #
-#   bash ops/mctest-update.sh [--unit NAME] [--lobby DIR] [--bedrock-pack FILE] [--tests] [--java-offline-passwords]
+#   bash ops/mctest-update.sh [--unit NAME] [--lobby DIR] [--minigame-maps DIR] [--bedrock-pack FILE] [--tests] [--java-offline-passwords]
 #   bash ops/mctest-update.sh --bedrock-only [--bedrock-pack FILE]
 #
 # --bedrock-only updates Geyser, Floodgate, ViaVersion, ViaBackwards, their configs and the Bedrock map pack,
@@ -17,6 +17,7 @@ JAVA_PORT=25565
 BEDROCK_PORT=19132
 PACK_PORT=18789
 LOBBY=""
+MINIGAME_MAPS=""
 BEDROCK_PACK=""
 JAVA_OFFLINE_PASSWORDS=0
 RUN_TESTS=0
@@ -28,6 +29,7 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --unit) UNIT="$2"; shift 2 ;;
     --lobby) LOBBY="$2"; shift 2 ;;
+    --minigame-maps) MINIGAME_MAPS="$2"; shift 2 ;;
     --bedrock-pack) BEDROCK_PACK="$2"; shift 2 ;;
     --map-sha1) MAP_SHA1="$2"; shift 2 ;;
     --tests) RUN_TESTS=1; shift ;;
@@ -192,6 +194,7 @@ fi
 step "Install"
 if [[ "${BEDROCK_ONLY}" == 0 ]]; then
   python3 ops/install-minigame-plugins.py --offline --plugins "${RUNTIME}/plugins"
+  python3 ops/install-minigame-data.py --check --runtime "${RUNTIME}" ${MINIGAME_MAPS:+--maps "${MINIGAME_MAPS}"}
 fi
 log="${RUNTIME}/logs/latest.log"
 previous_log="$(stat -c %i "${log}" 2>/dev/null || echo none)"
@@ -213,6 +216,11 @@ if [[ -n "${LOBBY}" ]]; then
   mkdir -p "${RUNTIME}/world-templates"
   cp -r "${LOBBY}" "${target}"
   echo "Installed the sign-in lobby template."
+fi
+if [[ "${BEDROCK_ONLY}" == 0 ]]; then
+  # Arenas, plugin settings and maps go in while Paper is stopped: TNTRun and Spleef save their arenas when they stop.
+  python3 ops/install-minigame-data.py --runtime "${RUNTIME}" ${MINIGAME_MAPS:+--maps "${MINIGAME_MAPS}"} \
+    --backup "${RUNTIME}/assets/deploy-backups/${stamp}/minigames"
 fi
 python3 ops/install-bedrock.py install --runtime "${RUNTIME}" --port "${BEDROCK_PORT}" \
   --lan-address "${LAN_ADDRESS}" ${BEDROCK_PACK:+--pack "${BEDROCK_PACK}"}
@@ -262,6 +270,12 @@ grep -E 'Installed hill_auth|Campus map pack|Hill175.*(enabled|ready)' "${log}" 
 if [[ "${BEDROCK_ONLY}" == 1 ]]; then
   echo; echo "Deployed the Bedrock layer from ${LOCAL} to ${UNIT}. Previous Bedrock files are under ${RUNTIME}/assets/bedrock-backups."
 else
+  # Hill reports its minigames a few seconds after Paper's Done line, and not at all when they are disabled.
+  for _ in $(seq 1 15); do
+    grep -Eq 'Minigame arena ready in the hub server\.|Available minigames:' "${log}" && break
+    sleep 2
+  done
+  grep -F 'Minigame arena ready in the hub server.' "${log}" || true
   if grep -Fq 'Available minigames:' "${log}"; then
     grep -F 'Available minigames:' "${log}" >&2
     exit 1

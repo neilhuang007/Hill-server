@@ -2,8 +2,9 @@
 # Builds the Bedrock campus map pack here, uploads it with the sign-in lobby, then runs
 # ops/mctest-update.sh on the VM, which pulls, builds, checks settings, installs and verifies.
 #
-#   .\ops\deploy-mctest.ps1                      # jar + lobby + Bedrock pack
+#   .\ops\deploy-mctest.ps1                      # jar with Hill maps + arena data + lobby + Bedrock pack
 #   .\ops\deploy-mctest.ps1 -SkipLobby           # keep the lobby already on the VM
+#   .\ops\deploy-mctest.ps1 -MinigameMaps DIR    # optionally upload extra world templates
 #   .\ops\deploy-mctest.ps1 -BedrockOnly         # only Geyser, Floodgate, ViaVersion, ViaBackwards, configs and the Bedrock pack
 #   .\ops\deploy-mctest.ps1 -CheckOnly           # only test the connection and the checkout
 # The EnableMinigames switch is accepted for compatibility. Campus minigames are enabled by default.
@@ -11,7 +12,9 @@
 param(
     [string]$Lobby = (Join-Path $PSScriptRoot '..\runtime\lobby-red-spawn\hill_auth'),
     [string]$MapAssets = (Join-Path $PSScriptRoot '..\runtime\hill175-bedrock-sim\plugins\Hill175\gallery-assets'),
+    [string]$MinigameMaps,
     [switch]$SkipLobby,
+    [switch]$SkipMinigameMaps,
     [switch]$SkipBedrockPack,
     [switch]$BedrockOnly,
     [switch]$EnableMinigames,
@@ -51,6 +54,17 @@ if (-not $SkipLobby -and -not $BedrockOnly) {
     & pscp.exe @ssh -r -q $Lobby "${target}:$stage/"
     if ($LASTEXITCODE -ne 0) { throw 'Uploading the lobby failed.' }
     $arguments += "--lobby ~/$stage/$(Split-Path $Lobby -Leaf)"
+}
+if ($MinigameMaps -and -not $SkipMinigameMaps -and -not $BedrockOnly) {
+    $maps = @(Get-ChildItem -Directory $MinigameMaps)
+    $broken = @($maps | Where-Object { -not (Test-Path (Join-Path $_.FullName 'level.dat')) -or -not (Test-Path (Join-Path $_.FullName 'region')) })
+    if ($maps.Count -eq 0 -or $broken.Count) { throw "$MinigameMaps must hold one folder per minigame map, each with level.dat and region." }
+    Invoke-Remote "mkdir -p ~/$stage/minigame-maps"
+    foreach ($map in $maps) {
+        & pscp.exe @ssh -r -q $map.FullName "${target}:$stage/minigame-maps/"
+        if ($LASTEXITCODE -ne 0) { throw "Uploading the minigame map $($map.Name) failed." }
+    }
+    $arguments += "--minigame-maps ~/$stage/minigame-maps"
 }
 if (-not $SkipBedrockPack) {
     # Build from the pushed revision, not the working tree, so the pack matches the code on the VM.

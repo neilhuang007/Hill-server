@@ -1,10 +1,12 @@
 # Player workflow
 
+Looking to download your map, invite friends, find something to play or get a build approved? Start with the [player Q&A](player-faq.md).
+
 ## Which version should I launch?
 
-On the Hill School network, join `java.thehill.org` with an unmodified Java Edition release. The server runs **26.2**, but its protocol translators also accept older releases such as **1.21.11** and newer clients through **26.3**. If your launcher defaults to Java **26.4**, select **26.2** under **Installations** in the Minecraft Launcher, or use the Hill player launcher for Windows or Mac. The pinned translator does not support Java 26.4 yet. Use 26.2 for the campus as designed: older clients may show substitute blocks or different menus.
+On the Hill School network, open **Multiplayer → Add Server** in Java Edition **26.4** and enter `java.thehill.org`. No mod, special launcher, or downgrade is needed. If school DNS does not resolve the hostname, use `10.99.47.102:25565` on the school network. Java 26.2 and 26.3 clients can still join the same world, as can older clients such as 1.21.11. The world itself runs on 26.2, so joining with 26.4 does not add 26.4 blocks or features.
 
-For Bedrock Edition, use `bedrock.thehill.org` on port `19132`. Most devices update Bedrock through their store rather than offering Java's version picker. The installed bridge supports Bedrock **26.40–26.66**; if a new store update falls outside that range, the server bridge needs an update too.
+For Bedrock Edition, use `bedrock.thehill.org` on port `19132`. Most devices update Bedrock through their store rather than offering Java's version picker. The school server supports Bedrock **26.40–26.70**, including the current store release.
 
 ## School sign-in
 
@@ -110,15 +112,16 @@ The visit is read-only. `/hub` returns you to the hub. The first time you arrive
 
 ## Play minigames
 
-After signing in, use the **Minigames** guide in the hub. On Java, right click the guide. On Bedrock, use your normal interact control. Choose one of five games.
+After signing in, use the **Minigames** guide in the hub. On Java, right click the guide. On Bedrock, use your normal interact control. You can also type `/play` to see the six games.
 
-* **Spleef**. Use your shovel to remove snow beneath your opponents. The last player standing wins.
-* **TNT Jump**. Step on a pressure plate to launch yourself. Use your spare plates on bare TNT. The starting deck drops after four seconds, and each triggered TNT tile disappears without exploding. Outlast the other players.
-* **TNT Run**. The floor crumbles behind you. Keep moving across three layers and be the last player standing.
-* **Block Party**. Watch the changing floor and listen for the music to stop. Find the called color before the other tiles disappear. Later rounds give you less time to react.
-* **Parkour**. Race through the first ten levels of Parkour Masters by Nordic_Studios. Land on the emerald checkpoint decks in order and reach the gold finish. If you fall, you return to your last checkpoint.
+* **Spleef:** Dig the snow out from under your rivals beside Wendell. Last player standing wins.
+* **TNT Jump:** Use the gold launch plates on the Athey and Wendell courts to clear gaps as the floor disappears.
+* **TNT Run:** Keep moving across the crumbling layers beside Athey or Wendell.
+* **Block Party:** At Athey’s Winter Ball, find the called color before the other tiles drop.
+* **Parkour:** Climb Athey’s masonry ledges and cross the actual rooflines of Athey and Wendell. Sparks point to the next landing. Line up the narrow corner jumps, and take a run-up for the longer gaps. Touch checkpoints in order; if you fall, you restart at the last one.
+* **F1 Boat Racing:** Queue with `/play f1_boats`. At lights out, follow the ice downhill from the Athey–Wendell neighborhood and around Alumni Chapel. Clear rails mark the edge of the road. Try the bubble-water lane or drive over a spray plate to briefly obscure the other drivers’ vision. Pass each marked sector in order. First driver across the checkered line after three laps wins.
 
-Each match takes two to eight players. When the arena is free and at least two players have queued for the same game, a ten second countdown begins. Your inventory switches to an **Exit Queue** barrier. Use it to leave the queue, restore your items and regain access to your personal campus.
+Parkour starts immediately, even if you are the only player online. The other games need at least two players. While waiting in the hub, use the red **Leave Queue** dye or type `/leave` to drop out.
 
 The round takes place in an arena world on the Hill server. Players and spectators return to the hub with their items when the round ends. You can leave early with `/hub` or `/leave`.
 

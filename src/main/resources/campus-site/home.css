@@ -1,5 +1,4 @@
-/* The homepage shares the sign-in and download pages' theme, served from auth/assets at /theme/. */
-@import url("/theme/download.css");
+@import url("theme/download.css");
 
 .join-actions {
     display: flex;
@@ -8,6 +7,28 @@
     margin: 1.5rem 0 3rem;
 }
 .join-actions .download-action { margin-top: 0; }
+.tour-feature {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-end;
+    min-height: 20rem;
+    margin-bottom: 3rem;
+    padding: clamp(1.5rem, 5vw, 2.5rem);
+    border: 2px solid #000;
+    background: linear-gradient(#0000 15%, #000000e0 75%), url("site-assets/campus-garden.png") center / cover, #2b2928;
+    box-shadow: 0 0 0 1px #3d3938;
+}
+.tour-feature h2 {
+    margin: 0 0 .75rem;
+    color: #fff;
+    font: normal clamp(2rem, 6vw, 3rem)/1 MinecraftTen, sans-serif;
+    letter-spacing: -.015em;
+    text-transform: uppercase;
+    text-shadow: 0 3px #000;
+}
+.tour-feature p { max-width: 30rem; color: #fff; }
+.tour-feature .download-action { margin-top: .5rem; padding-inline: 2rem; font-size: 1.125rem; }
 .edition-picker { margin-bottom: 2rem; }
 .edition-picker h2 {
     margin: 0 0 .5rem;
@@ -32,6 +53,53 @@
 #computer-choice label { display: block; margin-top: .5rem; }
 #launcher-platform { padding: .35rem; font: inherit; }
 .platform-guides:has(> section:target) > section:not(:target) { display: none; }
+.campus-home { width: min(calc(100% - 2rem), 67.5rem); }
+.campus-home > :not(.player-faq) { max-width: 40rem; margin-inline: auto; }
+.player-faq { margin-block: 2rem 3rem; }
+.player-faq > h2 {
+    margin: 0 0 1.5625rem;
+    color: #fff;
+    font: normal clamp(2rem, 5vw, 3.5rem)/1 MinecraftTen, sans-serif;
+    letter-spacing: -.015em;
+    text-align: center;
+    text-transform: uppercase;
+}
+.player-faq details { border-top: 1px solid #000; }
+.player-faq details:last-of-type { border-bottom: 1px solid #000; }
+.player-faq summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 3.6875rem;
+    padding: .875rem .125rem;
+    border-top: 1px solid #3d3938;
+    color: #fff;
+    font-weight: bold;
+    text-transform: uppercase;
+    cursor: pointer;
+}
+.player-faq summary::-webkit-details-marker { display: none; }
+.player-faq summary::after {
+    content: "";
+    flex: 0 0 14px;
+    height: 8px;
+    margin-right: 3px;
+    background: currentColor;
+    clip-path: polygon(0 0, 50% 75%, 100% 0, 100% 25%, 50% 100%, 0 25%);
+}
+.player-faq details[open] > summary::after { transform: rotate(180deg); }
+.player-faq summary:hover { text-decoration: underline; }
+.player-faq summary:focus-visible { outline: 2px solid white; outline-offset: -2px; }
+.player-faq details > :not(summary) { max-width: 76ch; }
+.player-faq .featured-minigames > summary { color: #a0e582; }
+.player-faq h3 { color: #fff; font-size: 1.125rem; }
+.player-faq li + li { margin-top: .5rem; }
+.player-faq code { color: #fff; }
+@media (forced-colors: active) {
+    .player-faq summary::after { background: ButtonText; }
+}
+.player-faq .tour-link { margin-top: 1.5rem; }
 .tour-link { font-size: .875rem; }
 .tour-link a, .edition-stores a, .platform-guides a { color: #86d562; }
 .tour-link a:hover, .edition-stores a:hover, .platform-guides a:hover { color: #a0e582; }
