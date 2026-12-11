@@ -18,8 +18,8 @@ public enum CampusGameCopy {
     TNT_JUMP("hill175_quad_jump", 1),
     SPLEEF("hill175_quad_spleef", 1),
     BLOCK_PARTY("hill175_quad_party", 1),
-    PARKOUR("hill175_campus_parkour", 4),
-    GRAND_PRIX("hill175_campus_grand_prix", 4);
+    PARKOUR("hill175_campus_parkour", 5),
+    GRAND_PRIX("hill175_campus_grand_prix", 5);
 
     private static final String MARKER = "hill175-game-copy.txt";
     private static final Pattern CAMPUS_RELEASE = Pattern.compile("campus-context-v(\\d+)-2x");

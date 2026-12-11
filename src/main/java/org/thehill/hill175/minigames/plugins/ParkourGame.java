@@ -48,7 +48,7 @@ import org.thehill.hill175.minigames.arena.ParkourCourse;
 import org.thehill.hill175.ui.InstructionText;
 
 public final class ParkourGame implements Listener {
-    private static final String COURSE = "hill175_campus_rooftops_v4";
+    public static final String COURSE = "hill175_campus_rooftops_v4";
     private static final String CREATOR = "Hill175";
     private static final int CHECKPOINT_ITEM_SLOT = 8;
     private static final int CHECKPOINT_ITEM_COOLDOWN_TICKS = 20;

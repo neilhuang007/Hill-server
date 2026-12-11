@@ -31,7 +31,6 @@ public final class ParkourCourse {
     /** Blocks a runner may stray horizontally from the guide line of their section before they are sent back. */
     public static final double WANDER_LIMIT = 14;
 
-    private static final int WORLD_VERSION = 4;
     private static final double TIE_TOLERANCE = 1e-6;
 
     private record Pose(double x, double y, double z, float yaw, float pitch, String name) {}
@@ -75,7 +74,8 @@ public final class ParkourCourse {
         }
         CourseData data = CourseData.read(RESOURCE, HEADER);
         ParkourCourse course = new ParkourCourse(world, data::rows);
-        data.install(world, Objects.requireNonNull(NamespacedKey.fromString("hill175:parkour_course")), WORLD_VERSION);
+        data.install(world, Objects.requireNonNull(NamespacedKey.fromString("hill175:parkour_course")),
+                CampusGameCopy.PARKOUR.layoutVersion());
         return course;
     }
 

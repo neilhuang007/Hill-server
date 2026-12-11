@@ -24,15 +24,18 @@ import org.thehill.hill175.minigames.arena.CourseData.Row;
 
 /**
  * The Hill Grand Prix circuit authored offline (scripts/campus_games) and read from
- * {@code /minigames/grand-prix-v4.tsv.gz}. The shared rows are applied by {@link CourseData}; this class adds the
- * race geometry: centerline, gates, grid, boost pads, DRS, bubble launches and lifts, and the start lamps.
+ * {@code /minigames/grand-prix-v5.tsv.gz}. The shared rows are applied by {@link CourseData}; this class adds the
+ * race geometry: centerline, gates, grid, boost pads, DRS, guided jumps and the start lamps.
+ * <p>A {@code jump id x z y vertex targetY spread ticks} row is one pad cell (surface block {@code y}): a boat on it is
+ * flown to centerline vertex {@code vertex}, at most {@code spread} blocks to either side, and set down on the surface
+ * block at {@code targetY} after {@code ticks} ticks. The Hunt Hill bubble pool and the Bubble Steps are jumps.
  */
 public final class GrandPrixTrack {
     /** Returned by the surface lookups when a column holds no such cell. */
     public static final int NONE = Integer.MIN_VALUE;
     public static final int MAX_GRID = 6;
-    private static final String RESOURCE = "/minigames/grand-prix-v4.tsv.gz";
-    private static final String HEADER = "hill-grand-prix 4 campus-context-v79-2x";
+    private static final String RESOURCE = "/minigames/grand-prix-v5.tsv.gz";
+    private static final String HEADER = "hill-grand-prix 5 campus-context-v79-2x";
     private static final NamespacedKey COURSE_KEY = Objects.requireNonNull(NamespacedKey.fromString("hill175:grand_prix_course"));
     private static final double MAX_STEP_SQUARED = 36;
     private static final double STAGING_BACK = 2;
@@ -66,9 +69,8 @@ public final class GrandPrixTrack {
         }
     }
 
-    public record Launch(int id, int y, double vx, double vy, double vz) { }
-
-    public record Lift(int id, int y0, int y1, double exitX, double exitZ, double centreX, double centreZ) { }
+    /** A guided jump: pad surface {@code y}, landing vertex and surface, lateral spread and flight time. */
+    public record Jump(int id, int y, int vertex, int targetY, double spread, int ticks) { }
 
     /** Nearest centerline vertex and the arc length of the projected position from vertex 0. */
     public record Progress(int vertex, double arc) { }
@@ -92,8 +94,7 @@ public final class GrandPrixTrack {
     private final BlockData activeData;
     private final Map<Cell, BlockData> idleData = new HashMap<>();
     private final List<DrsZone> drsZones;
-    private final Map<Long, Launch> launches;
-    private final Map<Long, Lift> lifts;
+    private final Map<Long, Jump> jumps;
     private final List<List<Cell>> lamps;
 
     private GrandPrixTrack(World world, CourseData data) {
@@ -128,8 +129,7 @@ public final class GrandPrixTrack {
         readIdleData(data);
         surfaces = readSurfaces(data, padCells);
         drsZones = readDrs(data);
-        launches = readLaunches(data);
-        lifts = readLifts(data);
+        jumps = readJumps(data, count);
         lamps = readLamps(data);
     }
 
@@ -181,26 +181,48 @@ public final class GrandPrixTrack {
 
     public boolean onTrack(int x, int z) { return surfaces.containsKey(key(x, z)); }
 
-    /** Track, landing, pad, launch or lift cell. */
+    /** Track, landing, pad or jump cell. */
     public boolean inPlay(int x, int z) {
         long key = key(x, z);
-        return surfaces.containsKey(key) || launches.containsKey(key) || lifts.containsKey(key);
+        return surfaces.containsKey(key) || jumps.containsKey(key);
     }
 
-    /** Like {@link #surface} but launch pools count with their water surface and lifts with their foot. */
+    /** Like {@link #surface} but jump pads (such as a bubble pool) count with their own surface. */
     public int reference(int x, int z, double y) {
-        long key = key(x, z);
         int best = surface(x, z, y);
-        Launch launch = launches.get(key);
-        if (launch != null) best = best == NONE ? launch.y() : nearest(best, new int[] {launch.y()}, y - 1);
-        Lift lift = lifts.get(key);
-        if (lift != null) best = best == NONE ? lift.y0() : nearest(best, new int[] {lift.y0()}, y - 1);
+        Jump jump = jumps.get(key(x, z));
+        if (jump != null) best = best == NONE ? jump.y() : nearest(best, new int[] {jump.y()}, y - 1);
         return best;
     }
 
     public PadCell pad(int x, int z) { return padCells.get(key(x, z)); }
-    public Launch launch(int x, int z) { return launches.get(key(x, z)); }
-    public Lift lift(int x, int z) { return lifts.get(key(x, z)); }
+    public Jump jump(int x, int z) { return jumps.get(key(x, z)); }
+
+    // ---- centerline frame ----
+
+    /** Unit direction of travel at a centerline vertex, as {@code {dx, dz}}. */
+    public double[] direction(int vertex) {
+        int count = cx.length;
+        int v = Math.floorMod(vertex, count);
+        double dx = cx[(v + 1) % count] - cx[Math.floorMod(v - 1, count)];
+        double dz = cz[(v + 1) % count] - cz[Math.floorMod(v - 1, count)];
+        double length = Math.hypot(dx, dz);
+        return new double[] {dx / length, dz / length};
+    }
+
+    /** Signed offset of {@code (x, z)} from the centerline at {@code vertex}, positive to the left of travel. */
+    public double lateral(int vertex, double x, double z) {
+        int v = Math.floorMod(vertex, cx.length);
+        double[] t = direction(v);
+        return (x - cx[v]) * t[1] - (z - cz[v]) * t[0];
+    }
+
+    /** The point {@code lateral} blocks to the left of the centerline at {@code vertex}, as {@code {x, z}}. */
+    public double[] point(int vertex, double lateral) {
+        int v = Math.floorMod(vertex, cx.length);
+        double[] t = direction(v);
+        return new double[] {cx[v] + t[1] * lateral, cz[v] - t[0] * lateral};
+    }
 
     private static int nearest(int first, int[] heights, double target) {
         int best = first;
@@ -557,42 +579,27 @@ public final class GrandPrixTrack {
         return List.copyOf(list);
     }
 
-    private static Map<Long, Launch> readLaunches(CourseData data) {
-        Map<Long, Launch> launches = new HashMap<>();
-        each(data, "launch", row -> {
-            Launch launch = new Launch(row.i(0), row.i(3), row.d(4), row.d(5), row.d(6));
-            if (launches.put(key(row.i(1), row.i(2)), launch) != null) {
-                throw new IllegalStateException("Grand Prix launch cell " + row.i(1) + "," + row.i(2) + " is listed twice");
+    private static Map<Long, Jump> readJumps(CourseData data, int vertices) {
+        Map<Integer, Jump> byId = new HashMap<>();
+        Map<Long, Jump> cells = new HashMap<>();
+        each(data, "jump", row -> {
+            Jump jump = new Jump(row.i(0), row.i(3), row.i(4), row.i(5), row.d(6), row.i(7));
+            if (jump.vertex() < 0 || jump.vertex() >= vertices) {
+                throw new IllegalStateException("Grand Prix jump " + jump.id() + " lands at vertex " + jump.vertex() + " of " + vertices);
+            }
+            if (jump.ticks() < 8 || jump.ticks() > 80 || !(jump.spread() >= 0)) {
+                throw new IllegalStateException("Grand Prix jump " + jump.id() + " needs 8..80 ticks and a spread >= 0");
+            }
+            Jump first = byId.putIfAbsent(jump.id(), jump);
+            if (first != null && (first.vertex() != jump.vertex() || first.targetY() != jump.targetY()
+                    || first.spread() != jump.spread() || first.ticks() != jump.ticks())) {
+                throw new IllegalStateException("Grand Prix jump " + jump.id() + " cells disagree on their landing");
+            }
+            if (cells.put(key(row.i(1), row.i(2)), jump) != null) {
+                throw new IllegalStateException("Grand Prix jump cell " + row.i(1) + "," + row.i(2) + " is listed twice");
             }
         });
-        return Map.copyOf(launches);
-    }
-
-    private static Map<Long, Lift> readLifts(CourseData data) {
-        Map<Integer, List<Row>> byId = new LinkedHashMap<>();
-        each(data, "lift", row -> byId.computeIfAbsent(row.i(0), ignored -> new ArrayList<>()).add(row));
-        Map<Long, Lift> lifts = new HashMap<>();
-        byId.forEach((id, rows) -> {
-            Row first = rows.getFirst();
-            double sumX = 0;
-            double sumZ = 0;
-            for (Row row : rows) {
-                if (row.i(3) != first.i(3) || row.i(4) != first.i(4) || row.d(5) != first.d(5) || row.d(6) != first.d(6)) {
-                    throw new IllegalStateException("Grand Prix lift " + id + " columns disagree on y0, y1 or exit direction");
-                }
-                sumX += row.i(1) + 0.5;
-                sumZ += row.i(2) + 0.5;
-            }
-            if (first.i(4) <= first.i(3)) throw new IllegalStateException("Grand Prix lift " + id + " needs y1 > y0");
-            if (first.d(5) == 0 && first.d(6) == 0) throw new IllegalStateException("Grand Prix lift " + id + " needs an exit direction");
-            Lift lift = new Lift(id, first.i(3), first.i(4), first.d(5), first.d(6), sumX / rows.size(), sumZ / rows.size());
-            for (Row row : rows) {
-                if (lifts.put(key(row.i(1), row.i(2)), lift) != null) {
-                    throw new IllegalStateException("Grand Prix lift cell " + row.i(1) + "," + row.i(2) + " is listed twice");
-                }
-            }
-        });
-        return Map.copyOf(lifts);
+        return Map.copyOf(cells);
     }
 
     private static List<List<Cell>> readLamps(CourseData data) {

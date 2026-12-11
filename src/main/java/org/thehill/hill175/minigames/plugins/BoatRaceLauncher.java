@@ -36,10 +36,10 @@ import org.bukkit.util.Vector;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.Cell;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.DrsZone;
-import org.thehill.hill175.minigames.arena.GrandPrixTrack.Launch;
-import org.thehill.hill175.minigames.arena.GrandPrixTrack.Lift;
+import org.thehill.hill175.minigames.arena.GrandPrixTrack.Jump;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.PadCell;
 import org.thehill.hill175.minigames.arena.GrandPrixTrack.Progress;
+import org.thehill.hill175.minigames.leaderboard.GrandPrixRecords;
 import org.thehill.hill175.ui.InstructionText;
 
 import java.util.ArrayList;
@@ -49,6 +49,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
@@ -78,14 +79,20 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     private static final int DRS_GAP = TICKS_PER_SECOND;
     private static final int DRS_WINDOW = 30 * TICKS_PER_SECOND;
     private static final int DRS_PERIOD = 6;
-    private static final int LAUNCH_COOLDOWN = 25;
-    private static final double LAUNCH_REACH = 1.6;
-    private static final int LIFT_COOLDOWN = 30;
-    // Underwater the client keeps (vy - 0.04) * 0.75 of a pushed speed, so 1.0 climbs about 0.72 blocks a tick:
-    // a 24-block shaft takes about 33 ticks, well inside the 60-tick underwater ejection.
-    private static final double LIFT_PUSH = 1.0;
-    private static final double LIFT_POP = 0.6;
-    private static final int LIFT_MAX_TICKS = 52;
+    // Guided jumps (the Hunt Hill bubble pool and the Bubble Steps): the clock re-sends the planned arc every tick,
+    // so a jump lands where scripts/campus_games planned it whatever the boat's speed, paddling or edition. Keep these
+    // in step with gp_build.py, which flies every pad cell this way before it exports the course.
+    private static final double JUMP_REACH = 1.6;
+    private static final int JUMP_COOLDOWN = 10;
+    private static final int JUMP_LEAD = 1;
+    private static final int JUMP_SETTLE = 4;
+    private static final double JUMP_GRAVITY = 0.05;
+    private static final double JUMP_CENTERING = 0.5;
+    private static final double CLIENT_GRAVITY = 0.04;
+    private static final double AIR_DRAG = 0.9;
+    // Momentum given back on landings and pads follows the track more than the boat's own slide, so it never
+    // throws a driver into the barrier.
+    private static final double COURSE_PULL = 0.75;
     private static final int MIN_AIR_TICKS = 4;
     private static final double LAUNCH_LANDING_SPEED = 1.7;
     private static final double LANDING_CAP = 2.6;
@@ -97,6 +104,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
 
     private final JavaPlugin plugin;
     private final World world;
+    private final GrandPrixRecords records;
     private final Map<UUID, Driver> drivers = new LinkedHashMap<>();
     private final BukkitTask preparation;
     private Location hub;
@@ -113,13 +121,14 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     private int lampsLit;
     private double fastestLap;
 
-    public BoatRaceLauncher(JavaPlugin plugin, World raceWorld, Location hub) {
+    public BoatRaceLauncher(JavaPlugin plugin, World raceWorld, Location hub, GrandPrixRecords records) {
         if (!MinigameWorlds.BOAT_WORLD.equals(raceWorld.getName()) || raceWorld.equals(hub.getWorld())) {
             throw new IllegalArgumentException(NAME + " needs its own circuit world");
         }
         if (!plugin.isEnabled()) throw new IllegalStateException(NAME + " requires an enabled plugin");
         this.plugin = plugin;
         this.world = raceWorld;
+        this.records = Objects.requireNonNull(records, "records");
         this.hub = hub.clone();
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
         preparation = plugin.getServer().getScheduler().runTask(plugin, this::prepare);
@@ -204,8 +213,8 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         if (playing() >= MIN_DRIVERS && startAt == 0) startAt = tick + COUNTDOWN;
         tell(player, NAME + ": " + track.laps() + " laps. You board when the lights go out. Pass every gate in order and"
                 + " stay on the ice; if you leave the track you are put back at the last gate. /leave retires.", NamedTextColor.AQUA);
-        tell(player, "Blue lanes on the road boost you, DRS opens when you tail a rival, and bubble pools and lifts launch you.",
-                NamedTextColor.AQUA);
+        tell(player, "Blue lanes on the road boost you, DRS opens when you tail a rival, and the Hunt Hill bubble pool and the"
+                + " striped Bubble Steps pads jump you up to the Skyway: drive straight over every pad.", NamedTextColor.AQUA);
         return JoinResult.success();
     }
 
@@ -390,6 +399,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         double lap = at - driver.lapStart;
         driver.lapStart = at;
         announceLap(driver, lap);
+        records.recordLap(driver.player.getUniqueId(), driver.player.getName(), lap);
         if (driver.completedLaps < track.laps()) return false;
         arrivals.add(new Finish(driver, at));
         return true;
@@ -412,6 +422,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         Driver driver = arrival.driver();
         if (drivers.get(driver.player.getUniqueId()) != driver) return;
         String time = clock(arrival.ticks());
+        records.recordFinish(driver.player.getUniqueId(), driver.player.getName(), arrival.ticks(), driver.bestLap);
         int place = ++finishes;
         if (place == 1) endsAt = Math.min(endsAt, tick + FINISH_GRACE);
         String result = driver.player.getName() + (place == 1 ? " wins the " + NAME + " in " : " finishes P" + place + " in ") + time + "!";
@@ -426,8 +437,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     private void steer(Driver driver, Location now) {
         boolean grounded = grounded(now);
         Vector landing = trackAir(driver, now, grounded);
-        Vector push = lift(driver, now);
-        if (push == null) push = launch(driver, now);
+        Vector push = jump(driver, now, grounded);
         if (push == null) push = landing;
         if (push == null) push = boostPad(driver, now, grounded);
         if (push == null) push = drs(driver, now, grounded);
@@ -451,13 +461,22 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         int airTicks = driver.airTicks;
         boolean launched = driver.launched;
         driver.airTicks = 0;
-        driver.launched = false;
+        if (driver.flight == null) driver.launched = false;
         driver.groundSpeed += (driver.speed - driver.groundSpeed) * SMOOTHING;
         if (airTicks < MIN_AIR_TICKS) return null;
         double dropped = Math.max(0, driver.airStartY - now.getY());
         double kept = launched ? LAUNCH_LANDING_SPEED : driver.airSpeed * 0.97 + 0.03 * dropped;
         double target = Math.min(LANDING_CAP, Math.max(driver.speed, kept));
-        return target > driver.speed ? heading(driver, now).multiply(target) : null;
+        return target > driver.speed ? courseHeading(driver, now).multiply(target) : null;
+    }
+
+    /** The travel direction pulled toward the track's own direction, unless the boat is going the wrong way. */
+    private Vector courseHeading(Driver driver, Location now) {
+        Vector travel = heading(driver, now);
+        double[] course = track.direction(driver.vertex);
+        if (travel.getX() * course[0] + travel.getZ() * course[1] <= 0) return travel;
+        return new Vector(course[0] * COURSE_PULL + travel.getX() * (1 - COURSE_PULL), 0,
+                course[1] * COURSE_PULL + travel.getZ() * (1 - COURSE_PULL)).normalize();
     }
 
     private Vector boostPad(Driver driver, Location now, boolean grounded) {
@@ -470,7 +489,7 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         driver.player.playSound(now, Sound.ENTITY_FIREWORK_ROCKET_BLAST, 1f, 1f);
         world.spawnParticle(Particle.FIREWORK, now.getX(), now.getY() + 0.5, now.getZ(), 12, 0.4, 0.2, 0.4, 0.05);
         double target = Math.clamp(Math.max(driver.speed + 0.55, 2.3), 0, 3.0);
-        return target > driver.speed ? heading(driver, now).multiply(target) : null;
+        return target > driver.speed ? courseHeading(driver, now).multiply(target) : null;
     }
 
     private void detectDrs(Driver driver, List<Driver> order) {
@@ -505,31 +524,40 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         return target > driver.speed ? heading(driver, now).multiply(target) : null;
     }
 
-    private Vector launch(Driver driver, Location now) {
-        Launch launch = track.launch(now.getBlockX(), now.getBlockZ());
-        if (launch == null || tick < driver.launchReadyAt || now.getY() > launch.y() + LAUNCH_REACH) return null;
-        driver.launchReadyAt = tick + LAUNCH_COOLDOWN;
-        driver.launched = true;
-        return new Vector(launch.vx(), launch.vy(), launch.vz());
-    }
-
-    private Vector lift(Driver driver, Location now) {
-        Lift lift = track.lift(now.getBlockX(), now.getBlockZ());
-        if (lift == null) {
-            driver.liftTicks = 0;
+    /**
+     * Starts a guided jump when the boat reaches a jump pad, then returns the velocity for this tick of its flight. The
+     * flight aims at the jump's landing vertex, at half the boat's lateral offset, and follows a parabola: every tick
+     * the plugin sends the velocity that, after the client's own drag and gravity, moves the boat one planned step.
+     */
+    private Vector jump(Driver driver, Location now, boolean grounded) {
+        Flight flight = driver.flight;
+        if (flight == null) {
+            Jump jump = track.jump(now.getBlockX(), now.getBlockZ());
+            if (jump == null || tick < driver.jumpReadyAt || now.getY() > jump.y() + JUMP_REACH) return null;
+            flight = driver.flight = plan(driver, now, jump);
+            driver.launched = true;
+            driver.player.playSound(now, Sound.ENTITY_FIREWORK_ROCKET_LAUNCH, 1f, 1.2f);
+            world.spawnParticle(Particle.SPLASH, now.getX(), now.getY() + 0.3, now.getZ(), 30, 0.6, 0.2, 0.6, 0.1);
+            world.spawnParticle(Particle.BUBBLE_POP, now.getX(), now.getY() + 0.3, now.getZ(), 16, 0.5, 0.3, 0.5, 0.05);
+        }
+        flight.step++;
+        if (flight.step > flight.ticks || (grounded && flight.step > JUMP_SETTLE)) {
+            driver.flight = null;
+            driver.jumpReadyAt = tick + JUMP_COOLDOWN;
             return null;
         }
-        double y = now.getY();
-        if (y < lift.y0() - 0.5 || y > lift.y1() + 2) return null;
-        if (y < lift.y1() - 0.3 && driver.liftTicks < LIFT_MAX_TICKS) {
-            driver.liftTicks++;
-            return new Vector((lift.centreX() - now.getX()) * 0.12, LIFT_PUSH, (lift.centreZ() - now.getZ()) * 0.12);
-        }
-        if (tick < driver.liftReadyAt) return null;
-        driver.liftReadyAt = tick + LIFT_COOLDOWN;
-        driver.liftTicks = 0;
-        driver.launched = true;
-        return new Vector(lift.exitX() * 1.05, LIFT_POP, lift.exitZ() * 1.05);
+        double rise = flight.rise - JUMP_GRAVITY * (flight.step - 1) + CLIENT_GRAVITY;
+        return new Vector(flight.stepX / AIR_DRAG, rise, flight.stepZ / AIR_DRAG);
+    }
+
+    private Flight plan(Driver driver, Location now, Jump jump) {
+        double startX = now.getX() + driver.smoothX * JUMP_LEAD;
+        double startZ = now.getZ() + driver.smoothZ * JUMP_LEAD;
+        double lateral = Math.clamp(track.lateral(driver.vertex, now.getX(), now.getZ()) * JUMP_CENTERING, -jump.spread(), jump.spread());
+        double[] target = track.point(jump.vertex(), lateral);
+        int ticks = jump.ticks();
+        double rise = (jump.targetY() + 1 - now.getY()) / ticks + JUMP_GRAVITY * (ticks - 1) / 2;
+        return new Flight((target[0] - startX) / ticks, (target[1] - startZ) / ticks, rise, ticks);
     }
 
     private static void apply(Driver driver, Vector velocity) {
@@ -554,11 +582,12 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         boolean inPlay = track.inPlay(x, z);
         int reference = track.reference(x, z, now.getY());
         if (inPlay && reference != GrandPrixTrack.NONE) driver.lastReference = reference;
+        boolean airborne = driver.launched || driver.flight != null;
         driver.offTicks = inPlay ? 0 : driver.offTicks + 1;
-        if (driver.offTicks >= (driver.launched ? OFF_COURSE_AIR_TICKS : OFF_COURSE_TICKS)) return true;
-        int floor = reference != GrandPrixTrack.NONE ? reference : driver.launched ? GrandPrixTrack.NONE : driver.lastReference;
+        if (driver.offTicks >= (airborne ? OFF_COURSE_AIR_TICKS : OFF_COURSE_TICKS)) return true;
+        int floor = reference != GrandPrixTrack.NONE ? reference : airborne ? GrandPrixTrack.NONE : driver.lastReference;
         if (floor != GrandPrixTrack.NONE && now.getY() < floor - OFF_COURSE_DROP) return true;
-        return driver.boat.isInWater() && track.launch(x, z) == null && track.lift(x, z) == null;
+        return driver.flight == null && driver.boat.isInWater() && track.jump(x, z) == null;
     }
 
     /** Puts the driver in a fresh boat at the respawn pose of the last gate passed; never retires them. */
@@ -811,11 +840,10 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
         double airSpeed;
         double groundSpeed;
         boolean launched;
+        Flight flight;
         int offTicks;
         int lastReference;
-        int liftTicks;
-        long launchReadyAt;
-        long liftReadyAt;
+        long jumpReadyAt;
         long respawnReadyAt;
         long noticeUntil;
         long boostUntil;
@@ -837,8 +865,8 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
             previousVertex = -1;
             airTicks = 0;
             launched = false;
+            flight = null;
             offTicks = 0;
-            liftTicks = 0;
             lastReference = (int) Math.floor(at.getY()) - 1;
             drs = null;
             drsInside = false;
@@ -846,4 +874,20 @@ public final class BoatRaceLauncher implements GameLauncher, Listener {
     }
 
     private record Finish(Driver driver, double ticks) { }
+
+    /** A guided jump in progress: the per-tick horizontal step, the first vertical step and the flight time. */
+    private static final class Flight {
+        final double stepX;
+        final double stepZ;
+        final double rise;
+        final int ticks;
+        int step;
+
+        Flight(double stepX, double stepZ, double rise, int ticks) {
+            this.stepX = stepX;
+            this.stepZ = stepZ;
+            this.rise = rise;
+            this.ticks = ticks;
+        }
+    }
 }

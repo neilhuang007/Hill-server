@@ -19,7 +19,7 @@ enum Minigame {
             List.of("AtheyWinterBall"), List.of("BlockParty")),
     PARKOUR("parkour", "Parkour", Material.LEATHER_BOOTS, "Climb Athey from the Quad: porch scaffold, ridge chimneys and cupola, fire escape, garden walls, then up the Chapel tower.",
             List.of(), List.of("Parkour")),
-    F1_BOATS("f1_boats", "F1 Boat Racing", Material.OAK_BOAT, "The Hill Grand Prix: from Athey down Hunt Hill to the Arts Center, up the Bubble Tower and over the Wendell Skyway.",
+    F1_BOATS("f1_boats", "F1 Boat Racing", Material.OAK_BOAT, "The Hill Grand Prix: from Athey down Hunt Hill to the Arts Center, up the Bubble Steps and over the Wendell Skyway.",
             List.of(), List.of());
 
     final String id;

@@ -18,7 +18,7 @@
 Type `/hub` and choose **Minigames**.
 
 - **Parkour:** Hill Rooftop Run takes you from the Quad up Athey’s porch and along its ridge, through the garden, and onto the Alumni Chapel tower in nine checkpoints. Sparks mark the next landing.
-- **Hill Grand Prix:** Race three laps of ice through campus, using boost pads and DRS zones when you are close behind a rival. Bubble pools launch you, and falling off the track returns you to your last gate in a new boat.
+- **Hill Grand Prix:** Race three laps of ice through campus, using boost pads and DRS zones when you are close behind a rival. The Hunt Hill bubble pool and the striped Bubble Steps pads jump you, and falling off the track returns you to your last gate in a new boat.
 - **Spleef:** Dig the snow out from under your friends on the snow court beside Wendell.
 - **TNT Run:** Keep moving as the floor falls away.
 - **TNT Jump:** Bounce off gold plates and outlast the other jumpers.

@@ -27,12 +27,16 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
+import org.thehill.hill175.blueprint.CampusGameCopy;
 import org.thehill.hill175.competition.CompetitionModule;
+import org.thehill.hill175.minigames.leaderboard.GrandPrixRecords;
+import org.thehill.hill175.minigames.leaderboard.HubLeaderboards;
 import org.thehill.hill175.minigames.plugins.BlockPartyLauncher;
 import org.thehill.hill175.minigames.plugins.BoatRaceLauncher;
 import org.thehill.hill175.minigames.plugins.GameLauncher;
 import org.thehill.hill175.minigames.plugins.JumpPadAccess;
 import org.thehill.hill175.minigames.plugins.MinigameWorlds;
+import org.thehill.hill175.minigames.plugins.ParkourGame;
 import org.thehill.hill175.minigames.plugins.ParkourLauncher;
 import org.thehill.hill175.minigames.plugins.SpleefLauncher;
 import org.thehill.hill175.minigames.plugins.TntJumpPads;
@@ -42,6 +46,7 @@ import org.thehill.hill175.ui.IconMenu;
 import org.thehill.hill175.ui.InstructionText;
 import org.thehill.hill175.world.WorldModule;
 
+import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.HashMap;
@@ -70,6 +75,7 @@ public final class HubMinigames implements Listener, AutoCloseable {
     private static final long LOBBY_DELAY_TICKS = 40L;
     private static final long LEAVE_GRACE_TICKS = 10L;
     private static final long RESTORE_DELAY_TICKS = 2L;
+    private static final String GRAND_PRIX_RECORDS_FILE = "grand-prix-records.tsv";
     private static final Set<InventoryAction> ITEM_DROPS = Set.of(InventoryAction.DROP_ALL_SLOT, InventoryAction.DROP_ONE_SLOT,
             InventoryAction.DROP_ALL_CURSOR, InventoryAction.DROP_ONE_CURSOR, InventoryAction.CLONE_STACK);
 
@@ -89,6 +95,9 @@ public final class HubMinigames implements Listener, AutoCloseable {
     private final JumpPadAccess jumpPads;
     private final TntJumpPads launchPads;
     private final BukkitTask lobbyTask;
+    private final GrandPrixRecords records;
+    private final BukkitTask leaderboardTask;
+    private HubLeaderboards leaderboards;
 
     public HubMinigames(JavaPlugin plugin, CompetitionModule competition, WorldModule worlds, boolean configured) {
         this.plugin = plugin;
@@ -99,12 +108,35 @@ public final class HubMinigames implements Listener, AutoCloseable {
         if (mapWorlds != null) mapWorlds.load();
         forms = configured ? new BedrockForms(plugin) : null;
         menus = configured ? new IconMenu(plugin, forms, this::eligible, competition::participantKey) : null;
+        records = configured ? openGrandPrixRecords() : null;
         if (configured) createLaunchers();
         queue = new MinigameQueue(plugin, launchers, this::eligible, this::send);
         launchPads = launchers.containsKey(Minigame.TNT_JUMP) ? new TntJumpPads(plugin, Minigame.TNT_JUMP.arenas(plugin.getConfig()).stream().filter(mapWorlds::arenaPrepared).toList()) : null;
         jumpPads = launchPads != null ? new JumpPadAccess(plugin, launchPads::owns) : null;
         lobbyTask = configured ? Bukkit.getScheduler().runTaskLater(plugin, this::linkLobbies, LOBBY_DELAY_TICKS) : null;
+        leaderboardTask = configured ? Bukkit.getScheduler().runTask(plugin, this::startLeaderboards) : null;
         plugin.getServer().getPluginManager().registerEvents(this, plugin);
+    }
+
+    /** Grand Prix times only compare within one track layout, so the layout version names the records' course. */
+    private GrandPrixRecords openGrandPrixRecords() {
+        Path file = plugin.getDataFolder().toPath().resolve("minigames").resolve(GRAND_PRIX_RECORDS_FILE);
+        String course = "hill-grand-prix layout " + CampusGameCopy.GRAND_PRIX.layoutVersion();
+        return new GrandPrixRecords(file, course, plugin.getLogger());
+    }
+
+    /** The boards beside the hub spawn: Parkour and the Grand Prix, each only when its game came up. */
+    private void startLeaderboards() {
+        boolean parkour = launchers.containsKey(Minigame.PARKOUR);
+        boolean grandPrix = launchers.containsKey(Minigame.F1_BOATS);
+        if (!parkour && !grandPrix) return;
+        try {
+            leaderboards = new HubLeaderboards(plugin, worlds.hubWorld(), worlds.hubSpawn(),
+                    parkour ? ParkourGame.COURSE : null, grandPrix ? records : null);
+            leaderboards.start();
+        } catch (RuntimeException | LinkageError failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not place the hub leaderboards.", failure);
+        }
     }
 
     private void createLaunchers() {
@@ -125,7 +157,7 @@ public final class HubMinigames implements Listener, AutoCloseable {
             case SPLEEF -> new SpleefLauncher(arenas);
             case BLOCK_PARTY -> new BlockPartyLauncher(plugin, arenas);
             case PARKOUR -> new ParkourLauncher(plugin, mapWorlds.require(MinigameWorlds.PARKOUR_WORLD), worlds.hubSpawn());
-            case F1_BOATS -> new BoatRaceLauncher(plugin, mapWorlds.require(MinigameWorlds.BOAT_WORLD), worlds.hubSpawn());
+            case F1_BOATS -> new BoatRaceLauncher(plugin, mapWorlds.require(MinigameWorlds.BOAT_WORLD), worlds.hubSpawn(), records);
         };
     }
 
@@ -491,6 +523,9 @@ public final class HubMinigames implements Listener, AutoCloseable {
     @Override
     public void close() {
         if (lobbyTask != null) lobbyTask.cancel();
+        if (leaderboardTask != null) leaderboardTask.cancel();
+        closeQuietly("hub leaderboards", leaderboards);
+        closeQuietly("Grand Prix records", records);
         HandlerList.unregisterAll(this);
         playAgain.close();
         queue.close();
@@ -500,7 +535,18 @@ public final class HubMinigames implements Listener, AutoCloseable {
         launchers.clear();
         if (menus != null) menus.close();
         if (forms != null) forms.close();
+        leaderboards = null;
         active.clear();
         returning.clear();
+    }
+
+    /** One part failing to close must not stop the rest of {@link #close()}. */
+    private void closeQuietly(String what, AutoCloseable resource) {
+        if (resource == null) return;
+        try {
+            resource.close();
+        } catch (Exception | LinkageError failure) {
+            plugin.getLogger().log(Level.WARNING, "Could not close the " + what + ".", failure);
+        }
     }
 }
