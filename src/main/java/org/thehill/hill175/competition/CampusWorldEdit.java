@@ -42,7 +42,9 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Pattern;
+
+import static org.thehill.hill175.competition.CampusBuildMaterials.BLOCKED_BLOCKS;
+import static org.thehill.hill175.competition.CampusBuildMaterials.BLOCK_STATE;
 
 public final class CampusWorldEdit implements Listener, AutoCloseable {
     /** One WorldEdit command runs on the server thread, so its size is kept small enough to finish within a few ticks. */
@@ -50,7 +52,6 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
     /** Commands that change blocks may not be repeated faster than this by one player. */
     private static final long WRITE_COOLDOWN_NANOS = java.time.Duration.ofMillis(1_500).toNanos();
     private static final Set<String> WRITE_COMMANDS = Set.of("set", "replace", "walls", "faces", "paste", "undo", "redo");
-    private static final Pattern BLOCK_STATE = Pattern.compile("(?:minecraft:)?[a-z0-9_]+(?:\\[[a-z0-9_]+=[a-z0-9_]+(?:,[a-z0-9_]+=[a-z0-9_]+)*\\])?");
     private static final Map<String, String> PERMISSIONS = Map.ofEntries(
             Map.entry("wand", "worldedit.wand"), Map.entry("pos1", "worldedit.selection.pos"), Map.entry("pos2", "worldedit.selection.pos"),
             Map.entry("size", "worldedit.selection.size"), Map.entry("set", "worldedit.region.set"),
@@ -59,11 +60,6 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
             Map.entry("paste", "worldedit.clipboard.paste"), Map.entry("undo", "worldedit.history.undo.self"),
             Map.entry("redo", "worldedit.history.redo.self"));
     private static final Set<String> SELECTION_COMMANDS = Set.of("size", "set", "replace", "walls", "faces", "copy");
-    private static final Set<String> BLOCKED_BLOCKS = Set.of("minecraft:bedrock", "minecraft:barrier",
-            "minecraft:command_block", "minecraft:chain_command_block", "minecraft:repeating_command_block",
-            "minecraft:structure_block", "minecraft:jigsaw", "minecraft:structure_void", "minecraft:light",
-            "minecraft:spawner", "minecraft:trial_spawner", "minecraft:vault", "minecraft:nether_portal",
-            "minecraft:end_portal", "minecraft:end_portal_frame", "minecraft:end_gateway");
 
     private final JavaPlugin plugin;
     private final CompetitionModule competition;
@@ -95,7 +91,7 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
             player.sendMessage("WorldEdit is not available right now.");
             return true;
         }
-        Entry entry = competition.worldEditEntry(player).orElse(null);
+        Entry entry = competition.editableOwnedCampus(player).orElse(null);
         if (entry == null) {
             player.sendMessage("WorldEdit is available only while building in your own campus.");
             return true;
@@ -171,7 +167,7 @@ public final class CampusWorldEdit implements Listener, AutoCloseable {
                 || (action != Action.LEFT_CLICK_BLOCK && action != Action.RIGHT_CLICK_BLOCK)
                 || !plugin.getServer().getPluginManager().isPluginEnabled("WorldEdit")) return;
         Player player = event.getPlayer();
-        Entry entry = competition.worldEditEntry(player).orElse(null);
+        Entry entry = competition.editableOwnedCampus(player).orElse(null);
         if (entry == null) return;
         var actor = BukkitAdapter.adapt(player);
         var session = worldEdit.getSessionManager().get(actor);

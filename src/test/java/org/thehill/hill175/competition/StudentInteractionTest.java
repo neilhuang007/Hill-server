@@ -23,12 +23,14 @@ import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 import org.thehill.hill175.auth.IdentityLinker;
 import org.thehill.hill175.auth.PasswordHasher;
+import org.thehill.hill175.blueprint.BlueprintService;
 import org.thehill.hill175.data.CompetitionStore;
 import org.thehill.hill175.model.Account;
 import org.thehill.hill175.model.BuildRegion;
 import org.thehill.hill175.model.CameraPose;
 import org.thehill.hill175.model.Category;
 import org.thehill.hill175.model.Entry;
+import org.thehill.hill175.party.PartyService;
 import org.thehill.hill175.world.WorldModule;
 
 import java.lang.reflect.Field;
@@ -50,6 +52,46 @@ import static org.mockito.Mockito.*;
 
 class StudentInteractionTest {
     @TempDir Path directory;
+
+    @Test
+    void ownerCommandsRequireTheCurrentCampusAndAnActiveBuildingSession() throws Exception {
+        Fixture fixture = new Fixture("Builder");
+        Player player = fixture.player;
+        CompetitionModule competition = fixture.competition;
+        PartyService parties = mock(PartyService.class);
+        BlueprintService blueprint = mock(BlueprintService.class);
+        competition.personalCampuses(parties, blueprint);
+        Entry entry = fixture.entry();
+        entry.category(Category.PEOPLE);
+        entry.selectedBuildingId("personal-campus");
+        when(parties.personalEntry(player)).thenReturn(Optional.of(entry));
+        when(parties.canBuild(player, entry)).thenReturn(true);
+        when(parties.isOwner(player, entry)).thenReturn(true);
+        when(blueprint.isCampus(fixture.world)).thenReturn(true);
+        when(blueprint.mayChange(player, fixture.world)).thenReturn(true);
+        when(blueprint.isRegistered(entry)).thenReturn(true);
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        fixture.signIn(player);
+        assertEquals(Optional.of(entry), competition.editableOwnedCampus(player));
+
+        when(parties.isOwner(player, entry)).thenReturn(false);
+        assertTrue(competition.canEditEntry(player, entry));
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        when(parties.isOwner(player, entry)).thenReturn(true);
+        when(fixture.world.getName()).thenReturn("another_campus");
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        when(fixture.world.getName()).thenReturn(entry.worldName());
+        when(blueprint.isFrozen(entry)).thenReturn(true);
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        when(blueprint.isFrozen(entry)).thenReturn(false);
+        when(fixture.worlds.isResetting(entry.id())).thenReturn(true);
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        when(fixture.worlds.isResetting(entry.id())).thenReturn(false);
+        competition.sendingBuild(p -> true);
+        assertTrue(competition.editableOwnedCampus(player).isEmpty());
+        competition.sendingBuild(p -> false);
+        assertEquals(Optional.of(entry), competition.editableOwnedCampus(player));
+    }
 
     @Test
     void recoveryPreviewBlocksEditingEvenForAnAuthenticatedBuilder() throws Exception {

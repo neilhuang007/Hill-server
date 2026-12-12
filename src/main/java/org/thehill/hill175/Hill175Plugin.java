@@ -15,6 +15,7 @@ import org.thehill.hill175.access.AccessControl;
 import org.thehill.hill175.auth.sso.MicrosoftSsoService;
 import org.thehill.hill175.auth.sso.SsoConfig;
 import org.thehill.hill175.command.CommandModule;
+import org.thehill.hill175.competition.CampusBuildCommands;
 import org.thehill.hill175.competition.CampusWorldEdit;
 import org.thehill.hill175.competition.CompetitionModule;
 import org.thehill.hill175.data.CompetitionStore;
@@ -323,6 +324,7 @@ public final class Hill175Plugin extends JavaPlugin {
         pluginManager.registerEvents(hubNpcs, this);
         pluginManager.registerEvents(serverListener, this);
         if (blueprint != null) {
+            pluginManager.registerEvents(new CampusBuildCommands(competition, blueprint, campusUndo, buildRecorder, incidentReplay), this);
             pluginManager.registerEvents(blueprint.listener(), this);
             pluginManager.registerEvents(blueprint.reviewControls(), this);
         }

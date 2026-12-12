@@ -87,7 +87,7 @@ public final class CampusSafetyListener implements Listener {
         return world != null && protectedWorld.test(world);
     }
 
-    private static boolean isMobItem(Material material) {
+    public static boolean isMobItem(Material material) {
         return material.name().endsWith("_SPAWN_EGG") || mobBuckets.contains(material);
     }
 

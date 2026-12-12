@@ -293,6 +293,13 @@ in the allowlist; staff do not bypass it. The Hill `party`, `invite` and
 `blueprint` command names are allowed for their separate project/group features,
 not as a party-chat transport. No party chat command is added.
 
+On personal campuses, Hill handles `/give` and `/setblock` directly before the
+general command check. Each use requires the signed in owner to be building in
+their own editable campus. Only the owner can receive the items. Block changes
+stay within the loaded, editable area and use the campus change journal.
+Neither command grants vanilla permissions. Namespaced commands, other
+recipients and custom item or block entity data remain unavailable.
+
 Installing another plugin which sends messages through allowed commands, menus,
 channels or other non-command transports requires a separate security review.
 The allowlist is not a universal guarantee that arbitrary future plugins cannot

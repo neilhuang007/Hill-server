@@ -95,7 +95,12 @@ public final class CampusUndoService implements Listener, AutoCloseable {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         if (event.isCancelled() || event instanceof BlockMultiPlaceEvent) return;
-        record(event.getPlayer(), List.of(event.getBlockReplacedState()), false);
+        recordReplacement(event.getPlayer(), event.getBlockReplacedState());
+    }
+
+    /** A single placement or command has already changed the block. Verify its new state on the next ticks. */
+    public void recordReplacement(Player player, BlockState before) {
+        record(player, List.of(before), false);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

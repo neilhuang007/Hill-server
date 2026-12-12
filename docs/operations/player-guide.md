@@ -83,6 +83,25 @@ sign-in. The server tells you which authentication flow to use.
 
 With build replays enabled, signed-in movement and block edits are recorded for staff review. Staff watch a separate reconstruction; they do not enter or change your live campus. Recordings normally expire after seven days.
 
+## Get supplies and place a block
+
+Use `/campus home` to return to **My Campus**. These commands work only while
+you are building in Creative mode on your own campus. Invited friends can still
+build by hand.
+
+* `/give @s bricks 16` adds 16 bricks to your inventory. Use `@s` or your own
+  player name. Leave out the count for one item, or request up to one normal
+  stack. If your inventory is almost full, you receive only what fits.
+* `/setblock ~ ~2 ~ glass keep` places glass two blocks above your feet if
+  the space is empty. Each `~` means your current coordinate. You can also use
+  whole coordinates. Omit `keep` or use `replace` to replace an ordinary block.
+* `/setblock ~ ~2 ~ air` removes that block. Use `/campus undo` to undo eligible
+  edits from the last 15 seconds.
+
+The target must be in your building area. Move closer if it has not loaded.
+You cannot use `/setblock` on protected blocks or blocks with stored data such
+as chests and signs. Use plain item names without custom data for `/give`.
+
 ## WorldEdit in your campus
 
 In **My Campus**, use `//wand` to get the WorldEdit wooden axe. Left-click one

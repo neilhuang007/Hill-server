@@ -4,6 +4,7 @@ import io.github.a5h73y.parkour.Parkour;
 import io.github.a5h73y.parkour.database.DatabaseManager;
 import io.github.a5h73y.parkour.database.TimeEntry;
 import io.github.a5h73y.parkour.event.ParkourFinishEvent;
+import io.github.a5h73y.parkour.utility.PlayerUtils;
 import org.bukkit.Bukkit;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.regex.Pattern;
 
 /**
  * Reads the best Parkour times of one course. The published plugin keeps them in a database that blocks, so each read
@@ -28,6 +30,7 @@ final class ParkourTimes implements Listener {
     private static final long FINISH_DELAY_TICKS = 60L;
     private static final long WARNING_INTERVAL_MILLIS = 60_000L;
     private static final String UNKNOWN_PLAYER = "Unknown Player";
+    private static final Pattern PLAYER_ID = Pattern.compile("[0-9a-f]{32}");
 
     private final JavaPlugin plugin;
     private final String course;
@@ -128,15 +131,15 @@ final class ParkourTimes implements Listener {
         Map<String, LeaderboardText.Row> best = new LinkedHashMap<>();
         for (TimeEntry entry : entries) {
             if (best.size() >= rowLimit) break;
-            best.putIfAbsent(String.valueOf(entry.getPlayerId()).toLowerCase(Locale.ROOT), row(entry));
+            if (entry.getPlayerId() == null || entry.getTime() <= 0) continue;
+            // Parkour adds UUID separators itself. A malformed id must not interrupt the entire board refresh.
+            String id = entry.getPlayerId().replace("-", "").toLowerCase(Locale.ROOT);
+            if (!PLAYER_ID.matcher(id).matches() || best.containsKey(id)) continue;
+            String name = PlayerUtils.findPlayerName(id);
+            String shown = UNKNOWN_PLAYER.equals(name) ? null : name;
+            best.put(id, new LeaderboardText.Row(LeaderboardText.displayName(shown), LeaderboardText.formatMillis(entry.getTime())));
         }
         return List.copyOf(best.values());
-    }
-
-    private LeaderboardText.Row row(TimeEntry entry) {
-        String name = entry.getPlayerName();
-        String shown = UNKNOWN_PLAYER.equals(name) ? null : name;
-        return new LeaderboardText.Row(LeaderboardText.displayName(shown), LeaderboardText.formatMillis(entry.getTime()));
     }
 
     private void warn(Throwable failure) {

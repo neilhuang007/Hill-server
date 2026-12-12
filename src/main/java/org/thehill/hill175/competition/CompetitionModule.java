@@ -854,6 +854,8 @@ public final class CompetitionModule {
         }
         if (parties != null) {
             message(player, NamedTextColor.WHITE, "/campus opens the map of the campus you are building in. /campus home returns to yours.");
+            message(player, NamedTextColor.WHITE, "On your own campus, /give @s bricks 16 adds bricks to your inventory.");
+            message(player, NamedTextColor.WHITE, "Use /setblock ~ ~2 ~ glass keep to place glass two blocks above you if the space is empty.");
             message(player, NamedTextColor.WHITE, "Type /download to save a Java Edition copy of your own campus. Accept the terms to get a private link.");
             message(player, NamedTextColor.WHITE, "/party opens Friends. Use /party invite <player> or /invite <player> to invite an online friend.");
             message(player, NamedTextColor.WHITE, "Click Accept & Join in chat to join a friend's campus. /party opens invitations and guest controls.");
@@ -1364,7 +1366,8 @@ public final class CompetitionModule {
                 .findFirst();
     }
 
-    Optional<Entry> worldEditEntry(Player player) {
+    /** Owner commands use the actual world and current party record, even during a trip between campuses. */
+    Optional<Entry> editableOwnedCampus(Player player) {
         if (parties == null || blueprint == null || !isAuthenticated(player) || isCameraPreviewing(player)
                 || temporaryTools(player)) return Optional.empty();
         World world = player.getWorld();

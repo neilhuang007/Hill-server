@@ -81,7 +81,7 @@ class SchoolPrivacyTest {
     }
 
     @Test
-    void survivalMessagingIsBlockedInSchoolAndDevelopmentModes() {
+    void survivalMessagingAndVanillaCommandsAreBlockedInSchoolAndDevelopmentModes() {
         for (boolean microsoft : new boolean[]{true, false}) {
             CompetitionModule competition = mock(CompetitionModule.class);
             WorldModule worlds = mock(WorldModule.class);
@@ -91,7 +91,8 @@ class SchoolPrivacyTest {
             when(competition.isAuthenticated(player)).thenReturn(true);
             when(worlds.isSurvivalWorld(player.getWorld())).thenReturn(true);
             ServerListener listener = new ServerListener(mock(JavaPlugin.class), competition, mock(MenuModule.class), worlds);
-            for (String command : new String[]{"/me waves", "/msg Visitor hello", "/minecraft:tell Visitor hello"}) {
+            for (String command : new String[]{"/me waves", "/msg Visitor hello", "/minecraft:tell Visitor hello",
+                    "/minecraft:give @s stone", "/minecraft:setblock ~ ~2 ~ glass"}) {
                 PlayerCommandPreprocessEvent event = mock(PlayerCommandPreprocessEvent.class);
                 when(event.getPlayer()).thenReturn(player);
                 when(event.getMessage()).thenReturn(command);

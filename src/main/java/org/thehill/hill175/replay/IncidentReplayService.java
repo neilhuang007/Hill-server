@@ -2,8 +2,10 @@ package org.thehill.hill175.replay;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.World;
+import org.bukkit.block.BlockState;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandExecutor;
 import org.bukkit.command.CommandSender;
@@ -118,6 +120,11 @@ public final class IncidentReplayService implements Listener, CommandExecutor, T
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onPlace(BlockPlaceEvent event) {
         record(event.getPlayer(), IncidentRecord.Kind.PLACE, event.getBlockPlaced().getLocation(), event.getBlockPlaced().getType().name());
+    }
+
+    public void recordReplacement(Player actor, BlockState before, Material after) {
+        if (after.isAir()) record(actor, IncidentRecord.Kind.BREAK, before.getLocation(), before.getType().name());
+        else record(actor, IncidentRecord.Kind.PLACE, before.getLocation(), after.name());
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)

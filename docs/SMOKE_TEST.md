@@ -90,8 +90,15 @@ operate the Minecraft app or require manual player actions. See
 8. Place armor stands, paintings, item frames, boats, and minecarts; confirm they work inside the plot.
 9. Move a boat/minecart toward the plot boundary; confirm it cannot leave.
 10. Try a nether/end portal; confirm portal creation/use is canceled.
-11. Try `/kill`, `/setblock`, `/summon`, `/give`, and `/minecraft:kill`; confirm player command execution is blocked.
+11. Confirm `/kill`, `/summon`, `/minecraft:kill`, `/minecraft:give` and `/minecraft:setblock` stay blocked. Check the two campus commands below.
 12. Test pistons, saplings, mushrooms, vines, bamboo, fluids, and dispensers on the border; confirm no cross-plot changes.
+
+## Personal campus commands
+
+1. On your own campus, try `/give @s bricks 16`. Confirm that you receive 16 bricks. Try another name, `@a`, or more than one stack and confirm no items are added.
+2. Stand under open sky and use `/setblock ~ ~2 ~ glass keep`. Confirm a second command with `stone keep` leaves the glass in place. Use `/campus undo` within 15 seconds to restore the space.
+3. Confirm the command cannot replace a chest, place a command block, load a remote chunk or edit outside the campus.
+4. Invite a friend who can build. Confirm both commands are unavailable to the guest, then work on the guest's own campus. Verify both are unavailable in the hub and in each minigame.
 
 ## Camera and submission
 

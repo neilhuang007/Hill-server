@@ -90,8 +90,16 @@ public final class HubLeaderboards implements AutoCloseable {
         removeStaleBoards();
         if (parkourCourse != null) spawn(parkourBoard, LeaderboardText.parkour(List.of()));
         if (records != null) startGrandPrix();
+        plugin.getLogger().info("Hub leaderboard displays in " + hubWorld.getName()
+                + ", Parkour " + status(parkourBoard) + ", Grand Prix " + status(grandPrixBoard) + ".");
         if (parkourCourse != null) startParkour();
         refreshTask = Bukkit.getScheduler().runTaskTimer(plugin, this::refreshAll, REFRESH_TICKS, REFRESH_TICKS);
+    }
+
+    private String status(Board board) {
+        if (board.entityId == null) return "disabled";
+        return hubWorld.getEntity(board.entityId) instanceof TextDisplay display && display.isValid()
+                && display.getScoreboardTags().contains(board.tag) ? "ready" : "missing";
     }
 
     @Override
